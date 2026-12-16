@@ -15,6 +15,13 @@
       "when": 1797418247908,
       "tag": "0001_ram_import",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797420210129,
+      "tag": "0002_product_matching",
+      "breakpoints": true
     }
   ]
 }

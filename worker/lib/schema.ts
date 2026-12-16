@@ -265,6 +265,90 @@ export const auditLog = sqliteTable(
   (t) => [index("audit_log_at_idx").on(t.at), index("audit_log_target_idx").on(t.target)],
 );
 
+/* ===================================================================
+ * RAM Mount Builder: product matching (R2). GPS City's products as read from
+ * Shopify, and the link from each GPS City variant to a RAM SKU.
+ * =================================================================== */
+
+/** GPS City's products/variants as last read from Shopify (one row per variant). */
+export const shopifyProducts = sqliteTable(
+  "shopify_products",
+  {
+    variantId: text("variant_id").primaryKey(), // gid://shopify/ProductVariant/<id>
+    productId: text("product_id").notNull(), // gid://shopify/Product/<id>
+    handle: text("handle").notNull(),
+    title: text("title"),
+    vendor: text("vendor"),
+    status: text("status"), // ACTIVE | DRAFT | ARCHIVED
+    sku: text("sku"), // GPS City's own SKU: shown to staff, never used to match
+    barcode: text("barcode"),
+    mpn: text("mpn"), // mm-google-shopping.mpn
+    availability: text("availability"), // custom.availability_type (placeholder field name)
+    availableForSale: integer("available_for_sale", { mode: "boolean" }),
+    // For ranking by price only (never shown to shoppers). Filled later if the
+    // bulk export can include market prices: needs checking.
+    priceUs: text("price_us"),
+    priceCa: text("price_ca"),
+    shopifyUpdatedAt: text("shopify_updated_at"), // Shopify's updatedAt (ISO)
+    deleted: integer("deleted", { mode: "boolean" }).notNull().default(false),
+    syncedAt: integer("synced_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (t) => [
+    index("shopify_products_product_idx").on(t.productId),
+    index("shopify_products_mpn_idx").on(t.mpn),
+    index("shopify_products_barcode_idx").on(t.barcode),
+    index("shopify_products_vendor_idx").on(t.vendor),
+  ],
+);
+
+/** Current result of the matching rules for each GPS City variant. */
+export const productLinks = sqliteTable(
+  "product_links",
+  {
+    variantId: text("variant_id").primaryKey(),
+    ramSku: text("ram_sku"), // null = not matched
+    method: text("method"), // manual | mpn | barcode | null
+    problems: text("problems").notNull().default(""), // "|"-joined problem codes (worker/matching/match.ts)
+    computedAt: integer("computed_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (t) => [index("product_links_ram_sku_idx").on(t.ramSku)],
+);
+
+/** Staff's manual choices; they beat MPN and barcode and survive every sync. History: audit_log. */
+export const manualLinks = sqliteTable("manual_links", {
+  variantId: text("variant_id").primaryKey(),
+  ramSku: text("ram_sku"), // null = staff confirmed "no RAM match"
+  reason: text("reason"),
+  createdBy: text("created_by").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+});
+
+/** Each read of GPS City's products from Shopify (bulk export), for the Overview screen. */
+export const productSyncs = sqliteTable(
+  "product_syncs",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(), // "bulk" (full read) | "webhook" (one product)
+    bulkOperationId: text("bulk_operation_id"), // gid://shopify/BulkOperation/<id>
+    status: text("status").notNull().default("running"), // running | completed | failed
+    objectCount: integer("object_count"),
+    variantsSaved: integer("variants_saved"),
+    error: text("error"),
+    startedBy: text("started_by"),
+    startedAt: integer("started_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("product_syncs_started_idx").on(t.startedAt), index("product_syncs_bulk_idx").on(t.bulkOperationId)],
+);
+
 export const schema = {
   shops,
   webhookEvents,
@@ -278,9 +362,15 @@ export const schema = {
   corrections,
   settings,
   auditLog,
+  shopifyProducts,
+  productLinks,
+  manualLinks,
+  productSyncs,
 };
 export type ShopRow = typeof shops.$inferSelect;
 export type NewShopRow = typeof shops.$inferInsert;
 export type FeedImportRow = typeof feedImports.$inferSelect;
 export type RamProductVersionRow = typeof ramProductVersions.$inferSelect;
 export type CorrectionRow = typeof corrections.$inferSelect;
+export type ShopifyProductRow = typeof shopifyProducts.$inferSelect;
+export type ProductLinkRow = typeof productLinks.$inferSelect;
