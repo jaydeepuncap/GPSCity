@@ -9,7 +9,12 @@ structure mirrors Uncap Garage (React admin front end + Cloudflare Worker backen
 | -------------- | ----------------------------- |
 | Edge runtime   | Cloudflare Workers + Hono     |
 | Embedded admin | Vite + React                  |
-| Tooling        | Wrangler (Cloudflare CLI)     |
+| Tooling        | Wrangler 4 (Cloudflare CLI)   |
+
+Versions match Uncap Garage except Wrangler 4 (Garage: 3) and React Router 7
+(Garage: React Router DOM 6), upgraded to clear known security advisories.
+Note: in Wrangler 4, `wrangler kv` / `wrangler r2` commands act on local data
+by default — add `--remote` to act on Cloudflare.
 
 Shopify API version: `2026-10` (latest stable; see
 https://shopify.dev/docs/api/usage/versioning).
