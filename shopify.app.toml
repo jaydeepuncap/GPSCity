@@ -15,8 +15,11 @@ embedded = true
 automatically_update_urls_on_dev = false
 
 [access_scopes]
-# Empty until an approved feature needs a scope (least privilege).
-scopes = ""
+# Least privilege: only what approved features need.
+#   read_products: RAM Builder product matching (R2) reads products, variants,
+#   the MPN metafield and availability, and receives products/* webhooks.
+#   https://shopify.dev/docs/api/usage/access-scopes
+scopes = "read_products"
 use_legacy_install_flow = false
 
 [auth]
