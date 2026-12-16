@@ -6,7 +6,7 @@
 // Pattern follows Uncap Quotes (worker/lib/schema.ts there), trimmed to what
 // GPS City needs: shop identity, encrypted tokens, and webhook de-duplication.
 import { sql } from "drizzle-orm";
-import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index, uniqueIndex, primaryKey } from "drizzle-orm/sqlite-core";
 
 const timestamps = {
   createdAt: integer("created_at", { mode: "timestamp_ms" })
@@ -81,6 +81,206 @@ export const webhookEvents = sqliteTable(
   ],
 );
 
-export const schema = { shops, webhookEvents };
+/* ===================================================================
+ * RAM Mount Builder: nightly RAM feed import (R1) and staff corrections (R8).
+ *
+ * This is a single-store custom app, so RAM data is not split per shop.
+ *
+ * Versioning: every distinct version of a RAM product is stored ONCE in
+ * ram_product_versions, keyed by a content fingerprint (hash of its clean
+ * record). An import is just the list of versions it contains
+ * (import_products). Going live or rolling back = pointing the
+ * "live_import:<feed>" setting at an import: one write, no copying.
+ * =================================================================== */
+
+/** One row per import run. */
+export const feedImports = sqliteTable(
+  "feed_imports",
+  {
+    id: text("id").primaryKey(), // random id
+    feedType: text("feed_type").notNull(), // "shopify" | "sellable" | "discontinued"
+    source: text("source").notNull(), // "api" | "file"
+    fileKey: text("file_key"), // R2 object key of the stored feed file
+    fileName: text("file_name"),
+    fileGeneratedAt: text("file_generated_at"), // header generated_at, as RAM wrote it
+    fileBytes: integer("file_bytes"),
+    // running | validating | live | rejected | failed | archived | rolled_back
+    status: text("status").notNull().default("running"),
+    productsTotal: integer("products_total"),
+    productsAdded: integer("products_added"),
+    productsChanged: integer("products_changed"),
+    productsRemoved: integer("products_removed"),
+    countsJson: text("counts_json"), // kits, kits with parts, part refs, devices, ...
+    problemsJson: text("problems_json"), // plain-English reasons for rejection/failure
+    warningsCount: integer("warnings_count").notNull().default(0),
+    startedBy: text("started_by"), // "schedule" or staff user id
+    startedAt: integer("started_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("feed_imports_feed_started_idx").on(t.feedType, t.startedAt), index("feed_imports_status_idx").on(t.status)],
+);
+
+/** One row per distinct version of a RAM product (content-addressed). */
+export const ramProductVersions = sqliteTable(
+  "ram_product_versions",
+  {
+    hash: text("hash").primaryKey(), // fingerprint of the clean record
+    sku: text("sku").notNull(),
+    barcode: text("barcode").notNull(),
+    title: text("title").notNull(),
+    solutionType: text("solution_type"),
+    isLegacy: integer("is_legacy", { mode: "boolean" }).notNull().default(false),
+    ballSize: text("ball_size"),
+    drilling: text("drilling").notNull(), // required | not_needed | unknown
+    dataJson: text("data_json").notNull(), // full clean record (worker/import/normalise.ts)
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (t) => [index("ram_versions_sku_idx").on(t.sku), index("ram_versions_barcode_idx").on(t.barcode)],
+);
+
+/** Which product version belongs to which import. */
+export const importProducts = sqliteTable(
+  "import_products",
+  {
+    importId: text("import_id")
+      .notNull()
+      .references(() => feedImports.id, { onDelete: "cascade" }),
+    sku: text("sku").notNull(),
+    hash: text("hash")
+      .notNull()
+      .references(() => ramProductVersions.hash),
+  },
+  (t) => [primaryKey({ columns: [t.importId, t.sku] }), index("import_products_hash_idx").on(t.hash)],
+);
+
+/** Kit contents per product version (from RAM's "components"). */
+export const ramVersionParts = sqliteTable(
+  "ram_version_parts",
+  {
+    hash: text("hash")
+      .notNull()
+      .references(() => ramProductVersions.hash, { onDelete: "cascade" }),
+    partSku: text("part_sku").notNull(),
+    position: integer("position").notNull(), // RAM's order; it carries no meaning
+  },
+  (t) => [primaryKey({ columns: [t.hash, t.partSku] }), index("ram_version_parts_part_idx").on(t.partSku)],
+);
+
+/** Device fit per product version. */
+export const ramVersionDevices = sqliteTable(
+  "ram_version_devices",
+  {
+    hash: text("hash")
+      .notNull()
+      .references(() => ramProductVersions.hash, { onDelete: "cascade" }),
+    make: text("make").notNull(),
+    model: text("model").notNull(),
+    types: text("types").notNull().default(""), // "|"-joined device types; empty if unknown
+    best: integer("best", { mode: "boolean" }).notNull().default(false), // RAM best-fit list
+    listed: integer("listed", { mode: "boolean" }).notNull().default(true), // in RAM's main lists
+  },
+  (t) => [primaryKey({ columns: [t.hash, t.make, t.model] }), index("ram_version_devices_device_idx").on(t.make, t.model)],
+);
+
+/** Vehicle fit per product version, as year ranges. */
+export const ramVersionVehicles = sqliteTable(
+  "ram_version_vehicles",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    hash: text("hash")
+      .notNull()
+      .references(() => ramProductVersions.hash, { onDelete: "cascade" }),
+    make: text("make").notNull(),
+    model: text("model").notNull(),
+    yearFrom: integer("year_from"), // null = RAM gave no year
+    yearTo: integer("year_to"),
+    kind: text("kind").notNull(), // car_truck | motorcycle
+    best: integer("best", { mode: "boolean" }).notNull().default(false),
+  },
+  (t) => [index("ram_version_vehicles_hash_idx").on(t.hash), index("ram_version_vehicles_vehicle_idx").on(t.make, t.model)],
+);
+
+/** Mounting locations per product version (RAM's field called "vehicle"). */
+export const ramVersionLocations = sqliteTable(
+  "ram_version_locations",
+  {
+    hash: text("hash")
+      .notNull()
+      .references(() => ramProductVersions.hash, { onDelete: "cascade" }),
+    area: text("area").notNull(), // e.g. "Car & Truck"
+    spot: text("spot").notNull().default(""), // e.g. "Dashboard"; empty if RAM gives only an area
+  },
+  (t) => [primaryKey({ columns: [t.hash, t.area, t.spot] }), index("ram_version_locations_loc_idx").on(t.area, t.spot)],
+);
+
+/**
+ * Staff corrections to RAM's data (R8). Keyed by SKU, so they apply to every
+ * import, past and future. NEVER deleted by an import; "undo" sets undone_*.
+ */
+export const corrections = sqliteTable(
+  "corrections",
+  {
+    id: text("id").primaryKey(),
+    sku: text("sku").notNull(),
+    field: text("field").notNull(), // e.g. "partTypes", "ballSize", "holePatterns", "locations", "drilling", "devices"
+    valueJson: text("value_json").notNull(), // the corrected value
+    reason: text("reason"),
+    createdBy: text("created_by").notNull(), // staff user id
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    undoneBy: text("undone_by"),
+    undoneAt: integer("undone_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("corrections_sku_field_idx").on(t.sku, t.field)],
+);
+
+/** App settings as key/value JSON, including "live_import:<feed>" pointers. */
+export const settings = sqliteTable("settings", {
+  key: text("key").primaryKey(),
+  valueJson: text("value_json").notNull(),
+  updatedBy: text("updated_by"),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+});
+
+/** Who changed what in the admin, and when. */
+export const auditLog = sqliteTable(
+  "audit_log",
+  {
+    id: text("id").primaryKey(),
+    actor: text("actor").notNull(), // staff user id, or "schedule"/"system"
+    action: text("action").notNull(), // e.g. "correction.add", "import.rollback"
+    target: text("target"), // e.g. SKU or import id
+    detailsJson: text("details_json"),
+    at: integer("at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (t) => [index("audit_log_at_idx").on(t.at), index("audit_log_target_idx").on(t.target)],
+);
+
+export const schema = {
+  shops,
+  webhookEvents,
+  feedImports,
+  ramProductVersions,
+  importProducts,
+  ramVersionParts,
+  ramVersionDevices,
+  ramVersionVehicles,
+  ramVersionLocations,
+  corrections,
+  settings,
+  auditLog,
+};
 export type ShopRow = typeof shops.$inferSelect;
 export type NewShopRow = typeof shops.$inferInsert;
+export type FeedImportRow = typeof feedImports.$inferSelect;
+export type RamProductVersionRow = typeof ramProductVersions.$inferSelect;
+export type CorrectionRow = typeof corrections.$inferSelect;
