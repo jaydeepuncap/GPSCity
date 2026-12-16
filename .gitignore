@@ -8,3 +8,15 @@ dist
 .DS_Store
 .vscode/*
 !.vscode/settings.json
+
+# Client data: NEVER commit (this repository is public). RAM's feed, GPS City's
+# product exports and anything made from them stay in Uncap-approved storage;
+# point local tests at them by file path. Made-up test data belongs in
+# engine/tests/fixtures/, which is not blocked.
+/data/
+RAM-*Feed*.json
+RAM-*Feed*.xml
+matrixify*
+/*.csv
+/*.xlsx
+/*.zip
