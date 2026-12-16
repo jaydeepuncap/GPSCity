@@ -96,6 +96,32 @@ npm run config:push:dev      # push development config to Shopify
 npm run config:push:prod     # push production config to Shopify
 ```
 
+## Shop data, tokens and webhooks
+
+Pattern follows Uncap Quotes (read-only reference), on Shopify API `2026-10`.
+
+- **Install / auth** — Token Exchange. Every `/api/*` request carries the App Bridge
+  session token (`Authorization: Bearer …`), verified in `worker/middleware/session.ts`.
+  On first visit `worker/auth.ts` exchanges it for an **expiring offline token**
+  (~1 h) + refresh token (~90 days) and stores the shop in the `shops` table.
+- **Tokens are always encrypted at rest** (AES-GCM, `worker/lib/token-crypto.ts`)
+  with the `TOKEN_ENC_KEY` secret. Without the key the app refuses to store or read
+  tokens. `worker/lib/tokens.ts` refreshes them automatically.
+- **Webhooks** — listed in both `shopify.app*.toml` files (`app/uninstalled` + the
+  privacy topics) and delivered to `POST /webhooks`, which verifies the HMAC
+  signature first (invalid → 401), skips duplicates (`webhook_events`), then runs
+  `worker/lib/webhook-handlers.ts`.
+- `GET /api/shop` returns the shop profile and token health — never a token.
+
+Generate a key per environment and keep it in the password manager (a lost key
+only means merchants must reopen the app to get a new token):
+
+```bash
+openssl rand -base64 32
+wrangler secret put TOKEN_ENC_KEY                              # production
+wrangler preview secret put TOKEN_ENC_KEY --name development   # development Preview
+```
+
 ## Secrets
 
 Never commit secrets. Locally they live in `.dev.vars` (git-ignored).

@@ -29,8 +29,21 @@ redirect_urls = [
 
 [webhooks]
 api_version = "2026-10"
-# No subscriptions yet: each one is added together with a backend handler that
-# verifies Shopify's HMAC signature.
+
+# App-specific subscriptions: Shopify applies them to every install (they are
+# not registered per shop in code). All deliveries go to one HMAC-verified
+# endpoint, worker/routes/webhooks.ts. Relative URIs resolve against
+# application_url. Format: https://shopify.dev/docs/apps/build/cli-for-apps/app-configuration
+[[webhooks.subscriptions]]
+topics = ["app/uninstalled"]
+uri = "/webhooks"
+
+# Privacy compliance topics (mandatory for App Store apps; kept here as good
+# practice for this custom app). GPS City stores no customer data; shop/redact
+# deletes the shop's stored data.
+[[webhooks.subscriptions]]
+compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
+uri = "/webhooks"
 
 [pos]
 embedded = false
