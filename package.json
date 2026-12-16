@@ -23,7 +23,7 @@
     "deploy:shopify:dev": "shopify app deploy --config shopify.app.development.toml",
     "deploy:shopify:prod": "shopify app deploy --config shopify.app.toml",
     "shopify:dev": "shopify app dev --config shopify.app.development.toml",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "cf:typegen": "wrangler types",
     "db:generate": "drizzle-kit generate --config=drizzle.config.ts",
     "db:migrate:local": "wrangler d1 migrations apply gpscity-db --local",
@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "@shopify/shopify-api": "^15.1.4",
+    "@streamparser/json-whatwg": "^0.0.26",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.13",
     "react": "^18.3.1",
