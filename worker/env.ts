@@ -1,0 +1,20 @@
+// Strongly-typed Cloudflare bindings & environment. Imported throughout the Worker.
+
+export interface Env {
+  // Static asset binding for the built admin SPA (see wrangler.toml [assets]).
+  ASSETS: Fetcher;
+
+  // Public vars (wrangler.toml [vars]).
+  SHOPIFY_APP_URL: string;
+  SHOPIFY_SCOPES: string;
+  SHOPIFY_API_VERSION: string;
+  ENVIRONMENT?: string;
+
+  // Secrets — set with `wrangler secret put`, locally via .dev.vars. Never commit values.
+  SHOPIFY_API_KEY: string;
+  SHOPIFY_API_SECRET: string;
+}
+
+export type HonoEnv = {
+  Bindings: Env;
+};
