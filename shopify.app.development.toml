@@ -1,0 +1,36 @@
+# Shopify CLI app config — development (Cloudflare Preview: development-gpscity).
+# Reference: https://shopify.dev/docs/apps/build/cli-for-apps/app-configuration
+# Distribution: CUSTOM app (single client store), not the Shopify App Store.
+#
+# client_id is the app's public Client ID (not a secret). NEVER put the client
+# secret here — it goes in Cloudflare (wrangler secret put SHOPIFY_API_SECRET).
+# Fill it in from the Shopify Dev Dashboard, or run: npm run config:link
+
+client_id = "" # TODO: paste the GPSCity (Dev) app's Client ID
+name = "GPSCity (Dev)"
+application_url = "https://development-gpscity.uncap.workers.dev"
+embedded = true
+
+[build]
+# TODO: set the development store, e.g. "your-dev-store.myshopify.com"
+# dev_store_url = ""
+automatically_update_urls_on_dev = true
+
+[access_scopes]
+# Empty until an approved feature needs a scope (least privilege).
+scopes = ""
+use_legacy_install_flow = false
+
+[auth]
+# OAuth callback route is added together with the Shopify login work.
+redirect_urls = [
+  "https://development-gpscity.uncap.workers.dev/auth/callback",
+]
+
+[webhooks]
+api_version = "2026-10"
+# No subscriptions yet: each one is added together with a backend handler that
+# verifies Shopify's HMAC signature.
+
+[pos]
+embedded = false

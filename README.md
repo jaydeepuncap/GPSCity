@@ -57,6 +57,25 @@ cp .env.example .dev.vars
 npm run dev
 ```
 
+## Shopify app config
+
+Custom app (single client store, not the App Store). Two Shopify CLI config files:
+
+| File                           | Shopify app     | App URL                                        |
+| ------------------------------ | --------------- | ---------------------------------------------- |
+| `shopify.app.development.toml` | GPSCity (Dev)   | https://development-gpscity.uncap.workers.dev  |
+| `shopify.app.toml`             | GPSCity         | https://gpscity.uncap.workers.dev              |
+
+Before first use, fill in each file's `client_id` (public, not a secret) and the
+dev file's `dev_store_url`. Access scopes are empty and there are no webhook
+subscriptions yet — each is added with the feature that needs it.
+
+```bash
+npm run shopify:dev          # run against the dev store (development config)
+npm run config:push:dev      # push development config to Shopify
+npm run config:push:prod     # push production config to Shopify
+```
+
 ## Secrets
 
 Never commit secrets. Locally they live in `.dev.vars` (git-ignored).

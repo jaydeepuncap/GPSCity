@@ -17,7 +17,12 @@
     "preview": "npm run build && wrangler dev",
     "shopify": "shopify",
     "config:link": "shopify app config link",
-    "shopify:dev": "shopify app dev",
+    "config:use": "shopify app config use",
+    "config:push:dev": "shopify app config push --config shopify.app.development.toml",
+    "config:push:prod": "shopify app config push --config shopify.app.toml",
+    "deploy:shopify:dev": "shopify app deploy --config shopify.app.development.toml",
+    "deploy:shopify:prod": "shopify app deploy --config shopify.app.toml",
+    "shopify:dev": "shopify app dev --config shopify.app.development.toml",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit",
     "cf:typegen": "wrangler types"
   },
