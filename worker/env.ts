@@ -35,5 +35,7 @@ export type HonoEnv = {
     shop?: ShopRow;
     shopId?: string;
     shopDomain?: string;
+    // Shopify user ID of the staff member (session token `sub`), for "who did it".
+    staffUserId?: string;
   };
 };

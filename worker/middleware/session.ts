@@ -23,9 +23,13 @@ export const sessionAuth: MiddlewareHandler<HonoEnv> = async (c, next) => {
   }
 
   let shopDomain: string;
+  let staffUserId: string | undefined;
   try {
     const payload = await getShopify(c.env).session.decodeSessionToken(token);
     shopDomain = new URL(payload.dest).host;
+    // `sub` is the Shopify user ID of the staff member using the app; used to
+    // record who started an import or made a correction.
+    staffUserId = typeof payload.sub === "string" && payload.sub ? payload.sub : undefined;
     if (!isValidShopDomain(shopDomain)) throw new Error("invalid shop domain");
   } catch {
     // Don't echo verification details back to the caller.
@@ -51,5 +55,6 @@ export const sessionAuth: MiddlewareHandler<HonoEnv> = async (c, next) => {
   c.set("shop", shop);
   c.set("shopId", shop.id);
   c.set("shopDomain", shopDomain);
+  c.set("staffUserId", staffUserId);
   await next();
 };

@@ -160,6 +160,23 @@ matching (step 3) can run there. Never use GPS City's live store for testing.
    app (it should say "Connected to …"), then uninstall and check the token shows
    as revoked.
 
+### Importing a RAM feed file (until RAM's API key arrives)
+
+```bash
+npm run db:migrate:local                                   # once
+npm run import:file -- /path/to/RAM-Shopify-Feed.json --local
+```
+
+`--local` loads the file into your local database and prints the result and
+counts (5,117 products, 1,893 kits, … for the 28 Oct 2026 file). Without
+`--local` the file is uploaded to the **development** R2 storage and its file
+name is printed; start the import from the app. `--production` uploads to
+production storage (only with Nil's OK). Admin API: `POST /api/imports/run`,
+`GET /api/imports`, `GET /api/imports/:id` (session token required).
+
+Automated tests that need RAM's real file read it from `RAM_FEED_FILE`:
+`RAM_FEED_FILE=/path/to/RAM-Shopify-Feed.json npm test`.
+
 **Client data:** RAM's feed, GPS City's product files and anything made from them
 must **never** be committed. This repository is public. Keep them in Uncap-approved
 storage, and point local tests at them by file path.

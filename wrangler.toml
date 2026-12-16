@@ -41,6 +41,13 @@ ENVIRONMENT = "production"
 [observability]
 enabled = true
 
+# CPU time per request: raised from the 30 s default to the 5 min maximum so an
+# admin "Run now" RAM import can finish. It only raises the ceiling; ordinary
+# requests still take milliseconds.
+# https://developers.cloudflare.com/workers/platform/limits/
+[limits]
+cpu_ms = 300000
+
 # D1 database (production). Shops + encrypted tokens live here.
 # TODO: replace database_id with the real id from Cloudflare
 #   (Dashboard -> Storage & Databases -> D1 -> gpscity-db). The placeholder

@@ -33,7 +33,8 @@
     "db:console:remote": "wrangler d1 execute gpscity-db --remote --command",
     "db:console:development:remote": "wrangler d1 execute gpscity-db --remote --preview --command",
     "db:studio": "node scripts/studio.js",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "import:file": "tsx scripts/import-file.ts"
   },
   "dependencies": {
     "@shopify/shopify-api": "^15.1.4",
@@ -53,6 +54,7 @@
     "@vitejs/plugin-react": "^4.7.0",
     "concurrently": "^9.2.1",
     "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vite": "^6.4.3",
     "vitest": "^5.1.2",
