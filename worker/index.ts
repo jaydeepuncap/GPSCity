@@ -3,6 +3,8 @@ import { logger } from "hono/logger";
 import type { Context } from "hono";
 import type { Env, HonoEnv } from "./env";
 import { isValidShopDomain } from "./lib/shopify";
+import { sessionAuth } from "./middleware/session";
+import { tokenStatus } from "./lib/tokens";
 
 /**
  * Serve the built admin SPA from the ASSETS binding, injecting the public
@@ -49,8 +51,36 @@ app.onError((err, c) => {
   return c.json({ error: "internal_error", message: "Something went wrong." }, 500);
 });
 
-// Health check — confirms the Worker is running.
+// Health check — confirms the Worker is running. Public (no session token).
 app.get("/api/health", (c) => c.json({ ok: true }));
+
+// Every other /api route requires a verified App Bridge session token; the
+// middleware also installs/reconnects the shop (Token Exchange).
+app.use("/api/*", async (c, next) => {
+  if (c.req.path === "/api/health") return next();
+  return sessionAuth(c, next);
+});
+
+// The current shop's profile + token health. NEVER returns token values.
+app.get("/api/shop", (c) => {
+  const shop = c.get("shop")!;
+  return c.json({
+    shop: {
+      id: shop.id,
+      domain: shop.domain,
+      name: shop.name,
+      email: shop.email,
+      currency: shop.currency,
+      countryCode: shop.countryCode,
+      planName: shop.planName,
+      installedAt: shop.installedAt,
+    },
+    token: tokenStatus(shop),
+  });
+});
+
+// Unknown API paths: JSON 404 (never fall through to the SPA HTML).
+app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));
 
 // Everything else: the embedded admin SPA (React handles client-side routes).
 app.all("*", (c) => serveSpa(c));

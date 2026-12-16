@@ -1,5 +1,7 @@
 // Strongly-typed Cloudflare bindings & environment. Imported throughout the Worker.
 
+import type { ShopRow } from "./lib/schema";
+
 export interface Env {
   // Static asset binding for the built admin SPA (see wrangler.toml [assets]).
   ASSETS: Fetcher;
@@ -24,4 +26,10 @@ export interface Env {
 
 export type HonoEnv = {
   Bindings: Env;
+  Variables: {
+    // Set by middleware/session.ts after the session token is verified.
+    shop?: ShopRow;
+    shopId?: string;
+    shopDomain?: string;
+  };
 };
