@@ -51,6 +51,15 @@ database_name = "gpscity-db"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
 
+# R2 file storage (production): RAM Mounts feed files for the nightly import
+# (R1). The ~70 MB file is streamed straight in, never held in memory, and old
+# files are kept for audit/roll back. Create once before deploying:
+#   npx wrangler r2 bucket create gpscity-ram-feeds
+# https://developers.cloudflare.com/r2/api/workers/workers-api-reference/
+[[r2_buckets]]
+binding = "RAM_FEEDS"
+bucket_name = "gpscity-ram-feeds"
+
 # Preview ("development") settings. Previews do NOT inherit production
 # settings; bindings/vars for previews must be declared under [previews].
 [previews.vars]
@@ -66,3 +75,10 @@ ENVIRONMENT = "development"
 binding = "DB"
 database_name = "gpscity-dev-db"
 database_id = "11111111-1111-1111-1111-111111111111"
+
+# R2 file storage for the development Preview: a SEPARATE bucket so test feed
+# files never mix with production ones (Previews sharing a bucket_name share
+# objects). Create once:  npx wrangler r2 bucket create gpscity-ram-feeds-dev
+[[previews.r2_buckets]]
+binding = "RAM_FEEDS"
+bucket_name = "gpscity-ram-feeds-dev"

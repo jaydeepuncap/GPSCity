@@ -9,6 +9,10 @@ export interface Env {
   // D1 database (see wrangler.toml [[d1_databases]]; tables in lib/schema.ts).
   DB: D1Database;
 
+  // R2 file storage for RAM feed files (see wrangler.toml [[r2_buckets]]).
+  // Separate buckets for production and the development Preview.
+  RAM_FEEDS: R2Bucket;
+
   // Public vars (wrangler.toml [vars]).
   SHOPIFY_APP_URL: string;
   SHOPIFY_SCOPES: string;
