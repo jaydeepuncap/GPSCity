@@ -1,0 +1,49 @@
+# Cloudflare Worker config for the GPSCity Shopify app.
+# One Worker only ("gpscity"). Development runs as a Cloudflare *Preview* of
+# this same Worker (open beta, Wrangler >= 4.135), not a separate Worker:
+#   https://developers.cloudflare.com/workers/previews/
+#
+#   npm run deploy               -> PRODUCTION  https://gpscity.uncap.workers.dev
+#   npm run deploy:development   -> PREVIEW     https://development-gpscity.uncap.workers.dev
+#
+# Secrets are never stored here:
+#   production: wrangler secret put SHOPIFY_API_KEY
+#   preview:    wrangler preview secret put SHOPIFY_API_KEY --name development
+
+name = "gpscity"
+main = "worker/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Run the Vite build before any wrangler deploy/preview so that
+# `assets.directory = "./dist"` is populated.
+[build]
+command = "npm run build"
+
+# The Worker serves the built admin SPA as static assets.
+# `run_worker_first = true` so every HTML response passes through the Worker,
+# which injects the API key and sets the iframe-protection header.
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true
+
+# Production non-secret vars.
+[vars]
+SHOPIFY_APP_URL = "https://gpscity.uncap.workers.dev"
+# Access scopes: empty until an approved feature needs one (least privilege).
+SHOPIFY_SCOPES = ""
+SHOPIFY_API_VERSION = "2026-10"
+ENVIRONMENT = "production"
+
+[observability]
+enabled = true
+
+# Preview ("development") settings. Previews do NOT inherit production
+# settings; bindings/vars for previews must be declared under [previews].
+[previews.vars]
+SHOPIFY_APP_URL = "https://development-gpscity.uncap.workers.dev"
+SHOPIFY_SCOPES = ""
+SHOPIFY_API_VERSION = "2026-10"
+ENVIRONMENT = "development"

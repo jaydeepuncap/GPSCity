@@ -26,10 +26,20 @@ worker/   Cloudflare Worker (Hono) — backend / API
 app/      Embedded admin front end (React)
 ```
 
-## Branches
+## Branches and Cloudflare
 
-- `development` — day-to-day work; deploys to the `gpscity-dev` Worker.
-- `main` — production; deploys to the `gpscity` Worker.
+There is **one** Cloudflare Worker, `gpscity`. Development does not get its own
+Worker; it runs as a Cloudflare **Preview** of the same Worker
+([Previews docs](https://developers.cloudflare.com/workers/previews/), open beta).
+Preview settings live under `[previews.vars]` in `wrangler.toml`.
+
+| Branch        | Command                      | Goes to                                           |
+| ------------- | ---------------------------- | ------------------------------------------------- |
+| `development` | `npm run deploy:development` | Preview: https://development-gpscity.uncap.workers.dev |
+| `main`        | `npm run deploy`             | **Production**: https://gpscity.uncap.workers.dev |
+
+> ⚠️ `npm run deploy` always publishes to **production** (same Worker).
+> From the `development` branch, use `npm run deploy:development`.
 
 ## First-time setup
 
@@ -50,4 +60,14 @@ npm run dev
 ## Secrets
 
 Never commit secrets. Locally they live in `.dev.vars` (git-ignored).
-In Cloudflare they are set with `wrangler secret put <NAME>`.
+In Cloudflare they are set per target:
+
+```bash
+# Production
+wrangler secret put SHOPIFY_API_KEY
+wrangler secret put SHOPIFY_API_SECRET
+
+# Development Preview
+wrangler preview secret put SHOPIFY_API_KEY --name development
+wrangler preview secret put SHOPIFY_API_SECRET --name development
+```
