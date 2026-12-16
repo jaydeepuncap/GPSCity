@@ -1,0 +1,353 @@
+// Reads GPS City's RAM products from Shopify with a BULK OPERATION (R2).
+// Shopify API version: 2026-10 (SHOPIFY_API_VERSION).
+//
+// Docs checked 16 Dec 2026:
+//  - https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/bulkOperationRunQuery
+//  - https://shopify.dev/docs/apps/build/apis/graphql-admin/bulk-operations/queries
+//    (max 5 connections, 2 levels deep; JSONL result, child lines carry
+//    __parentId and follow their parent; result URL kept 7 days; bulk
+//    operations must be enabled for the app in the Dev Dashboard.)
+//  - https://shopify.dev/docs/api/admin-graphql/2026-10/objects/ProductVariant
+//    (sku, barcode, availableForSale, updatedAt, contextualPricing; read_products)
+//
+// Three steps: start the export → check its status (Shopify also sends the
+// bulk_operations/finish webhook) → when COMPLETED, stream the JSONL file and
+// save each variant to shopify_products. A failed or partial export changes
+// nothing. Variants missing from a COMPLETE export are marked deleted (never
+// removed), unless the export looks suspiciously small.
+
+import type { Env } from "../env";
+import type { ShopRow } from "../lib/schema";
+import { adminGraphql, getShopify } from "../lib/shopify";
+import { getValidOfflineSession } from "../lib/tokens";
+
+/** Minimal Admin GraphQL caller, so tests can simulate Shopify. */
+export type AdminGql = <T>(query: string, variables?: Record<string, unknown>) => Promise<T>;
+
+/** Real caller: the shop's (auto-refreshed) offline token. */
+export function makeAdminGql(env: Env, shop: ShopRow): AdminGql {
+  return async <T>(query: string, variables?: Record<string, unknown>) => {
+    const session = await getValidOfflineSession(env, shop);
+    return adminGraphql<T>(getShopify(env), session, query, variables);
+  };
+}
+
+export const DEFAULT_RAM_VENDORS = ["RAM Mount"];
+/** Don't mark products deleted if a complete export returns fewer than this share of what we have. */
+const MIN_SHARE_FOR_DELETIONS = 0.5;
+/** shopify_products has 14 written columns → 7 rows per statement (100-value limit). */
+const ROWS_PER_STATEMENT = 7;
+const ROWS_PER_BATCH = 70;
+
+/** Shopify search query for the RAM vendors, e.g. vendor:'RAM Mount'. */
+export function vendorSearch(vendors: string[]): string {
+  return vendors
+    .map((v) => v.replace(/['"\\]/g, "").trim())
+    .filter(Boolean)
+    .map((v) => `vendor:'${v}'`)
+    .join(" OR ");
+}
+
+export function productsBulkQuery(vendors: string[], includePrices: boolean): string {
+  const prices = includePrices
+    ? `
+              priceUs: contextualPricing(context: { country: US }) { price { amount } }
+              priceCa: contextualPricing(context: { country: CA }) { price { amount } }`
+    : "";
+  return `{
+  products(query: ${JSON.stringify(vendorSearch(vendors))}) {
+    edges {
+      node {
+        id
+        handle
+        title
+        vendor
+        status
+        updatedAt
+        mpn: metafield(namespace: "mm-google-shopping", key: "mpn") { value }
+        availability: metafield(namespace: "custom", key: "availability_type") { value }
+        variants {
+          edges {
+            node {
+              id
+              sku
+              barcode
+              availableForSale
+              updatedAt${prices}
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+}
+
+const RUN_MUTATION = `mutation RunProductExport($query: String!) {
+  bulkOperationRunQuery(query: $query) {
+    bulkOperation { id status }
+    userErrors { field message code }
+  }
+}`;
+
+const STATUS_QUERY = `query ProductExportStatus($id: ID!) {
+  bulkOperation(id: $id) { id status errorCode objectCount url partialDataUrl }
+}`;
+
+interface RunPayload {
+  bulkOperationRunQuery: {
+    bulkOperation: { id: string; status: string } | null;
+    userErrors: Array<{ field?: string[] | null; message: string; code?: string | null }>;
+  };
+}
+interface StatusPayload {
+  bulkOperation: {
+    id: string;
+    status: string;
+    errorCode: string | null;
+    objectCount: string | number | null;
+    url: string | null;
+    partialDataUrl: string | null;
+  } | null;
+}
+
+export interface StartResult {
+  syncId: string;
+  bulkOperationId: string;
+  pricesIncluded: boolean;
+}
+
+/**
+ * Start a bulk export of the RAM vendors' products. If Shopify refuses the
+ * market prices inside a bulk export, it retries once without them.
+ */
+export async function startProductExport(
+  db: D1Database,
+  gql: AdminGql,
+  opts: { vendors?: string[]; startedBy: string; includePrices?: boolean },
+): Promise<StartResult> {
+  const vendors = opts.vendors?.length ? opts.vendors : DEFAULT_RAM_VENDORS;
+  let includePrices = opts.includePrices ?? true;
+  let payload = await gql<RunPayload>(RUN_MUTATION, { query: productsBulkQuery(vendors, includePrices) });
+  let note: string | null = null;
+
+  if (includePrices && payload.bulkOperationRunQuery.userErrors.length) {
+    note = `Market prices left out: Shopify said "${payload.bulkOperationRunQuery.userErrors.map((e) => e.message).join("; ")}"`;
+    includePrices = false;
+    payload = await gql<RunPayload>(RUN_MUTATION, { query: productsBulkQuery(vendors, false) });
+  }
+
+  const { bulkOperation, userErrors } = payload.bulkOperationRunQuery;
+  if (!bulkOperation || userErrors.length) {
+    const msg = userErrors.map((e) => e.message).join("; ") || "Shopify did not start the export.";
+    throw new Error(`Shopify refused the product export: ${msg}`);
+  }
+
+  const syncId = crypto.randomUUID();
+  await db
+    .prepare("INSERT INTO product_syncs (id, kind, bulk_operation_id, status, error, started_by, started_at) VALUES (?, 'bulk', ?, 'running', ?, ?, ?)")
+    .bind(syncId, bulkOperation.id, note, opts.startedBy, Date.now())
+    .run();
+  return { syncId, bulkOperationId: bulkOperation.id, pricesIncluded: includePrices };
+}
+
+export interface CheckResult {
+  status: "running" | "completed" | "failed";
+  variantsSaved?: number;
+  markedDeleted?: number;
+  message?: string;
+}
+
+/** Check an export; when it's COMPLETED, read and save the result. Safe to call repeatedly. */
+export async function checkProductExport(
+  db: D1Database,
+  gql: AdminGql,
+  syncId: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<CheckResult> {
+  const sync = await db
+    .prepare("SELECT bulk_operation_id, status, started_at, variants_saved FROM product_syncs WHERE id = ?")
+    .bind(syncId)
+    .first<{ bulk_operation_id: string | null; status: string; started_at: number; variants_saved: number | null }>();
+  if (!sync || !sync.bulk_operation_id) throw new Error(`Product sync ${syncId} not found`);
+  if (sync.status === "completed") return { status: "completed", variantsSaved: sync.variants_saved ?? 0 };
+  if (sync.status === "failed") return { status: "failed" };
+
+  const { bulkOperation: op } = await gql<StatusPayload>(STATUS_QUERY, { id: sync.bulk_operation_id });
+  if (!op) return finishFailed(db, syncId, "Shopify no longer knows this export.");
+
+  if (op.status === "CREATED" || op.status === "RUNNING") return { status: "running" };
+  if (op.status !== "COMPLETED") {
+    return finishFailed(db, syncId, `The export ended as ${op.status}${op.errorCode ? ` (${op.errorCode})` : ""}. Nothing was changed.`);
+  }
+
+  const objectCount = op.objectCount === null ? null : Number(op.objectCount);
+  if (!op.url) {
+    // Completed with no results: don't treat every product as deleted.
+    await db
+      .prepare("UPDATE product_syncs SET status = 'completed', object_count = ?, variants_saved = 0, error = ?, finished_at = ? WHERE id = ?")
+      .bind(objectCount ?? 0, "Shopify returned no RAM products. Nothing was marked deleted.", Date.now(), syncId)
+      .run();
+    return { status: "completed", variantsSaved: 0, markedDeleted: 0, message: "Shopify returned no RAM products." };
+  }
+
+  const res = await fetchFn(op.url);
+  if (!res.ok || !res.body) return finishFailed(db, syncId, `Could not download the export result (HTTP ${res.status}).`);
+
+  const saved = await saveJsonl(db, res.body, sync.started_at);
+  const deletion = await markMissingDeleted(db, sync.started_at, saved);
+  await db
+    .prepare("UPDATE product_syncs SET status = 'completed', object_count = ?, variants_saved = ?, error = coalesce(error, ?), finished_at = ? WHERE id = ?")
+    .bind(objectCount, saved, deletion.note, Date.now(), syncId)
+    .run();
+  return { status: "completed", variantsSaved: saved, markedDeleted: deletion.marked, message: deletion.note ?? undefined };
+}
+
+async function finishFailed(db: D1Database, syncId: string, message: string): Promise<CheckResult> {
+  await db.prepare("UPDATE product_syncs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?").bind(message, Date.now(), syncId).run();
+  return { status: "failed", message };
+}
+
+/** Split a byte stream into text lines. */
+async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder(); // stream mode keeps characters split across chunks intact
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      buf += decoder.decode();
+      break;
+    }
+    buf += decoder.decode(value, { stream: true });
+    let nl: number;
+    while ((nl = buf.indexOf("\n")) !== -1) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (line) yield line;
+    }
+  }
+  if (buf.trim()) yield buf.trim();
+}
+
+interface ProductLine {
+  id: string;
+  handle?: string;
+  title?: string | null;
+  vendor?: string | null;
+  status?: string | null;
+  mpn?: { value?: string | null } | null;
+  availability?: { value?: string | null } | null;
+}
+interface VariantLine {
+  id: string;
+  __parentId: string;
+  sku?: string | null;
+  barcode?: string | null;
+  availableForSale?: boolean | null;
+  updatedAt?: string | null;
+  priceUs?: { price?: { amount?: string | null } | null } | null;
+  priceCa?: { price?: { amount?: string | null } | null } | null;
+}
+
+const UPSERT_COLUMNS = [
+  "variant_id",
+  "product_id",
+  "handle",
+  "title",
+  "vendor",
+  "status",
+  "sku",
+  "barcode",
+  "mpn",
+  "availability",
+  "available_for_sale",
+  "price_us",
+  "price_ca",
+  "shopify_updated_at",
+];
+
+function upsertStatements(db: D1Database, rows: unknown[][], syncedAt: number): D1PreparedStatement[] {
+  const out: D1PreparedStatement[] = [];
+  const rowSql = `(${UPSERT_COLUMNS.map(() => "?").join(",")},0,${syncedAt})`;
+  const updates = UPSERT_COLUMNS.filter((c) => c !== "variant_id")
+    .map((c) => `${c} = excluded.${c}`)
+    .join(", ");
+  for (let i = 0; i < rows.length; i += ROWS_PER_STATEMENT) {
+    const chunk = rows.slice(i, i + ROWS_PER_STATEMENT);
+    out.push(
+      db
+        .prepare(
+          `INSERT INTO shopify_products (${UPSERT_COLUMNS.join(",")}, deleted, synced_at) VALUES ${chunk.map(() => rowSql).join(",")}
+           ON CONFLICT(variant_id) DO UPDATE SET ${updates}, deleted = 0, synced_at = excluded.synced_at`,
+        )
+        .bind(...chunk.flat()),
+    );
+  }
+  return out;
+}
+
+const str = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
+
+/** Stream the JSONL result and upsert every variant (joined to its product). Returns variants saved. */
+export async function saveJsonl(db: D1Database, body: ReadableStream<Uint8Array>, syncedAt: number): Promise<number> {
+  const products = new Map<string, ProductLine>();
+  let pending: unknown[][] = [];
+  let saved = 0;
+
+  const flush = async () => {
+    if (!pending.length) return;
+    await db.batch(upsertStatements(db, pending, syncedAt));
+    saved += pending.length;
+    pending = [];
+  };
+
+  for await (const line of lines(body)) {
+    const obj = JSON.parse(line) as ProductLine | VariantLine;
+    if (!("__parentId" in obj) || !obj.__parentId) {
+      if (typeof obj.id === "string" && obj.id.startsWith("gid://shopify/Product/")) products.set(obj.id, obj as ProductLine);
+      continue;
+    }
+    const v = obj as VariantLine;
+    const p = products.get(v.__parentId);
+    if (!p || !v.id.startsWith("gid://shopify/ProductVariant/")) continue;
+    pending.push([
+      v.id,
+      p.id,
+      p.handle ?? "",
+      str(p.title),
+      str(p.vendor),
+      str(p.status),
+      str(v.sku),
+      str(v.barcode),
+      str(p.mpn?.value),
+      str(p.availability?.value),
+      v.availableForSale === null || v.availableForSale === undefined ? null : v.availableForSale ? 1 : 0,
+      str(v.priceUs?.price?.amount),
+      str(v.priceCa?.price?.amount),
+      str(v.updatedAt),
+    ]);
+    if (pending.length >= ROWS_PER_BATCH) await flush();
+  }
+  await flush();
+  return saved;
+}
+
+/** After a COMPLETE export: variants not seen in it are marked deleted, unless the export looks too small. */
+async function markMissingDeleted(db: D1Database, syncedAt: number, saved: number): Promise<{ marked: number; note: string | null }> {
+  const before = await db
+    .prepare("SELECT count(*) AS n FROM shopify_products WHERE deleted = 0 AND synced_at < ?")
+    .bind(syncedAt)
+    .first<{ n: number }>();
+  const missing = before?.n ?? 0;
+  if (missing === 0) return { marked: 0, note: null };
+  const knownBefore = missing + saved;
+  if (saved < knownBefore * MIN_SHARE_FOR_DELETIONS) {
+    return {
+      marked: 0,
+      note: `Shopify returned ${saved} variants but ${knownBefore} were known, so nothing was marked deleted. Please check.`,
+    };
+  }
+  const r = await db.prepare("UPDATE shopify_products SET deleted = 1 WHERE deleted = 0 AND synced_at < ?").bind(syncedAt).run();
+  return { marked: r.meta.changes ?? missing, note: null };
+}
