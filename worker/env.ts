@@ -16,6 +16,10 @@ export interface Env {
   // Secrets — set with `wrangler secret put`, locally via .dev.vars. Never commit values.
   SHOPIFY_API_KEY: string;
   SHOPIFY_API_SECRET: string;
+  // AES-GCM key material for encrypting Shopify tokens at rest (lib/token-crypto.ts).
+  // Required: without it the app refuses to store tokens. Use a different value
+  // per environment (production vs development Preview).
+  TOKEN_ENC_KEY: string;
 }
 
 export type HonoEnv = {
