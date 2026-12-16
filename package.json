@@ -1,0 +1,42 @@
+{
+  "name": "gpscity",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shopify embedded app running on Cloudflare Workers (React admin + Hono Worker).",
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n worker,app -c blue,magenta \"npm:dev:worker\" \"npm:dev:app\"",
+    "dev:worker": "wrangler dev",
+    "dev:app": "vite",
+    "dev:development": "npm run build && wrangler dev --env development",
+    "build": "vite build",
+    "deploy": "npm run build && wrangler deploy",
+    "deploy:development": "npm run build && wrangler deploy --env development",
+    "preview": "npm run build && wrangler dev",
+    "shopify": "shopify",
+    "config:link": "shopify app config link",
+    "shopify:dev": "shopify app dev",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit",
+    "cf:typegen": "wrangler types"
+  },
+  "dependencies": {
+    "hono": "^4.13.13",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.30.4"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260604.1",
+    "@types/node": "^26.6.3",
+    "@types/react": "^18.3.17",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.7.0",
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.3",
+    "wrangler": "^3.114.17"
+  }
+}
