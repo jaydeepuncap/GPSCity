@@ -22,3 +22,7 @@ jobs:
       - run: npm run typecheck
 
       - run: npm run build
+
+      # Automated tests (Vitest). Tests that need RAM's real feed file skip
+      # themselves here: client data is never stored in this public repo.
+      - run: npm test

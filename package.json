@@ -32,7 +32,8 @@
     "db:console:local": "wrangler d1 execute gpscity-db --local --command",
     "db:console:remote": "wrangler d1 execute gpscity-db --remote --command",
     "db:console:development:remote": "wrangler d1 execute gpscity-db --remote --preview --command",
-    "db:studio": "node scripts/studio.js"
+    "db:studio": "node scripts/studio.js",
+    "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
     "@shopify/shopify-api": "^15.1.4",
@@ -53,6 +54,7 @@
     "drizzle-kit": "^0.31.11",
     "typescript": "^5.9.3",
     "vite": "^6.4.3",
+    "vitest": "^5.1.2",
     "wrangler": "^4.173.1"
   }
 }
