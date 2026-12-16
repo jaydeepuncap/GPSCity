@@ -41,7 +41,17 @@ webhookRoutes.post("/", async (c) => {
   if (!inserted.length) return c.text("OK", 200);
 
   try {
-    await handleWebhook(db, topic, shop);
+    let payload: unknown = null;
+    try {
+      payload = JSON.parse(rawBody);
+    } catch {
+      payload = null; // verified but not JSON: handlers that need a body ignore it
+    }
+    await handleWebhook(db, topic, shop, {
+      env: c.env,
+      payload,
+      waitUntil: (p) => c.executionCtx.waitUntil(p),
+    });
     // SHOP_REDACT deletes the shop and (by cascade) this record; update is then a no-op.
     await db
       .update(webhookEvents)

@@ -46,5 +46,24 @@ uri = "/webhooks"
 compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
 uri = "/webhooks"
 
+# RAM Mount Builder product matching (R2): keep GPS City's products current.
+# products/update also fires on every order, so only the id, vendor and update
+# time are sent (include_fields); the app re-reads the product itself.
+# https://shopify.dev/docs/apps/build/webhooks/delivery-structure
+[[webhooks.subscriptions]]
+topics = ["products/create", "products/update"]
+uri = "/webhooks"
+include_fields = ["id", "vendor", "updated_at"]
+
+[[webhooks.subscriptions]]
+topics = ["products/delete"]
+uri = "/webhooks"
+
+# Product export (bulk operation) finished.
+# https://shopify.dev/docs/apps/build/apis/graphql-admin/bulk-operations/queries
+[[webhooks.subscriptions]]
+topics = ["bulk_operations/finish"]
+uri = "/webhooks"
+
 [pos]
 embedded = false
