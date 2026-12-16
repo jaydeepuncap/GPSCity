@@ -65,7 +65,7 @@ describe("import writer (local D1)", () => {
   test("first import saves every product, its parts, devices, vehicle ranges and locations", async () => {
     const s = await runImport([kit(), holder(), arm(), base()], "imp-1");
     expect(s).toMatchObject({ productsTotal: 4, newVersions: 4, added: 4, changed: 0, removed: 0, problems: [] });
-    expect(s.counts).toMatchObject({ products: 4, kits: 1, kitsWithParts: 1, partReferences: 3, devices: 2, vehicleProducts: 1 });
+    expect(s.counts).toMatchObject({ products: 4, kits: 1, kitsWithParts: 1, partReferences: 3, brokenPartReferences: 0, devices: 2, vehicleProducts: 1 });
     expect(await count("SELECT count(*) n FROM import_products WHERE import_id = 'imp-1'")).toBe(4);
     expect(await count("SELECT count(*) n FROM ram_version_parts")).toBe(3);
     expect(await count("SELECT count(*) n FROM ram_version_devices")).toBe(3); // kit: 2, holder: 1
@@ -80,6 +80,7 @@ describe("import writer (local D1)", () => {
     const before = await count("SELECT count(*) n FROM ram_product_versions");
     const s = await runImport([kit("Test Kit (renamed)"), holder(), arm()], "imp-2"); // base removed
     expect(s).toMatchObject({ productsTotal: 3, newVersions: 1, added: 0, changed: 1, removed: 1 });
+    expect(s.counts.brokenPartReferences).toBe(1); // the kit still lists BASE-1U, which is gone
     expect(await count("SELECT count(*) n FROM ram_product_versions")).toBe(before + 1);
     // Unchanged products point at the SAME stored version as the live import.
     expect(await count("SELECT count(*) n FROM import_products a JOIN import_products b ON a.sku = b.sku AND a.hash = b.hash WHERE a.import_id = 'imp-1' AND b.import_id = 'imp-2'")).toBe(2);
@@ -90,6 +91,7 @@ describe("import writer (local D1)", () => {
     const sameBarcode = raw("OTHER-1U", "000000000002", []);
     const s = await runImport([kit(), holder(), arm(), dupe, sameBarcode], "imp-3");
     expect(s.productsTotal).toBe(4);
+    expect([s.duplicateSkus, s.duplicateBarcodes]).toEqual([1, 1]);
     expect(s.problems).toEqual(["SKU ARM-1U appears more than once; only the first was kept.", "Barcode 000000000002 is used by both HOLDER-1U and OTHER-1U."]);
   });
 
@@ -122,6 +124,7 @@ describe.skipIf(!realFile || !existsSync(realFile))("RAM's real feed file into l
       console.log(`[real feed → local D1] first import: ${first.s.newVersions} new versions in ${first.seconds.toFixed(1)} s`);
       expect(first.s.problems).toEqual([]);
       expect(first.s.counts).toMatchObject({ products: 5117, kits: 1893, kitsWithParts: 1824, partReferences: 7815, devices: 1374 });
+      console.log(`[real feed → local D1] broken part references: ${first.s.counts.brokenPartReferences}`);
       const rows = await local.db
         .prepare(
           `SELECT (SELECT count(*) FROM ram_version_devices d JOIN import_products i ON i.hash = d.hash WHERE i.import_id = 'real-1') dev,

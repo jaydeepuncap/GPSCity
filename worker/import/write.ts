@@ -30,6 +30,7 @@ export interface ImportCounts {
   kitsWithParts: number;
   partReferences: number; // RAM's raw "components" entries (acceptance count)
   partReferencesUsable: number; // after cleaning (self-references removed)
+  brokenPartReferences: number; // usable references to a SKU that is not in this file
   devices: number; // distinct make+model in RAM's main device lists
   vehicleProducts: number; // products with year/make/model vehicle fit
   legacy: number;
@@ -46,6 +47,8 @@ export interface WriteSummary {
   /** Plain-English data problems (duplicates etc.). Validation decides if they block going live. */
   problems: string[];
   warningsCount: number;
+  duplicateSkus: number;
+  duplicateBarcodes: number;
 }
 
 export interface StartImportOptions {
@@ -126,6 +129,7 @@ export async function startImport(db: D1Database, opts: StartImportOptions): Pro
     kitsWithParts: 0,
     partReferences: 0,
     partReferencesUsable: 0,
+    brokenPartReferences: 0,
     devices: 0,
     vehicleProducts: 0,
     legacy: 0,
@@ -133,6 +137,7 @@ export async function startImport(db: D1Database, opts: StartImportOptions): Pro
   let newVersions = 0;
   let warningsCount = 0;
   let duplicateSkus = 0;
+  let duplicateBarcodes = 0;
 
   async function flush() {
     if (!buffer.length) return;
@@ -197,7 +202,10 @@ export async function startImport(db: D1Database, opts: StartImportOptions): Pro
       }
       seenSkus.add(p.sku);
       const owner = barcodeOwner.get(p.barcode);
-      if (owner) problems.push(`Barcode ${p.barcode} is used by both ${owner} and ${p.sku}.`);
+      if (owner) {
+        duplicateBarcodes++;
+        if (duplicateBarcodes <= 20) problems.push(`Barcode ${p.barcode} is used by both ${owner} and ${p.sku}.`);
+      }
       else barcodeOwner.set(p.barcode, p.sku);
 
       counts.products++;
@@ -219,7 +227,16 @@ export async function startImport(db: D1Database, opts: StartImportOptions): Pro
     async finish(extraProblems: string[] = []) {
       await flush();
       if (duplicateSkus > 20) problems.push(`…and ${duplicateSkus - 20} more repeated SKUs.`);
+      if (duplicateBarcodes > 20) problems.push(`…and ${duplicateBarcodes - 20} more shared barcodes.`);
       counts.devices = devices.size;
+      const broken = await db
+        .prepare(
+          `SELECT count(*) AS n FROM import_products i JOIN ram_version_parts p ON p.hash = i.hash
+           WHERE i.import_id = ?1 AND NOT EXISTS (SELECT 1 FROM import_products j WHERE j.import_id = ?1 AND j.sku = p.part_sku)`,
+        )
+        .bind(importId)
+        .first<{ n: number }>();
+      counts.brokenPartReferences = broken?.n ?? 0;
       const allProblems = [...extraProblems, ...problems];
 
       // Compare with the live import (if any).
@@ -263,6 +280,8 @@ export async function startImport(db: D1Database, opts: StartImportOptions): Pro
         counts,
         problems: allProblems,
         warningsCount,
+        duplicateSkus,
+        duplicateBarcodes,
       };
     },
   };
