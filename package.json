@@ -34,7 +34,8 @@
     "db:console:development:remote": "wrangler d1 execute gpscity-db --remote --preview --command",
     "db:studio": "node scripts/studio.js",
     "test": "vitest run --passWithNoTests",
-    "import:file": "tsx scripts/import-file.ts"
+    "import:file": "tsx scripts/import-file.ts",
+    "import:products": "tsx scripts/import-products-csv.ts"
   },
   "dependencies": {
     "@shopify/shopify-api": "^15.1.4",

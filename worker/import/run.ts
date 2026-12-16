@@ -11,6 +11,7 @@ import { readFeed, type FeedHeader } from "./read-feed";
 import { goLive, pruneImports, rejectImport } from "./switch";
 import { IMPORT_LIMITS_KEY, mergeLimits, validateImport, type ImportLimits, type ValidationResult } from "./validate";
 import { getLiveImportId, startImport, type ImportCounts, type StartImportOptions, type WriteSummary } from "./write";
+import { relinkSafely, type MatchingSummary } from "../matching/relink";
 
 /** An import still "running" for longer than this is treated as abandoned. */
 const STALE_RUN_MS = 60 * 60 * 1000;
@@ -24,6 +25,8 @@ export interface RunResult {
   /** Set when status is "failed" (an error, not a data check) */
   error?: string;
   pruned?: { importsDeleted: number; versionsDeleted: number };
+  /** Product links recomputed after a shopify-feed import went live (null if relinking failed) */
+  matching?: MatchingSummary | null;
 }
 
 export async function getImportLimits(db: D1Database): Promise<ImportLimits> {
@@ -103,7 +106,9 @@ export async function runImport(db: D1Database, body: ReadableStream<Uint8Array>
 
     await goLive(db, writer.importId, actor, validation.warnings);
     const pruned = await pruneImports(db, opts.feedType, limits.keepImports);
-    return { importId: writer.importId, status: "live", header, summary, validation, pruned };
+    // New RAM data: recompute the RAM ↔ GPS City links (a failure is logged, never undoes the import).
+    const matching = opts.feedType === "shopify" ? await relinkSafely(db, actor) : undefined;
+    return { importId: writer.importId, status: "live", header, summary, validation, pruned, matching };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await rejectImport(db, writer.importId, "failed", [`The import stopped with an error: ${message}`], actor).catch(() => {});

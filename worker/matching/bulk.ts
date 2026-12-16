@@ -20,6 +20,7 @@ import type { Env } from "../env";
 import type { ShopRow } from "../lib/schema";
 import { adminGraphql, getShopify } from "../lib/shopify";
 import { getValidOfflineSession } from "../lib/tokens";
+import { relinkSafely } from "./relink";
 
 /** Minimal Admin GraphQL caller, so tests can simulate Shopify. */
 export type AdminGql = <T>(query: string, variables?: Record<string, unknown>) => Promise<T>;
@@ -200,6 +201,7 @@ export async function checkProductExport(
     .prepare("UPDATE product_syncs SET status = 'completed', object_count = ?, variants_saved = ?, error = coalesce(error, ?), finished_at = ? WHERE id = ?")
     .bind(objectCount, saved, deletion.note, Date.now(), syncId)
     .run();
+  await relinkSafely(db, "system"); // new product data: recompute the links
   return { status: "completed", variantsSaved: saved, markedDeleted: deletion.marked, message: deletion.note ?? undefined };
 }
 
@@ -250,7 +252,7 @@ interface VariantLine {
   priceCa?: { price?: { amount?: string | null } | null } | null;
 }
 
-const UPSERT_COLUMNS = [
+export const UPSERT_COLUMNS = [
   "variant_id",
   "product_id",
   "handle",
@@ -288,6 +290,16 @@ function upsertStatements(db: D1Database, rows: unknown[][], syncedAt: number): 
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
+
+/**
+ * Upsert variant rows (values in UPSERT_COLUMNS order) in batches, marking
+ * them seen at `syncedAt`. Also used by the local GPS City CSV loader.
+ */
+export async function upsertVariantRows(db: D1Database, rows: unknown[][], syncedAt: number): Promise<void> {
+  for (let i = 0; i < rows.length; i += ROWS_PER_BATCH) {
+    await db.batch(upsertStatements(db, rows.slice(i, i + ROWS_PER_BATCH), syncedAt));
+  }
+}
 
 /** Stream the JSONL result and upsert every variant (joined to its product). Returns variants saved. */
 export async function saveJsonl(db: D1Database, body: ReadableStream<Uint8Array>, syncedAt: number): Promise<number> {
