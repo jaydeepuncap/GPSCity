@@ -4,6 +4,9 @@ export interface Env {
   // Static asset binding for the built admin SPA (see wrangler.toml [assets]).
   ASSETS: Fetcher;
 
+  // D1 database (see wrangler.toml [[d1_databases]]; tables in lib/schema.ts).
+  DB: D1Database;
+
   // Public vars (wrangler.toml [vars]).
   SHOPIFY_APP_URL: string;
   SHOPIFY_SCOPES: string;

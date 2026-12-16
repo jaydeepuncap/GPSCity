@@ -6,7 +6,7 @@
 # secret here — it goes in Cloudflare (wrangler secret put SHOPIFY_API_SECRET).
 # Fill it in from the Shopify Dev Dashboard, or run: npm run config:link
 
-client_id = "" # TODO: paste the GPSCity (Dev) app's Client ID
+client_id = "3e73434da15e2e03d084e3af7967e0fb" 
 name = "GPSCity (Dev)"
 application_url = "https://development-gpscity.uncap.workers.dev"
 embedded = true
