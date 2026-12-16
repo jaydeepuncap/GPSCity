@@ -5,6 +5,7 @@ import type { Env, HonoEnv } from "./env";
 import { isValidShopDomain } from "./lib/shopify";
 import { sessionAuth } from "./middleware/session";
 import { tokenStatus } from "./lib/tokens";
+import { webhookRoutes } from "./routes/webhooks";
 
 /**
  * Serve the built admin SPA from the ASSETS binding, injecting the public
@@ -50,6 +51,9 @@ app.onError((err, c) => {
   console.error(`[error] ${c.req.method} ${new URL(c.req.url).pathname}:`, err);
   return c.json({ error: "internal_error", message: "Something went wrong." }, 500);
 });
+
+// Shopify webhooks (HMAC-verified inside the route; no session token).
+app.route("/webhooks", webhookRoutes);
 
 // Health check — confirms the Worker is running. Public (no session token).
 app.get("/api/health", (c) => c.json({ ok: true }));
