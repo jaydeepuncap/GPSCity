@@ -69,3 +69,101 @@ export interface EngineKit extends EnginePart {
   /** Contains a pole part (detected by parts, not by the "Tele-Pole" label) */
   isPoleKit: boolean;
 }
+
+/* ---------- Answers, settings and what GPS City sells (change 4.2) ---------- */
+
+export type Market = "US" | "CA";
+export type PathName = "device" | "vehicle" | "component" | "push_to_talk" | "other";
+
+/** The shopper's answers (or the Kit tester's). Unanswered = no filter for that question. */
+export interface Answers {
+  path: PathName;
+  /** A specific device, e.g. { make: "Apple", model: "iPhone 11" } */
+  device?: { make: string; model: string } | null;
+  /** A device type when there is no model list, e.g. "Laptop" */
+  deviceType?: string | null;
+  vehicle?: { year: number; make: string; model: string } | null;
+  /** Mounting location, e.g. { area: "Car & Truck", spot: "Dashboard" }; spot null = whole area */
+  location?: { area: string; spot: string | null } | null;
+  /** false = no drilling allowed; true = drilling OK; null/undefined = not asked */
+  drillingOk?: boolean | null;
+  market: Market;
+}
+
+/** What GPS City sells for one RAM SKU, from product matching (R2). */
+export interface SaleInfo {
+  /** Linked Shopify variants: none = not sold, more than one = linked twice (staff must choose) */
+  variantIds: string[];
+  /** GPS City's availability field: special order / discontinued / normal */
+  availability: "special_order" | "discontinued" | null;
+  /** Shopify "available for sale" (in stock or sellable); null = unknown */
+  availableForSale: boolean | null;
+  /** Sold in each market? true / false / null-or-missing = unknown (not checked) */
+  soldIn?: Partial<Record<Market, boolean | null>>;
+  /** For ranking by price only (never shown to shoppers) */
+  price?: Partial<Record<Market, number | null>>;
+}
+
+export interface EngineSettings {
+  enabledPaths: PathName[];
+  /** Hide "(Legacy)" products (default: true) */
+  hideLegacy: boolean;
+  /** Special-order products: show with a label (default) or hide */
+  specialOrder: "show" | "hide";
+  /** Mount methods that count as drilling; "unknown" (no method) always counts as drilling */
+  drillMethods: string[];
+  /** Kits we assemble from loose parts (path c): off, Kit tester only (default), or live */
+  assembledKits: "off" | "tester_only" | "live";
+}
+
+export const DEFAULT_SETTINGS: EngineSettings = {
+  enabledPaths: ["device", "vehicle"],
+  hideLegacy: true,
+  specialOrder: "show",
+  drillMethods: ["Drill-Down"],
+  assembledKits: "tester_only",
+};
+
+export type CandidateSource = "sold_as_kit" | "sold_as_parts" | "assembled";
+
+/** One line to put in the cart. */
+export interface CartLine {
+  sku: string;
+  variantId: string;
+}
+
+/** A plain-English reason, with the rule and the data behind it. */
+export interface Reason {
+  rule: string;
+  text: string;
+  data?: Array<{ sku: string; field: string; value: unknown; source: Source }>;
+}
+
+export interface Candidate {
+  sku: string;
+  title: string;
+  source: CandidateSource;
+  /** Loose parts with their roles (order carries no meaning, except for pole kits later) */
+  parts: Array<{ sku: string; title: string | null; roles: Role[] }>;
+  /** What goes in the cart: the kit itself, or one line per part */
+  lines: CartLine[];
+  /** e.g. "Special order" */
+  labels: string[];
+  /** Why it fits */
+  reasons: Reason[];
+  /** Facts used by ranking (change 4.4) */
+  facts: {
+    inStock: boolean | null;
+    ramBestFit: boolean;
+    price: number | null;
+    isPoleKit: boolean;
+  };
+}
+
+export interface Rejection {
+  sku: string;
+  title: string;
+  source: CandidateSource | null;
+  /** Every reason it failed, in plain English */
+  reasons: Reason[];
+}
