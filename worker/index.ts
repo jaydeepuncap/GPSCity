@@ -7,6 +7,7 @@ import { sessionAuth } from "./middleware/session";
 import { tokenStatus } from "./lib/tokens";
 import { webhookRoutes } from "./routes/webhooks";
 import { importRoutes } from "./routes/imports";
+import { matchingRoutes } from "./routes/matching";
 
 /**
  * Serve the built admin SPA from the ASSETS binding, injecting the public
@@ -86,6 +87,9 @@ app.get("/api/shop", (c) => {
 
 // RAM feed imports (run from a stored file, list, details). Session-token protected.
 app.route("/api/imports", importRoutes);
+
+// Product matching (summary, lists, manual links, read products from Shopify). Session-token protected.
+app.route("/api/matching", matchingRoutes);
 
 // Unknown API paths: JSON 404 (never fall through to the SPA HTML).
 app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));
