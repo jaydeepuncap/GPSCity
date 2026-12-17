@@ -198,12 +198,18 @@ describe.skipIf(!haveReal)("acceptance tests on the real files (RAM_FEED_FILE + 
     expect(r.rejected.find((x) => x.sku === "RAM-VB-195-SW1")?.reasons.map((x) => x.rule)).toEqual(["legacy"]);
   });
 
-  test("E: Galaxy Tab Active5, car dashboard, drilling OK → 15 RAM kits; 2 sold as a kit, 5 as a kit or as parts", () => {
+  // E: the brief's figures were 15 / 2 / 5 (kits' own device lists only). Nil decided on
+  // 17 Dec 2026 to keep borrowing a kit's device list from its holder when the kit has
+  // none, which adds RAM-GDS-U4-SAM90-KIT2 (sold as parts): 16 / 2 / 6.
+  test("E: Galaxy Tab Active5, car dashboard, drilling OK → 16 RAM kits (1 via its holder's list); 2 sold as a kit, 6 as a kit or as parts", () => {
     const r = run({ path: "device", device: { make: "Samsung", model: "Galaxy Tab Active5" }, location: { area: "Car & Truck", spot: "Dashboard" }, drillingOk: true, market: "US" });
     console.log(`[E] stages ${JSON.stringify(r.stages)}; eligible ${r.eligible.map((c) => `${c.sku}(${c.source})`).join(", ")}`);
-    expect(r.stages.fitting).toBe(15);
+    expect(r.stages.fitting).toBe(16);
     expect(r.stages.fittingSoldAsKit).toBe(2);
-    expect(r.stages.fittingSoldAsKitOrParts).toBe(5);
+    expect(r.stages.fittingSoldAsKitOrParts).toBe(6);
+    const kit2 = r.eligible.find((c) => c.sku === "RAM-GDS-U4-SAM90-KIT2");
+    expect(kit2?.source).toBe("sold_as_parts");
+    expect(kit2?.reasons[0].text).toBe("Lists the Samsung Galaxy Tab Active5 (taken from its holder).");
   });
 
   test("G: no kit with an unknown mount method is ever eligible when drilling isn't OK (checked for 200 devices)", () => {
