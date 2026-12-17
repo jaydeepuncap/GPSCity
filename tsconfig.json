@@ -21,6 +21,6 @@
       "~worker/*": ["./worker/*"]
     }
   },
-  "include": ["app", "worker"],
+  "include": ["app", "worker", "engine"],
   "exclude": ["node_modules", "dist", "**/*.test.ts", "worker/test-support"]
 }
