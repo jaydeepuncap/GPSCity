@@ -11,7 +11,8 @@
 // an unknown market is NOT hidden but noted as "market not checked".
 
 import type { Catalog } from "./catalog";
-import type { Answers, Candidate, CandidateSource, CartLine, EngineKit, EngineSettings, Reason, Rejection, SaleInfo } from "./types";
+import { DEFAULT_RULES, explainKitJoins, type ConnectionRules } from "./rules";
+import type { Answers, Candidate, CandidateSource, CartLine, EngineKit, EnginePart, EngineSettings, Reason, Rejection, SaleInfo } from "./types";
 
 export interface SelectResult {
   eligible: Candidate[];
@@ -28,7 +29,7 @@ export interface SelectResult {
   notes: string[];
 }
 
-const same = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+export const same = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
 
 /* ---------- fit checks ---------- */
 
@@ -110,7 +111,7 @@ function locationCheck(kit: EngineKit, a: Answers): { ok: boolean; reason: Reaso
   return { ok: true, reason: { rule: "location", text: `Mounts on ${name}${how}.`, data: [{ sku: kit.sku, field: "locations", value: name, source: kit.locations.source }] } };
 }
 
-function drillingCheck(kit: EngineKit, a: Answers, s: EngineSettings): { ok: boolean; reason: Reason } | null {
+export function drillingCheck(kit: EnginePart, a: Answers, s: EngineSettings): { ok: boolean; reason: Reason } | null {
   if (a.drillingOk === null || a.drillingOk === undefined) return null;
   // A staff correction of "drilling" wins over RAM's mount methods.
   const drills =
@@ -131,7 +132,7 @@ function drillingCheck(kit: EngineKit, a: Answers, s: EngineSettings): { ok: boo
 
 /* ---------- what GPS City sells ---------- */
 
-const isSold = (sales: Map<string, SaleInfo>, sku: string) => (sales.get(sku)?.variantIds.length ?? 0) > 0;
+export const isSold = (sales: Map<string, SaleInfo>, sku: string) => (sales.get(sku)?.variantIds.length ?? 0) > 0;
 
 /** Lines to buy a kit as parts: each part sold, or a kit-inside-a-kit sold as a kit or as its parts. */
 function partLines(kitSku: string, catalog: Catalog, sales: Map<string, SaleInfo>, path: string[] = []): { skus: string[] | null; missing: string[] } {
@@ -156,7 +157,7 @@ function partLines(kitSku: string, catalog: Catalog, sales: Map<string, SaleInfo
   return missing.length ? { skus: null, missing: [...new Set(missing)] } : { skus, missing: [] };
 }
 
-function saleChecks(skus: string[], sales: Map<string, SaleInfo>, a: Answers, s: EngineSettings, notes: Set<string>): { reasons: Reason[]; labels: string[] } {
+export function saleChecks(skus: string[], sales: Map<string, SaleInfo>, a: Answers, s: EngineSettings, notes: Set<string>): { reasons: Reason[]; labels: string[] } {
   const reasons: Reason[] = [];
   const labels = new Set<string>();
   for (const sku of skus) {
@@ -176,7 +177,13 @@ function saleChecks(skus: string[], sales: Map<string, SaleInfo>, a: Answers, s:
 
 /* ---------- main ---------- */
 
-export function selectCandidates(catalog: Catalog, sales: Map<string, SaleInfo>, answers: Answers, settings: EngineSettings): SelectResult {
+export function selectCandidates(
+  catalog: Catalog,
+  sales: Map<string, SaleInfo>,
+  answers: Answers,
+  settings: EngineSettings,
+  rules: ConnectionRules = DEFAULT_RULES,
+): SelectResult {
   const eligible: Candidate[] = [];
   const rejected: Rejection[] = [];
   const notes = new Set<string>();
@@ -256,6 +263,7 @@ export function selectCandidates(catalog: Catalog, sales: Map<string, SaleInfo>,
     const lines: CartLine[] = lineSkus.map((sku) => ({ sku, variantId: sales.get(sku)!.variantIds[0] }));
     const stock = lineSkus.map((sku) => sales.get(sku)!.availableForSale);
     const prices = lineSkus.map((sku) => sales.get(sku)!.price?.[answers.market] ?? null);
+    fits.push(...explainKitJoins(kit, catalog, rules));
     fits.push({
       rule: source,
       text: source === "sold_as_kit" ? "GPS City sells this RAM kit as one product." : `GPS City sells every part of this RAM kit (${lineSkus.length} cart lines).`,
