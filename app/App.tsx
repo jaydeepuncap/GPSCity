@@ -34,7 +34,7 @@ export function App() {
         <Route path="/tester" element={<Tester />} />
         <Route path="/imports" element={<Imports />} />
         {/* Old screens (P.6): their addresses open Products, so saved links keep working. */}
-        <Route path="/matching" element={<Navigate to="/products?filter=gps_only" replace />} />
+        <Route path="/matching" element={<Navigate to="/products?type=gps_only" replace />} />
         <Route path="/products" element={<Products />} />
         <Route path="/parts" element={<Navigate to="/products" replace />} />
         <Route path="/rules" element={<Rules />} />

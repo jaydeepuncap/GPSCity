@@ -3,7 +3,7 @@
 // built, so no server code reaches the browser). If the server's answer ever
 // changes shape, the typecheck fails here instead of the screen breaking.
 
-export type { Availability, Filter, LinkedProduct, ProductList, ProductRow } from "../../../worker/products/list";
+export type { Availability, Filter, FilterGroup, GroupChoices, LinkedProduct, ProductList, ProductRow } from "../../../worker/products/list";
 export type { HistoryLine, HistoryPage, LinkedDetail } from "../../../worker/products/detail";
 
 import type { gpsProductDetail, hideImpact, ramProductDetail } from "../../../worker/products/detail";

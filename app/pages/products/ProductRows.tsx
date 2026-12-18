@@ -1,6 +1,7 @@
 // One table row per product on the Products screen (approved design, P.4).
 // Columns: RAM SKU · Description · Type · Connects · Mounting · Where it mounts ·
-// Fits · GPS City product · Availability · Action ("View" opens the details panel, P.5).
+// Fits · GPS City product · Availability · Actions (R.2: View / Edit / Hide icons;
+// until R.3, View and Edit open the details panel below the table).
 
 import { AVAILABILITY, HOW_LINKED, ballText, hiddenText, linkWarnings, locationText, plural, shorten } from "./labels";
 import type { ProductRow } from "./types";
@@ -22,23 +23,33 @@ export function ProductTableHeader() {
       </s-table-header>
       <s-table-header listSlot="labeled">GPS City product</s-table-header>
       <s-table-header listSlot="inline">Availability</s-table-header>
-      <s-table-header>Action</s-table-header>
+      <s-table-header>Actions</s-table-header>
     </s-table-header-row>
   );
 }
 
-export function ProductTableRow({ row, selected, onView }: { row: ProductRow; selected: boolean; onView: () => void }) {
+export interface RowActions {
+  onView: () => void;
+  onEdit: () => void;
+  onHide: () => void;
+  onShow: () => void;
+}
+
+export function ProductTableRow({ row, selected, actions }: { row: ProductRow; selected: boolean; actions: RowActions }) {
   const ram = row.kind === "ram";
   const hidden = hiddenText(row.hidden);
   const avail = AVAILABILITY[row.availability];
+  const problem = linkWarnings(row.linked).length > 0;
+  const name = ram ? row.sku! : row.title ?? "this GPS City product";
   return (
     <s-table-row>
       <s-table-cell>
         <s-stack gap="small-300">
           <s-text type="strong">{ram ? row.sku : "—"}</s-text>
-          {(row.corrected || hidden || row.isLegacy || !ram) && (
+          {(row.corrected || hidden || row.isLegacy || !ram || problem) && (
             <s-stack direction="inline" gap="small-300">
               {!ram && <s-badge tone="info">GPS City only</s-badge>}
+              {problem && <s-badge tone="critical">Link problem</s-badge>}
               {row.corrected && <s-badge tone="info">Corrected</s-badge>}
               {hidden && <s-badge tone="neutral">{hidden}</s-badge>}
               {row.isLegacy && <s-badge tone="neutral">Legacy</s-badge>}
@@ -74,9 +85,18 @@ export function ProductTableRow({ row, selected, onView }: { row: ProductRow; se
         <s-badge tone={avail.tone}>{avail.label}</s-badge>
       </s-table-cell>
       <s-table-cell>
-        <s-button variant={selected ? "primary" : "secondary"} accessibilityLabel={`View ${ram ? row.sku : row.title ?? "this GPS City product"}`} onClick={onView}>
-          View
-        </s-button>
+        <s-stack direction="inline" gap="small-300" data-actions={name}>
+          <s-button icon="view" variant={selected ? "primary" : "secondary"} accessibilityLabel={`View ${name}`} onClick={actions.onView} data-action="view" />
+          {ram && <s-button icon="edit" accessibilityLabel={`Edit ${name}`} onClick={actions.onEdit} data-action="edit" />}
+          {ram &&
+            (row.hidden?.everywhere ? (
+              <s-button accessibilityLabel={`Show ${name} in the Builder again`} onClick={actions.onShow} data-action="show">
+                Show
+              </s-button>
+            ) : (
+              <s-button icon="hide" tone="critical" accessibilityLabel={`Hide ${name} from the Builder`} onClick={actions.onHide} data-action="hide" />
+            ))}
+        </s-stack>
       </s-table-cell>
     </s-table-row>
   );
@@ -97,9 +117,9 @@ function Places({ row }: { row: ProductRow }) {
   const shown = row.locations.slice(0, MAX_PLACES);
   const more = row.locations.length - shown.length;
   return (
-    <s-stack gap="small-300">
+    <s-stack direction="inline" gap="small-300">
       {shown.map((l, i) => (
-        <s-text key={i}>{locationText(l)}</s-text>
+        <s-chip key={i}>{locationText(l)}</s-chip>
       ))}
       {more > 0 && <s-text color="subdued">+ {more} more</s-text>}
     </s-stack>

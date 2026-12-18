@@ -1,21 +1,34 @@
 // Plain-English wording for the Products screen, in one place.
 
-import type { Availability, Filter, LinkedProduct, ProductRow } from "./types";
+import type { Availability, Filter, FilterGroup, GroupChoices, LinkedProduct, ProductRow } from "./types";
 
 type Tone = "success" | "caution" | "critical" | "neutral" | "info" | "warning";
 
-/** Filter buttons, in the order shown (approved design). */
-export const FILTER_BUTTONS: Array<{ id: Filter; label: string }> = [
-  { id: "all", label: "All" },
-  { id: "kits", label: "Complete kits" },
-  { id: "parts", label: "Parts" },
-  { id: "sold", label: "Sold by GPS City" },
-  { id: "not_sold", label: "Not sold" },
-  { id: "gps_only", label: "GPS City, no RAM match" },
-  { id: "problems", label: "Link problems" },
-  { id: "corrected", label: "Corrected by staff" },
-  { id: "hidden", label: "Hidden" },
-];
+/**
+ * The "Add filter" groups (R.1/R.2, approved design): choices in one group are
+ * "any of these", different groups must all match. Same keys as the server
+ * (worker/products/list.ts FILTER_GROUPS).
+ */
+export const FILTER_GROUP_LABELS: { [G in FilterGroup]: { label: string; choices: Record<GroupChoices[G][number], string> } } = {
+  type: { label: "Type", choices: { kits: "Complete kits", parts: "Parts", gps_only: "GPS City only" } },
+  gps: { label: "GPS City", choices: { sold: "Sold", special_order: "Special order", discontinued: "Discontinued", not_sold: "Not sold" } },
+  attention: { label: "Attention", choices: { problems: "Link problems", corrected: "Corrected", hidden: "Hidden" } },
+};
+export const GROUP_ORDER: FilterGroup[] = ["type", "gps", "attention"];
+export const NO_GROUPS: GroupChoices = { type: [], gps: [], attention: [] };
+
+/** Old links (?filter=…, e.g. from the old Product matching screen) as the new groups. */
+export const LEGACY_FILTER: Record<Filter, Partial<GroupChoices>> = {
+  all: {},
+  kits: { type: ["kits"] },
+  parts: { type: ["parts"] },
+  sold: { gps: ["sold", "special_order", "discontinued"] },
+  not_sold: { gps: ["not_sold"] },
+  gps_only: { type: ["gps_only"] },
+  problems: { attention: ["problems"] },
+  corrected: { attention: ["corrected"] },
+  hidden: { attention: ["hidden"] },
+};
 
 export const AVAILABILITY: Record<Availability, { label: string; tone: Tone }> = {
   sold: { label: "Sold", tone: "success" },
@@ -23,19 +36,6 @@ export const AVAILABILITY: Record<Availability, { label: string; tone: Tone }> =
   discontinued: { label: "Discontinued", tone: "critical" },
   not_sold: { label: "Not sold", tone: "neutral" },
   no_ram_match: { label: "No RAM match", tone: "info" },
-};
-
-/** What to say when a filter has nothing in it and nothing was searched. */
-export const EMPTY_FILTER: Record<Filter, string> = {
-  all: "There are no products yet.",
-  kits: "There are no complete kits.",
-  parts: "There are no parts.",
-  sold: "No RAM products are linked to a GPS City product yet.",
-  not_sold: "Every RAM product is linked to a GPS City product.",
-  gps_only: "Every GPS City RAM product has a RAM match.",
-  problems: "No link problems: no duplicate MPNs or barcodes, and no RAM product is linked twice.",
-  corrected: "No products have been corrected by staff yet.",
-  hidden: "No products are hidden from the Builder.",
 };
 
 /** "C ball", "Snap-Link", or "—". */

@@ -65,6 +65,32 @@ async function apiRequest<T>(method: string, path: string, body?: unknown, timeo
   }
 }
 
+/**
+ * Download a file from GET /api{path} (e.g. the products CSV), signed with the
+ * session token like every other request. Returns the file, its name from the
+ * server, and the row count the server reports (X-Row-Count), if any.
+ */
+export async function apiDownload(path: string, timeoutMs = 60_000): Promise<{ blob: Blob; filename: string; rows: number | null }> {
+  for (let attempt = 0; ; attempt++) {
+    const token = await getSessionToken();
+    const res = await fetch(`/api${path}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
+    if (res.status === 401 && attempt === 0) continue; // session token expired: get a new one
+    if (!res.ok) {
+      const json = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      throw new ApiError(json.message ?? `Download failed (${res.status})`, res.status, json.error);
+    }
+    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "download.csv";
+    const rows = res.headers.get("X-Row-Count");
+    return { blob: await res.blob(), filename: name, rows: rows === null ? null : Number(rows) };
+  }
+}
+
+/** A short message at the bottom of the admin (App Bridge toast); a no-op outside the admin. */
+export function toast(message: string, isError = false): void {
+  const s = (typeof window !== "undefined" ? window.shopify : undefined) as { toast?: { show(m: string, o?: { isError?: boolean }): void } } | undefined;
+  s?.toast?.show(message, { isError });
+}
+
 export interface ShopResponse {
   shop: { id: string; domain: string; name: string | null; currency: string | null; planName: string | null };
   token: { hasToken: boolean; fresh: boolean; refreshable: boolean; expiresInSeconds: number | null };

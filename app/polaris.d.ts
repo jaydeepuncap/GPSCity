@@ -42,6 +42,13 @@ declare global {
       "s-search-field": Props & { label?: string; value?: string; placeholder?: string };
       "s-text-field": Props & { label?: string; value?: string; placeholder?: string; error?: string; details?: string };
       "s-checkbox": Props & { label?: string; checked?: boolean; details?: string; disabled?: boolean };
+      "s-popover": Props;
+      "s-chip": Props;
+      "s-choice-list": Props & { label?: string; multiple?: boolean };
+      "s-choice": Props & { value?: string; selected?: boolean };
+      "s-clickable-chip": Props & { removable?: boolean };
+      "s-modal": Props & { heading?: string };
+      "s-number-field": Props & { label?: string; value?: string; min?: number; max?: number };
     }
   }
 }

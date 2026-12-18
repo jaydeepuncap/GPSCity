@@ -1,37 +1,57 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
+import { TextField } from "../components/TextField";
 import { ErrorState, OutsideAdmin } from "../components/states";
-import { apiGet, inShopifyAdmin } from "../lib/api";
+import { apiGet, apiSend, inShopifyAdmin, toast } from "../lib/api";
 import { num, when } from "../lib/format";
-import { EMPTY_FILTER, FILTER_BUTTONS } from "./products/labels";
+import { ReadProducts } from "./overview/ReadProducts";
+import { RunImport } from "./overview/RunImport";
+import { ExportButton } from "./products/ExportButton";
+import { FilterButton, FilterChips } from "./products/FilterPopover";
+import { HideForm } from "./products/HideForm";
+import { GROUP_ORDER, LEGACY_FILTER, NO_GROUPS } from "./products/labels";
+import { PageFooter } from "./products/PageFooter";
 import { ProductPanel, type Selection } from "./products/ProductPanel";
 import { ProductTableHeader, ProductTableRow } from "./products/ProductRows";
-import type { Filter, ProductList } from "./products/types";
+import type { Filter, FilterGroup, GroupChoices, ProductList } from "./products/types";
 
 /** Wait this long after the last key press before searching (so we don't ask the server on every key). */
 const SEARCH_DELAY_MS = 300;
 
-const FILTER_IDS = new Set<string>(FILTER_BUTTONS.map((f) => f.id));
+type Dialog = { kind: "hide"; sku: string } | { kind: "show"; sku: string } | { kind: "ram" } | { kind: "shopify" };
+
+/** The chosen filters from the address (?type=kits,parts&gps=sold&attention=hidden). Unknown values are dropped. */
+function readGroups(params: URLSearchParams): GroupChoices {
+  const out = { type: [], gps: [], attention: [] } as Record<FilterGroup, string[]>;
+  const allowed: Record<FilterGroup, string[]> = { type: ["kits", "parts", "gps_only"], gps: ["sold", "special_order", "discontinued", "not_sold"], attention: ["problems", "corrected", "hidden"] };
+  for (const g of GROUP_ORDER) {
+    for (const v of (params.get(g) ?? "").split(",")) if (allowed[g].includes(v) && !out[g].includes(v)) out[g].push(v);
+  }
+  return out as GroupChoices;
+}
 
 /**
- * Products (P.4): one list of every RAM product plus GPS City's RAM products
- * with no RAM match. One search box, filter buttons with counts, 50 rows a
- * page. "View" opens the details panel below the table (P.5).
+ * Products (R.2, approved design): one list of every RAM product plus GPS
+ * City's RAM products with no RAM match. Search, "Add filter" (three groups,
+ * removable chips), 50 rows a page with Page X of Y and Go to page, View /
+ * Edit / Hide on each row, and Export / Run RAM update / Read products from
+ * Shopify at the top. Until R.3, View and Edit open the details panel below
+ * the table.
  *
- * The page address keeps the search, filter, page and open product (?q=&filter=&page=&view=), so
- * refreshing or pressing Back keeps your place.
+ * The address keeps the search, filters, page and open product
+ * (?q=&type=&gps=&attention=&page=&view=), so refresh, Back and shared links
+ * keep your place. Old links with ?filter= are turned into the new filters.
  *
- * Built with Shopify's table component (App Home web components v2.0:
- * https://shopify.dev/docs/api/app-home/v2.0/web-components/layout-and-structure/table):
- * its "filters" slot holds the search and filter buttons, and "paginate" gives
- * the Previous / Next buttons.
+ * Shopify's App Home web components v2.0: s-page (primary-action /
+ * secondary-actions slots), s-table (filters slot), s-popover, s-choice-list,
+ * s-clickable-chip, s-modal.
  */
 export function Products() {
   const [params, setParams] = useSearchParams();
   const q = (params.get("q") ?? "").trim();
-  const filterParam = params.get("filter") ?? "all";
-  const filter: Filter = FILTER_IDS.has(filterParam) ? (filterParam as Filter) : "all";
+  const groups = useMemo(() => readGroups(params), [params]);
   const page = Math.max(1, Number.parseInt(params.get("page") ?? "1", 10) || 1);
+  const legacy = params.get("filter");
 
   // The open details panel: ?view=ram:<SKU> or ?view=gps:<variant id>.
   const viewParam = params.get("view") ?? "";
@@ -41,29 +61,36 @@ export function Products() {
       ? { kind: "gps", variantId: viewParam.slice(4) }
       : null;
 
-  // Change the address. A new search or filter starts at page 1 and keeps the panel
-  // open; paging keeps it open too. view: null closes the panel.
+  // Change the address. A new search or filter starts at page 1 and keeps the
+  // panel open; paging keeps it open too. view: null closes the panel.
   const go = useCallback(
-    (next: { q?: string; filter?: Filter; page?: number; view?: Selection | null }, replace = false) => {
+    (next: { q?: string; groups?: GroupChoices; page?: number; view?: Selection | null }, replace = false) => {
       const p = new URLSearchParams();
       const nq = next.q ?? q;
-      const nf = next.filter ?? filter;
-      const np = next.page ?? (next.q !== undefined || next.filter !== undefined ? 1 : page);
+      const ng = next.groups ?? groups;
+      const np = next.page ?? (next.q !== undefined || next.groups !== undefined ? 1 : page);
       const nv = next.view === undefined ? viewParam : next.view === null ? "" : next.view.kind === "ram" ? `ram:${next.view.sku}` : `gps:${next.view.variantId}`;
       if (nq) p.set("q", nq);
-      if (nf !== "all") p.set("filter", nf);
+      for (const g of GROUP_ORDER) if (ng[g].length) p.set(g, (ng[g] as string[]).join(","));
       if (np > 1) p.set("page", String(np));
       if (nv) p.set("view", nv);
       setParams(p, { replace });
     },
-    [q, filter, page, viewParam, setParams],
+    [q, groups, page, viewParam, setParams],
   );
+
+  // An old link (?filter=gps_only, e.g. from the old Product matching screen): same list, new filters.
+  useEffect(() => {
+    if (legacy === null) return;
+    const mapped = LEGACY_FILTER[legacy as Filter] ?? {};
+    go({ groups: { ...NO_GROUPS, ...mapped } as GroupChoices }, true);
+  }, [legacy, go]);
 
   // The search box: typed text, sent to the address after a short pause.
   const [text, setText] = useState(q);
   const lastSent = useRef(q);
   useEffect(() => {
-    // The address changed from outside (Back button, "Clear search"): show it in the box.
+    // The address changed from outside (Back button, "Clear all"): show it in the box.
     if (q !== lastSent.current) {
       lastSent.current = q;
       setText(q);
@@ -80,12 +107,38 @@ export function Products() {
     return () => clearTimeout(t);
   }, [text, go]);
 
-  const { data, error, loading, retry } = useProductList(q, filter, page);
+  // What the server is asked for: the same search and filters for the list and the export.
+  const filterQuery = useMemo(() => {
+    const p = new URLSearchParams();
+    if (q) p.set("search", q);
+    for (const g of GROUP_ORDER) if (groups[g].length) p.set(g, (groups[g] as string[]).join(","));
+    return p.toString();
+  }, [q, groups]);
+  const { data, error, loading, retry } = useProductList(`${filterQuery}${filterQuery ? "&" : ""}page=${page}`);
 
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   // A page past the end (e.g. an old link after the data changed): go to the last page.
   useEffect(() => {
     if (data && data.rows.length === 0 && data.total > 0) go({ page: Math.ceil(data.total / data.pageSize) }, true);
   }, [data, go]);
+
+  // Pop-up windows (hide, show again, RAM update, Shopify read) and short messages.
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [notice, setNotice] = useState<{ text: string; isError: boolean } | null>(null);
+  const [panelKey, setPanelKey] = useState(0);
+  const notify = useCallback((message: string, isError = false) => {
+    toast(message, isError);
+    // Outside the admin's toast (or if it is missing), say it on the page.
+    if (!(window.shopify as { toast?: unknown } | undefined)?.toast) setNotice({ text: message, isError });
+  }, []);
+  const changed = useCallback(
+    (message: string) => {
+      notify(message);
+      retry();
+      setPanelKey((k) => k + 1);
+    },
+    [notify, retry],
+  );
 
   if (!inShopifyAdmin()) {
     return (
@@ -96,54 +149,48 @@ export function Products() {
   }
 
   const noRamData = data !== null && data.ramDataFrom === null && data.totals.ramProducts === 0;
-  const first = data && data.total > 0 ? (data.page - 1) * data.pageSize + 1 : 0;
-  const last = data ? Math.min(data.total, data.page * data.pageSize) : 0;
+  const anyFilter = GROUP_ORDER.some((g) => groups[g].length > 0);
 
   return (
     <s-page heading="Products">
+      <s-button slot="primary-action" icon="import" onClick={() => setDialog({ kind: "shopify" })} data-action="shopify">
+        Read products from Shopify
+      </s-button>
+      <ExportButton slot="secondary-actions" query={filterQuery} onMessage={notify} />
+      <s-button slot="secondary-actions" icon="refresh" onClick={() => setDialog({ kind: "ram" })} data-action="ram">
+        Run RAM update
+      </s-button>
       <s-stack gap="base">
-        <s-paragraph color="subdued">
-          Every RAM product, and every GPS City RAM product with no RAM match, in one list. The values shown are the ones the Builder uses: RAM's data with
-          any staff corrections.
-        </s-paragraph>
         {data && <DataDates data={data} />}
+        {notice && (
+          <s-banner tone={notice.isError ? "critical" : "success"} data-notice>
+            <s-stack direction="inline" gap="base" alignItems="center">
+              <s-paragraph>{notice.text}</s-paragraph>
+              <s-button variant="tertiary" onClick={() => setNotice(null)}>
+                Close
+              </s-button>
+            </s-stack>
+          </s-banner>
+        )}
         {error && <ErrorState message={error} onRetry={retry} />}
         {noRamData && (
           <s-banner tone="info" heading="RAM's product data hasn't been imported yet">
-            <s-paragraph>Run a RAM import from the Overview page first. GPS City products with no RAM match are still listed below.</s-paragraph>
+            <s-paragraph>Use “Run RAM update” first. GPS City products with no RAM match are still listed below.</s-paragraph>
           </s-banner>
         )}
         <s-section padding="none" accessibilityLabel="Products">
           <ProductTable
             loading={loading}
-            hasPrevious={!!data && data.page > 1}
-            hasNext={!!data && last < data.total}
-            onPrevious={() => data && go({ page: data.page - 1 })}
-            onNext={() => data && go({ page: data.page + 1 })}
             filters={
               <s-stack gap="small">
-                <SearchField value={text} onChange={setText} />
-                <s-stack direction="inline" gap="small-200">
-                  {FILTER_BUTTONS.map((f) => (
-                    <s-button
-                      key={f.id}
-                      variant={f.id === filter ? "primary" : "secondary"}
-                      accessibilityLabel={`${f.label}: ${data ? num(data.counts[f.id]) : "…"}${f.id === filter ? " (selected)" : ""}`}
-                      onClick={() => f.id !== filter && go({ filter: f.id })}
-                    >
-                      {f.label} {data ? num(data.counts[f.id]) : ""}
-                    </s-button>
-                  ))}
+                <s-stack direction="inline" gap="small" alignItems="center">
+                  <s-box inlineSize="fill">
+                    <SearchField value={text} onChange={setText} />
+                  </s-box>
+                  <FilterButton groups={groups} counts={data?.choiceCounts ?? null} onChange={(g) => go({ groups: g })} />
                 </s-stack>
-                <s-text color="subdued">
-                  {!data
-                    ? error
-                      ? "Couldn't load the products."
-                      : "Loading…"
-                    : data.total === 0
-                      ? "Nothing found"
-                      : `Showing ${num(first)}–${num(last)} of ${num(data.total)}${loading ? " · Loading…" : ""}`}
-                </s-text>
+                <FilterChips groups={groups} onChange={(g) => go({ groups: g })} onClearAll={() => go({ groups: NO_GROUPS, q: "" })} />
+                {!data && <s-text color="subdued">{error ? "Couldn't load the products." : "Loading…"}</s-text>}
               </s-stack>
             }
           >
@@ -152,12 +199,18 @@ export function Products() {
               !error &&
               data.rows.map((r) => {
                 const view = r.kind === "ram" ? `ram:${r.sku}` : `gps:${r.variantId}`;
+                const open = () => go({ view: r.kind === "ram" ? { kind: "ram", sku: r.sku! } : { kind: "gps", variantId: r.variantId! } });
                 return (
                   <ProductTableRow
                     key={view}
                     row={r}
                     selected={view === viewParam}
-                    onView={() => go({ view: r.kind === "ram" ? { kind: "ram", sku: r.sku! } : { kind: "gps", variantId: r.variantId! } })}
+                    actions={{
+                      onView: open,
+                      onEdit: open,
+                      onHide: () => r.sku && setDialog({ kind: "hide", sku: r.sku }),
+                      onShow: () => r.sku && setDialog({ kind: "show", sku: r.sku }),
+                    }}
                   />
                 );
               })}
@@ -165,17 +218,60 @@ export function Products() {
           {data && !error && data.total === 0 && (
             <s-box padding="base">
               <s-stack gap="small">
-                <s-paragraph>{q ? `Nothing matches “${q}”${filter === "all" ? "" : " with this filter"}.` : EMPTY_FILTER[filter]}</s-paragraph>
-                <s-stack direction="inline" gap="small">
-                  {q && <s-button onClick={() => go({ q: "" })}>Clear search</s-button>}
-                  {filter !== "all" && <s-button onClick={() => go({ filter: "all" })}>Show all</s-button>}
-                </s-stack>
+                <s-paragraph data-empty>
+                  {q || anyFilter ? `Nothing matches${q ? ` “${q}”` : ""}${anyFilter ? " with these filters" : ""}.` : "There are no products yet."}
+                </s-paragraph>
+                {(q || anyFilter) && (
+                  <s-stack direction="inline" gap="small">
+                    <s-button onClick={() => go({ groups: NO_GROUPS, q: "" })}>Clear all</s-button>
+                  </s-stack>
+                )}
               </s-stack>
             </s-box>
           )}
+          {data && !error && data.total > 0 && <PageFooter total={data.total} page={data.page} pages={pages} loading={loading} onPage={(p) => go({ page: p })} />}
         </s-section>
-        {selection && <ProductPanel selection={selection} onClose={() => go({ view: null })} onChanged={retry} onOpen={(v) => go({ view: v })} />}
+        {selection && <ProductPanel key={panelKey} selection={selection} onClose={() => go({ view: null })} onChanged={retry} onOpen={(v) => go({ view: v })} />}
       </s-stack>
+
+      {dialog?.kind === "hide" && (
+        <AppModal heading={`Hide ${dialog.sku} from the Builder`} onClose={() => setDialog(null)}>
+          {(close) => (
+            <HideForm
+              sku={dialog.sku}
+              onCancel={close}
+              onDone={(m) => {
+                close();
+                changed(m);
+              }}
+            />
+          )}
+        </AppModal>
+      )}
+      {dialog?.kind === "show" && (
+        <AppModal heading={`Show ${dialog.sku} in the Builder`} onClose={() => setDialog(null)}>
+          {(close) => (
+            <ShowForm
+              sku={dialog.sku}
+              onCancel={close}
+              onDone={(m) => {
+                close();
+                changed(m);
+              }}
+            />
+          )}
+        </AppModal>
+      )}
+      {dialog?.kind === "ram" && (
+        <AppModal heading="Run RAM update" onClose={() => setDialog(null)}>
+          {() => <RunImport onDone={retry} />}
+        </AppModal>
+      )}
+      {dialog?.kind === "shopify" && (
+        <AppModal heading="Read products from Shopify" onClose={() => setDialog(null)}>
+          {() => <ReadProducts onDone={retry} />}
+        </AppModal>
+      )}
     </s-page>
   );
 }
@@ -216,7 +312,7 @@ function DataDates({ data }: { data: ProductList }) {
  * one loads (the table shows its loading state), and ignores answers that
  * arrive after the search has already moved on.
  */
-function useProductList(q: string, filter: Filter, page: number) {
+function useProductList(query: string) {
   const [state, setState] = useState<{ data: ProductList | null; error: string | null; loading: boolean }>({ data: null, error: null, loading: true });
   const [tick, setTick] = useState(0);
   const retry = useCallback(() => setTick((t) => t + 1), []);
@@ -224,59 +320,90 @@ function useProductList(q: string, filter: Filter, page: number) {
     if (!inShopifyAdmin()) return;
     let cancelled = false;
     setState((s) => ({ ...s, loading: true, error: null }));
-    const path = `/products?filter=${filter}&page=${page}${q ? `&search=${encodeURIComponent(q)}` : ""}`;
-    apiGet<ProductList>(path)
+    apiGet<ProductList>(`/products?${query}`)
       .then((data) => !cancelled && setState({ data, error: null, loading: false }))
       .catch((err: Error) => !cancelled && setState((s) => ({ data: s.data, error: err.message || "The app couldn't load the products.", loading: false })));
     return () => {
       cancelled = true;
     };
-  }, [q, filter, page, tick]);
+  }, [query, tick]);
   return { ...state, retry };
 }
 
-/**
- * Shopify's s-table with paging. React 18 doesn't pass custom events, so the
- * "nextpage" / "previouspage" events are listened to directly.
- */
-function ProductTable({
-  loading,
-  hasPrevious,
-  hasNext,
-  onPrevious,
-  onNext,
-  filters,
-  children,
-}: {
-  loading: boolean;
-  hasPrevious: boolean;
-  hasNext: boolean;
-  onPrevious: () => void;
-  onNext: () => void;
-  filters: ReactNode;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLElement>(null);
-  const handlers = useRef({ onPrevious, onNext });
-  handlers.current = { onPrevious, onNext };
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const prev = () => handlers.current.onPrevious();
-    const next = () => handlers.current.onNext();
-    el.addEventListener("previouspage", prev);
-    el.addEventListener("nextpage", next);
-    return () => {
-      el.removeEventListener("previouspage", prev);
-      el.removeEventListener("nextpage", next);
-    };
-  }, []);
+/** Shopify's s-table (no built-in paging: the footer below has Page X of Y and Go to page). */
+function ProductTable({ loading, filters, children }: { loading: boolean; filters: ReactNode; children: ReactNode }) {
   return (
-    <s-table ref={ref} paginate haspreviouspage={hasPrevious || undefined} hasnextpage={hasNext || undefined} loading={loading || undefined}>
+    <s-table loading={loading || undefined}>
       <div slot="filters">{filters}</div>
       <ProductTableHeader />
       <s-table-body>{children}</s-table-body>
     </s-table>
+  );
+}
+
+/**
+ * Shopify's pop-up window (s-modal). It opens when shown and calls onClose
+ * once it has closed (by its own close button, Esc, or close() from inside).
+ */
+function AppModal({ heading, onClose, children }: { heading: string; onClose: () => void; children: (close: () => void) => ReactNode }) {
+  const ref = useRef<HTMLElement & { showOverlay?: () => void; hideOverlay?: () => void }>(null);
+  const latest = useRef(onClose);
+  latest.current = onClose;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const closed = () => latest.current();
+    el.addEventListener("afterhide", closed);
+    el.showOverlay?.();
+    return () => el.removeEventListener("afterhide", closed);
+  }, []);
+  const close = useCallback(() => {
+    const el = ref.current;
+    if (el?.hideOverlay) el.hideOverlay();
+    else latest.current();
+  }, []);
+  return (
+    <s-modal ref={ref} heading={heading} data-dialog={heading}>
+      {children(close)}
+    </s-modal>
+  );
+}
+
+/** "Show in the Builder" again from the list: removes the everywhere hide, with a reason (R.1 Update). */
+function ShowForm({ sku, onDone, onCancel }: { sku: string; onDone: (message: string) => void; onCancel: () => void }) {
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const onReason = useCallback((v: string) => setReason(v), []);
+  const save = () => {
+    if (!reason.trim()) return setError("Please give a short reason. It is saved in the history.");
+    setBusy(true);
+    setError(null);
+    apiSend("POST", `/products/ram/${encodeURIComponent(sku)}/update`, { reason: reason.trim(), showInBuilder: true })
+      .then(() => onDone(`${sku} shows in the Builder again.`))
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <s-stack gap="base">
+      <s-paragraph>
+        {sku} is hidden everywhere. Showing it again lets shoppers and the Kit tester see it. Hides for one device (Rules and ranking) stay as they are.
+      </s-paragraph>
+      <TextField label="Reason" value={reason} onChange={onReason} placeholder="e.g. RAM fixed the product" />
+      {error && (
+        <s-banner tone="critical">
+          <s-paragraph>{error}</s-paragraph>
+        </s-banner>
+      )}
+      <s-stack direction="inline" gap="base">
+        <s-button variant="primary" onClick={save} loading={busy || undefined} data-action="confirm-show">
+          Show in the Builder
+        </s-button>
+        <s-button variant="tertiary" onClick={onCancel} disabled={busy || undefined}>
+          Cancel
+        </s-button>
+      </s-stack>
+    </s-stack>
   );
 }
 

@@ -224,6 +224,12 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   smaller kit, and kits the Builder puts together with it (`engine/rank.ts`). Other
   parts that RAM lists as built with it (e.g. RAM-103U for RAM-202U) are **not**
   hidden; the warning names them. Parts can be hidden, not pinned.
+- **List page (R.2):** search, "Add filter" (the three groups, with counts and
+  removable chips), 50 rows a page with Page X of Y and Go to page, View / Edit / Hide
+  on each row, and Export / Run RAM update / Read products from Shopify at the top.
+  The address keeps it all (`?q=&type=&gps=&attention=&page=&view=`); old `?filter=`
+  links are turned into the new filters. Until R.3, View and Edit open the details
+  panel below the table.
 - **Open in Shopify:** `shopify://admin/products/<numeric id>` with `target="_top"`
   ([Navigation API](https://shopify.dev/docs/api/app-home/v2.0/apis/user-interface-and-interactions/navigation-api)).
 - Admin API (session token required): `GET /api/products?search=&filter=&type=&gps=&attention=&page=`,
