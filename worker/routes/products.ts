@@ -59,7 +59,7 @@ productRoutes.get("/export", async (c) => {
 });
 
 productRoutes.get("/ram/:sku", async (c) => {
-  const sku = decodeURIComponent(c.req.param("sku"));
+  const sku = c.req.param("sku"); // already decoded once by Hono (10.4: decoding twice broke "%")
   if (!SKU.test(sku)) return c.json({ error: "not_found" }, 404);
   const detail = await ramProductDetail(c.env.DB, sku);
   if (!detail) return c.json({ error: "not_found", message: `${sku} isn't in RAM's live data.` }, 404);
@@ -67,7 +67,7 @@ productRoutes.get("/ram/:sku", async (c) => {
 });
 
 productRoutes.post("/ram/:sku/update", async (c) => {
-  const sku = decodeURIComponent(c.req.param("sku"));
+  const sku = c.req.param("sku"); // already decoded once by Hono (10.4: decoding twice broke "%")
   if (!SKU.test(sku)) return c.json({ error: "not_found" }, 404);
   const parsed = parseUpdate(await c.req.json().catch(() => null));
   if ("error" in parsed) return c.json({ error: "bad_request", message: parsed.error }, 400);
@@ -78,7 +78,7 @@ productRoutes.post("/ram/:sku/update", async (c) => {
 });
 
 productRoutes.get("/ram/:sku/hide-impact", async (c) => {
-  const sku = decodeURIComponent(c.req.param("sku"));
+  const sku = c.req.param("sku"); // already decoded once by Hono (10.4: decoding twice broke "%")
   if (!SKU.test(sku)) return c.json({ error: "not_found" }, 404);
   const impact = await hideImpact(c.env.DB, sku);
   if (!impact) return c.json({ error: "not_found", message: `${sku} isn't in RAM's live data.` }, 404);
@@ -86,7 +86,7 @@ productRoutes.get("/ram/:sku/hide-impact", async (c) => {
 });
 
 productRoutes.get("/gps/:variantId", async (c) => {
-  const variantId = decodeURIComponent(c.req.param("variantId"));
+  const variantId = c.req.param("variantId"); // already decoded once by Hono (10.4: decoding twice broke "%")
   if (!VARIANT_ID.test(variantId)) return c.json({ error: "not_found" }, 404);
   const detail = await gpsProductDetail(c.env.DB, variantId);
   if (!detail) return c.json({ error: "not_found", message: "That GPS City product isn't known, was deleted, or is linked to a RAM product." }, 404);

@@ -16,7 +16,13 @@
 import { DEFAULT_RAM_VENDORS, UPSERT_COLUMNS, checkProductExport, deletedHistoryStmt, refreshProductDeleted, upsertVariantRows, type AdminGql, type SaveContext } from "./bulk";
 import { relinkSafely, RAM_VENDORS_KEY } from "./relink";
 
-const PRODUCT_QUERY = `query ProductForMatching($id: ID!) {
+// 10.4 (review N1): variants are read 100 at a time (pageInfo/endCursor) until
+// all are read; removals are marked only after a COMPLETE read.
+const VARIANTS_PER_PAGE = 100;
+/** 25 pages = 2,500 variants, above Shopify's limit per product, so the loop always ends. */
+const MAX_VARIANT_PAGES = 25;
+
+const PRODUCT_QUERY = `query ProductForMatching($id: ID!, $after: String) {
   product(id: $id) {
     id
     handle
@@ -25,7 +31,8 @@ const PRODUCT_QUERY = `query ProductForMatching($id: ID!) {
     status
     mpn: metafield(namespace: "mm-google-shopping", key: "mpn") { value }
     availability: metafield(namespace: "custom", key: "availability_type") { value }
-    variants(first: 100) {
+    variants(first: ${VARIANTS_PER_PAGE}, after: $after) {
+      pageInfo { hasNextPage endCursor }
       nodes {
         id
         sku
@@ -49,6 +56,7 @@ interface ProductPayload {
     mpn: { value: string | null } | null;
     availability: { value: string | null } | null;
     variants: {
+      pageInfo?: { hasNextPage: boolean; endCursor: string | null } | null;
       nodes: Array<{
         id: string;
         sku: string | null;
@@ -139,14 +147,27 @@ export async function handleProductWebhook(
   if (!known && !isRam) return { action: "ignored", reason: "not a RAM product" };
 
   const before = await matchingSnapshot(db, productId);
-  const { product } = await gql<ProductPayload>(PRODUCT_QUERY, { id: productId });
+  const { product } = await gql<ProductPayload>(PRODUCT_QUERY, { id: productId, after: null });
   if (!product) {
     const changed = await markProductDeleted(db, productId);
     return { action: "deleted", productId, relinkNeeded: changed > 0 };
   }
+  // Every page of variants first (a failure here throws before anything is
+  // written, so Shopify resends the notification).
+  const variants = [...product.variants.nodes];
+  let page = product.variants.pageInfo;
+  let pages = 1;
+  while (page?.hasNextPage && page.endCursor && pages < MAX_VARIANT_PAGES) {
+    const next = (await gql<ProductPayload>(PRODUCT_QUERY, { id: productId, after: page.endCursor })).product;
+    if (!next) break;
+    variants.push(...next.variants.nodes);
+    page = next.variants.pageInfo;
+    pages += 1;
+  }
+  const complete = !page?.hasNextPage;
 
   const syncedAt = Date.now();
-  const rows = product.variants.nodes.map((v) => [
+  const rows = variants.map((v) => [
     v.id,
     product.id,
     product.handle,
@@ -164,11 +185,14 @@ export async function handleProductWebhook(
   ]);
   if (rows.some((r) => r.length !== UPSERT_COLUMNS.length)) throw new Error("variant row shape mismatch");
   await upsertVariantRows(db, rows, syncedAt, WEBHOOK);
-  // Variants removed from the product in Shopify: mark deleted (with history).
-  await db.batch([
-    deletedHistoryStmt(db, "product_id = ? AND synced_at < ? AND deleted = 0", [productId, syncedAt], syncedAt, WEBHOOK, "Removed from its product in Shopify"),
-    db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE product_id = ? AND synced_at < ? AND deleted = 0").bind(productId, syncedAt),
-  ]);
+  // Variants removed from the product in Shopify: mark deleted (with history),
+  // but only when every variant was read; otherwise an unread one would look removed.
+  if (complete) {
+    await db.batch([
+      deletedHistoryStmt(db, "product_id = ? AND synced_at < ? AND deleted = 0", [productId, syncedAt], syncedAt, WEBHOOK, "Removed from its product in Shopify"),
+      db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE product_id = ? AND synced_at < ? AND deleted = 0").bind(productId, syncedAt),
+    ]);
+  }
   await refreshProductDeleted(db, productId);
 
   const after = await matchingSnapshot(db, productId);

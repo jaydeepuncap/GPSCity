@@ -7,6 +7,39 @@ import type { CorrectableField } from "../../engine/types";
 
 export const CORRECTABLE: CorrectableField[] = ["partTypes", "ballSize", "holePatterns", "locations", "drilling", "devices"];
 
+/**
+ * 10.4 (review S4): size limits for staff edits, well above RAM's real data
+ * (at most 6 hole patterns, 3 part types, 5 places, 185 devices; texts up to
+ * 54 characters). Checked after `tidy`, before anything is stored.
+ */
+export const EDIT_LIMITS = { listItems: 50, locations: 100, devices: 1000, text: 100, model: 150, deviceTypes: 10 } as const;
+
+/** A plain message when a tidied value is too big, else null. */
+export function sizeProblem(field: CorrectableField, value: unknown): string | null {
+  const L = EDIT_LIMITS;
+  const long = (x: unknown, max: number) => typeof x === "string" && x.length > max;
+  const n = (k: number) => k.toLocaleString("en-US");
+  if (!Array.isArray(value)) return long(value, L.text) ? `That value is too long (at most ${n(L.text)} characters).` : null;
+  switch (field) {
+    case "partTypes":
+    case "holePatterns":
+      if (value.length > L.listItems) return `Too many entries: at most ${n(L.listItems)}.`;
+      return value.some((x) => long(x, L.text)) ? `An entry is too long (at most ${n(L.text)} characters).` : null;
+    case "locations":
+      if (value.length > L.locations) return `Too many places: at most ${n(L.locations)}.`;
+      return value.some((l: { area?: unknown; spot?: unknown }) => long(l?.area, L.text) || long(l?.spot, L.text)) ? `A place name is too long (at most ${n(L.text)} characters).` : null;
+    case "devices":
+      if (value.length > L.devices) return `Too many devices: at most ${n(L.devices)}.`;
+      return value.some((d: { make?: unknown; model?: unknown; types?: unknown }) =>
+        long(d?.make, L.text) || long(d?.model, L.model) || (Array.isArray(d?.types) && (d.types.length > L.deviceTypes || d.types.some((t: unknown) => long(t, 50)))),
+      )
+        ? `A device name is too long (brand at most ${n(L.text)} characters, model at most ${n(L.model)}).`
+        : null;
+    default:
+      return null;
+  }
+}
+
 /** Tidy a correction value before it is stored (trim strings, drop duplicates). */
 export function tidy(field: CorrectableField, value: unknown): unknown {
   const s = (x: unknown) => (typeof x === "string" ? x.trim() : x);

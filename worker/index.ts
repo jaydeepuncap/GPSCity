@@ -1,8 +1,8 @@
 import { Hono } from "hono";
-import { logger } from "hono/logger";
-import type { Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import type { Context, MiddlewareHandler } from "hono";
 import type { Env, HonoEnv } from "./env";
-import { isValidShopDomain } from "./lib/shopify";
+import { allowedShopDomain } from "./lib/shopify";
 import { sessionAuth } from "./middleware/session";
 import { tokenStatus } from "./lib/tokens";
 import { webhookRoutes } from "./routes/webhooks";
@@ -33,26 +33,50 @@ async function serveSpa(c: Context<HonoEnv>): Promise<Response> {
     "__SHOPIFY_API_KEY__",
     c.env.SHOPIFY_API_KEY ?? "",
   );
-  c.header("Content-Security-Policy", embeddedFrameAncestors(c.req.query("shop")));
+  c.header("Content-Security-Policy", embeddedFrameAncestors(allowedShopDomain(c.env)));
   return c.html(html);
 }
 
 /**
  * Iframe (clickjacking) protection, required on every HTML response:
  * https://shopify.dev/docs/apps/build/security/app-server/set-up-iframe-protection
- * The admin UI may only be framed by the merchant's own store admin and
- * admin.shopify.com. Shopify loads the app with ?shop=; without a valid one we
- * allow admin.shopify.com alone (never a *.myshopify.com wildcard).
+ * The admin UI may only be framed by the store's own admin and
+ * admin.shopify.com. 10.4 (review N3): the store is the one in
+ * ALLOWED_SHOP_DOMAIN, never the ?shop= value from the address (anyone can
+ * change that); without the setting, admin.shopify.com alone (never a
+ * *.myshopify.com wildcard).
  */
-export function embeddedFrameAncestors(shop: string | undefined): string {
-  return shop && isValidShopDomain(shop)
-    ? `frame-ancestors https://${shop} https://admin.shopify.com;`
+export function embeddedFrameAncestors(allowedShop: string | null): string {
+  return allowedShop
+    ? `frame-ancestors https://${allowedShop} https://admin.shopify.com;`
     : "frame-ancestors https://admin.shopify.com;";
 }
 
+/**
+ * 10.4 (review S1): one log line per request with the method, the PATH only,
+ * the result and the time. Never the part after "?": Shopify puts a short-lived
+ * sign-in code (id_token) there when it opens the app, and staff searches go
+ * there too.
+ */
+export const safeLogger = (print: (line: string) => void = console.log): MiddlewareHandler => async (c, next) => {
+  const start = Date.now();
+  await next();
+  print(`${c.req.method} ${new URL(c.req.url).pathname} ${c.res.status} ${Date.now() - start}ms`);
+};
+
+/**
+ * 10.4 (review S4): admin requests are small. The largest real edit (185
+ * devices) is about 14 KB; an edit at the 1,000-device limit is about 74 KB.
+ */
+export const API_MAX_BYTES = 128 * 1024;
+export const apiBodyLimit = bodyLimit({
+  maxSize: API_MAX_BYTES,
+  onError: (c) => c.json({ error: "too_large", message: "That's too much data for one request." }, 413),
+});
+
 const app = new Hono<HonoEnv>();
 
-app.use("*", logger());
+app.use("*", safeLogger());
 
 // Centralized error handler: log the failure, return a generic JSON envelope
 // (never internal details).
@@ -69,6 +93,7 @@ app.get("/api/health", (c) => c.json({ ok: true }));
 
 // Every other /api route requires a verified App Bridge session token; the
 // middleware also installs/reconnects the shop (Token Exchange).
+app.use("/api/*", apiBodyLimit); // before the sign-in check: an oversized request is refused unread
 app.use("/api/*", async (c, next) => {
   if (c.req.path === "/api/health") return next();
   return sessionAuth(c, next);

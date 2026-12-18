@@ -122,6 +122,17 @@ Pattern follows Uncap Quotes (read-only reference), on Shopify API `2026-10`.
   signature first (invalid → 401), skips duplicates (`webhook_events`), then runs
   `worker/lib/webhook-handlers.ts`.
 - `GET /api/shop` returns the shop profile and token health — never a token.
+- **Safety limits (10.4).** The request log has the method, path, result and
+  time, never the part after "?" (Shopify's sign-in code, staff searches).
+  Admin requests over **128 KB** get "That's too much data for one request."
+  (413), before the sign-in check; staff edits are capped (50 part types or hole
+  patterns, 100 places, 1,000 devices; texts 100 characters, device models 150;
+  `EDIT_LIMITS` in `worker/products/corrections.ts`). A Shopify notification over
+  **1 MB** is acknowledged and ignored unread (Nil's choice; the nightly re-check
+  catches real product changes). Addresses are decoded once, so "%" gives "not
+  found". A product's variants are read 100 at a time until all are read, and
+  removals are marked only after a complete read. The display protection
+  (`frame-ancestors`) names the `ALLOWED_SHOP_DOMAIN` store, never `?shop=`.
 - **One store only (10.2).** `ALLOWED_SHOP_DOMAIN` (wrangler.toml, not a secret)
   names the one store the app serves: the dev store for the Preview, GPS City's
   store for production. Sign-in from any other store gets **"This app is only for

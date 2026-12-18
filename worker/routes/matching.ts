@@ -190,7 +190,7 @@ export function createMatchingRoutes(deps: MatchingRouteDeps = defaultDeps) {
   });
 
   r.delete("/manual-link/:variantId", async (c) => {
-    const variantId = decodeURIComponent(c.req.param("variantId"));
+    const variantId = c.req.param("variantId"); // already decoded once by Hono (10.4: decoding twice broke "%")
     if (!VARIANT_ID.test(variantId)) return c.json({ error: "not_found" }, 404);
     const db = c.env.DB;
     const before = await db.prepare("SELECT ram_sku, reason FROM manual_links WHERE variant_id = ?").bind(variantId).first<{ ram_sku: string | null; reason: string | null }>();

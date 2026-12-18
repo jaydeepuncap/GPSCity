@@ -26,7 +26,7 @@ import type { CorrectableField } from "../../engine/types";
 import { FIELD_LABELS, correctionSummary, historyStatements, type HistoryEvent } from "../history/record";
 import { getLiveImportId } from "../import/write";
 import { ramVendors, relinkSafely } from "../matching/relink";
-import { CORRECTABLE, tidy, valueInUse } from "./corrections";
+import { CORRECTABLE, sizeProblem, tidy, valueInUse } from "./corrections";
 
 export const VARIANT_ID = /^(gid:\/\/shopify\/ProductVariant\/\d{1,20}|csv:[a-z0-9][a-z0-9-]{0,254})$/;
 
@@ -60,6 +60,8 @@ export function parseUpdate(v: unknown): { request: UpdateRequest } | { error: s
         continue;
       }
       const value = tidy(field, raw);
+      const tooBig = sizeProblem(field, value);
+      if (tooBig) return { error: tooBig };
       if (!validCorrectionValue(field, value)) return { error: `That value isn't valid for ${FIELD_LABELS[field] ?? field}.` };
       fields[field] = value;
     }

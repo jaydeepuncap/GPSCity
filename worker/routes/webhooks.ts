@@ -8,10 +8,48 @@ import { handleWebhook } from "../lib/webhook-handlers";
 
 export const webhookRoutes = new Hono<HonoEnv>();
 
+/** 10.4 (review S4): the most a notification may be. Shopify's messages for this app are a few KB. */
+export const WEBHOOK_MAX_BYTES = 1024 * 1024;
+
+/**
+ * Read the body as text, stopping as soon as it passes `max` bytes (null).
+ * Checks the declared length first, then counts while reading, so an
+ * oversized message is never held in full.
+ */
+export async function readLimited(req: Request, max: number): Promise<string | null> {
+  const declared = Number(req.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > max) return null;
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    parts.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    all.set(p, at);
+    at += p.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
 /**
  * Single endpoint for all app-specific webhooks (pattern from Uncap Quotes,
  * routes/webhooks.ts).
  *
+ * 0. A message over 1 MB is acknowledged (200) and ignored, unread: it can't
+ *    be signature-checked, so it changes nothing; a real product change is
+ *    caught by the nightly re-check. (Nil's choice: refusing would make Shopify
+ *    resend for hours and could turn the app's notifications off.)
  * 1. Verify the HMAC over the RAW body with the client secret
  *    (https://shopify.dev/docs/apps/build/webhooks/verify-deliveries).
  *    Invalid → 401, nothing else runs. Never skipped.
@@ -23,7 +61,11 @@ export const webhookRoutes = new Hono<HonoEnv>();
  *    we answer 500 so Shopify retries the delivery.
  */
 webhookRoutes.post("/", async (c) => {
-  const rawBody = await c.req.text();
+  const rawBody = await readLimited(c.req.raw, WEBHOOK_MAX_BYTES);
+  if (rawBody === null) {
+    console.warn("[webhooks] ignored: message over 1 MB", { topic: c.req.header("X-Shopify-Topic") ?? null });
+    return c.text("OK", 200);
+  }
 
   const result = await getShopify(c.env).webhooks.validate({ rawBody, rawRequest: c.req.raw });
   if (!result.valid) {

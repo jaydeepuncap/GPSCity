@@ -18,7 +18,7 @@ import type { CleanProduct } from "../import/normalise";
 import { buildCatalog, validCorrectionValue } from "../../engine/catalog";
 import type { CorrectableField, CorrectionInput, EnginePart } from "../../engine/types";
 import { FIELD_LABELS, correctionSummary, historyStatements } from "../history/record";
-import { CORRECTABLE, tidy, valueInUse } from "../products/corrections";
+import { sizeProblem, CORRECTABLE, tidy, valueInUse } from "../products/corrections";
 
 export { CORRECTABLE };
 const PAGE_SIZE = 50;
@@ -195,7 +195,7 @@ partRoutes.get("/", async (c) => {
 });
 
 partRoutes.get("/:sku", async (c) => {
-  const sku = decodeURIComponent(c.req.param("sku"));
+  const sku = c.req.param("sku"); // already decoded once by Hono (10.4: decoding twice broke "%")
   if (!SKU.test(sku)) return c.json({ error: "not_found" }, 404);
   const detail = await partDetail(c.env.DB, sku);
   if (!detail) return c.json({ error: "not_found", message: `${sku} isn't in RAM's live data.` }, 404);
@@ -203,7 +203,7 @@ partRoutes.get("/:sku", async (c) => {
 });
 
 partRoutes.post("/:sku/corrections", async (c) => {
-  const sku = decodeURIComponent(c.req.param("sku"));
+  const sku = c.req.param("sku"); // already decoded once by Hono (10.4: decoding twice broke "%")
   if (!SKU.test(sku)) return c.json({ error: "not_found" }, 404);
   const body = (await c.req.json().catch(() => null)) as { field?: unknown; value?: unknown; reason?: unknown } | null;
   const field = body?.field as CorrectableField;
@@ -211,6 +211,8 @@ partRoutes.post("/:sku/corrections", async (c) => {
   const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0, 500) : "";
   if (!reason) return c.json({ error: "bad_request", message: "Please give a short reason." }, 400);
   const value = tidy(field, body?.value);
+  const tooBig = sizeProblem(field, value);
+  if (tooBig) return c.json({ error: "bad_request", message: tooBig }, 400);
   if (!validCorrectionValue(field, value)) return c.json({ error: "bad_request", message: `That value isn't valid for ${field}.` }, 400);
 
   const db = c.env.DB;
@@ -235,7 +237,7 @@ partRoutes.post("/:sku/corrections", async (c) => {
 });
 
 partRoutes.delete("/:sku/corrections/:id", async (c) => {
-  const sku = decodeURIComponent(c.req.param("sku"));
+  const sku = c.req.param("sku"); // already decoded once by Hono (10.4: decoding twice broke "%")
   const id = c.req.param("id");
   if (!SKU.test(sku) || !ID.test(id)) return c.json({ error: "not_found" }, 404);
   const db = c.env.DB;
