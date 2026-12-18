@@ -20,6 +20,7 @@ declare global {
       "s-box": Props;
       "s-stack": Props;
       "s-grid": Props;
+      "s-query-container": Props;
       "s-heading": Props;
       "s-paragraph": Props;
       "s-text": Props;

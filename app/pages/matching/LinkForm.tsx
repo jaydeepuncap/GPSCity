@@ -3,8 +3,11 @@ import { TextField } from "../../components/TextField";
 import { apiSend } from "../../lib/api";
 import type { MatchRow } from "./types";
 
+/** The parts of a GPS City product the form needs (a Product matching row, or the Products details panel). */
+export type LinkTarget = Pick<MatchRow, "variantId" | "title" | "handle" | "manual"> & { ramSku: string | null };
+
 /** Link a GPS City product to a RAM SKU, mark it "no RAM match", or undo a manual link. */
-export function LinkForm({ row, onDone, onCancel }: { row: MatchRow; onDone: (message: string) => void; onCancel: () => void }) {
+export function LinkForm({ row, onDone, onCancel }: { row: LinkTarget; onDone: (message: string) => void; onCancel: () => void }) {
   const [sku, setSku] = useState(row.ramSku ?? "");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);

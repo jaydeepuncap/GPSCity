@@ -5,13 +5,14 @@
 //   GET /api/products?search=&filter=&page=        the one list (filters: all, kits, parts, sold,
 //                                                  not_sold, gps_only, corrected, hidden)
 //   GET /api/products/ram/:sku                     everything about one RAM product
+//   GET /api/products/ram/:sku/hide-impact         what hiding it would also hide (the warning before Hide)
 //   GET /api/products/gps/:variantId               everything about one GPS City-only product
 //   GET /api/products/history?ramSku=|variantId=&before=   older history lines ("show more")
 
 import { Hono } from "hono";
 import type { HonoEnv } from "../env";
 import { FILTERS, listProducts, type Filter } from "../products/list";
-import { gpsProductDetail, historyFor, ramProductDetail } from "../products/detail";
+import { gpsProductDetail, hideImpact, historyFor, ramProductDetail } from "../products/detail";
 
 const SKU = /^[A-Za-z0-9][A-Za-z0-9._\-/]{0,79}$/;
 // Same rule as the matching routes: real Shopify variant IDs, or the local CSV loader's ids.
@@ -33,6 +34,14 @@ productRoutes.get("/ram/:sku", async (c) => {
   const detail = await ramProductDetail(c.env.DB, sku);
   if (!detail) return c.json({ error: "not_found", message: `${sku} isn't in RAM's live data.` }, 404);
   return c.json({ product: detail });
+});
+
+productRoutes.get("/ram/:sku/hide-impact", async (c) => {
+  const sku = decodeURIComponent(c.req.param("sku"));
+  if (!SKU.test(sku)) return c.json({ error: "not_found" }, 404);
+  const impact = await hideImpact(c.env.DB, sku);
+  if (!impact) return c.json({ error: "not_found", message: `${sku} isn't in RAM's live data.` }, 404);
+  return c.json(impact);
 });
 
 productRoutes.get("/gps/:variantId", async (c) => {

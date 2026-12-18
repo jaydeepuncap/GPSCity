@@ -11,6 +11,7 @@ export interface RulesResponse {
     kitSku: string;
     kitTitle: string | null;
     inRamData: boolean;
+    isPart: boolean;
     action: "pin" | "hide";
     device: { make: string; model: string } | null;
     position: number | null;

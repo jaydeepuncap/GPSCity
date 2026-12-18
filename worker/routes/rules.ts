@@ -80,11 +80,22 @@ export function parseRanking(v: unknown, base: RankCriterion[]): { ranking: Rank
   return { ranking: v as RankCriterion[] };
 }
 
+/** True when the SKU is a complete kit in RAM's live data (a SKU no longer in the data counts as a kit, as before). */
+async function isLiveKit(db: D1Database, sku: string): Promise<boolean> {
+  const importId = await getLiveImportId(db, "shopify");
+  if (!importId) return true;
+  const row = await db
+    .prepare("SELECT v.solution_type AS st FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash WHERE i.import_id = ? AND i.sku = ?")
+    .bind(importId, sku)
+    .first<{ st: string | null }>();
+  return !row || row.st === "Complete kits";
+}
+
 function parsePin(v: unknown): { pin: Omit<PinHide, "id"> & { reason: string } } | { error: string } {
   if (typeof v !== "object" || v === null) return { error: "Send the pin or hide as JSON." };
   const b = v as Record<string, unknown>;
   const kitSku = typeof b.kitSku === "string" ? b.kitSku.trim() : "";
-  if (!SKU.test(kitSku)) return { error: "kitSku must be a RAM kit SKU." };
+  if (!SKU.test(kitSku)) return { error: "kitSku must be a RAM SKU." };
   if (b.action !== "pin" && b.action !== "hide") return { error: "action must be pin or hide." };
   let device: PinHide["device"] = null;
   if (b.device != null) {
@@ -118,11 +129,12 @@ rulesRoutes.get("/", async (c) => {
       .prepare(
         `SELECT p.id AS id, p.kit_sku AS kit_sku, p.action AS action, p.device_make AS device_make, p.device_model AS device_model,
                 p.position AS position, p.reason AS reason, p.created_by AS created_by, p.created_at AS created_at,
-                (SELECT v.title FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash WHERE i.import_id = ? AND i.sku = p.kit_sku) AS title
+                (SELECT v.title FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash WHERE i.import_id = ?1 AND i.sku = p.kit_sku) AS title,
+                (SELECT v.solution_type FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash WHERE i.import_id = ?1 AND i.sku = p.kit_sku) AS st
          FROM pins_hides p ORDER BY p.created_at DESC, p.rowid DESC`,
       )
       .bind(importId ?? "")
-      .all<{ id: string; kit_sku: string; action: string; device_make: string | null; device_model: string | null; position: number | null; reason: string | null; created_by: string; created_at: number; title: string | null }>()
+      .all<{ id: string; kit_sku: string; action: string; device_make: string | null; device_model: string | null; position: number | null; reason: string | null; created_by: string; created_at: number; title: string | null; st: string | null }>()
   ).results;
   return c.json({
     rules: RULE_IDS.map((id) => ({ id, label: RULE_LABELS[id], description: RULE_DESCRIPTIONS[id], on: rules[id] })),
@@ -135,6 +147,8 @@ rulesRoutes.get("/", async (c) => {
       kitSku: p.kit_sku,
       kitTitle: p.title,
       inRamData: p.title !== null,
+      /** A part (not a complete kit): hiding it also hides every kit that uses it. */
+      isPart: p.title !== null && p.st !== "Complete kits",
       action: p.action,
       device: p.device_make && p.device_model ? { make: p.device_make, model: p.device_model } : null,
       position: p.position,
@@ -237,7 +251,10 @@ rulesRoutes.post("/pins", async (c) => {
         .first<{ st: string | null }>()
     : null;
   if (!kit) return c.json({ error: "not_found", message: `${p.kitSku} isn't in RAM's live data.` }, 404);
-  if (kit.st !== "Complete kits") return c.json({ error: "bad_request", message: `${p.kitSku} is a part, not a complete kit. Only kits can be pinned or hidden.` }, 400);
+  // Kits can be pinned or hidden. A part can be hidden (P.5, option A: that also
+  // hides every kit and Builder combination that uses it), but not pinned.
+  const isKit = kit.st === "Complete kits";
+  if (!isKit && p.action === "pin") return c.json({ error: "bad_request", message: `${p.kitSku} is a part, not a complete kit. Only kits can be pinned; a part can be hidden.` }, 400);
   const id = crypto.randomUUID();
   const who = staff(c);
   const now = Date.now();
@@ -252,7 +269,12 @@ rulesRoutes.post("/pins", async (c) => {
         kind: p.action === "pin" ? "pinned" : "hidden",
         ramSku: p.kitSku,
         actor: who,
-        summary: p.action === "pin" ? `Staff pinned this kit${p.position ? ` at position ${p.position}` : ""}${forDevice}` : `Staff hid this kit${forDevice}`,
+        summary:
+          p.action === "pin"
+            ? `Staff pinned this kit${p.position ? ` at position ${p.position}` : ""}${forDevice}`
+            : isKit
+              ? `Staff hid this kit${forDevice}`
+              : `Staff hid this part${forDevice}, and every kit that uses it`,
         details: { pinId: id, device: p.device ?? null, position: p.position ?? null, reason: p.reason },
       },
     ]),
@@ -269,6 +291,7 @@ rulesRoutes.delete("/pins/:id", async (c) => {
   if (!row) return c.json({ error: "not_found", message: "That pin or hide doesn't exist." }, 404);
   const removed = row as { kit_sku: string; action: string; device_make: string | null; device_model: string | null };
   const forDevice = removed.device_make ? ` for ${removed.device_make} ${removed.device_model}` : "";
+  const what = removed.action === "hide" && !(await isLiveKit(db, removed.kit_sku)) ? "part" : "kit";
   await db.batch([
     db.prepare("DELETE FROM pins_hides WHERE id = ?").bind(id),
     ...historyStatements(db, [
@@ -277,7 +300,7 @@ rulesRoutes.delete("/pins/:id", async (c) => {
         kind: removed.action === "pin" ? "unpinned" : "unhidden",
         ramSku: removed.kit_sku,
         actor: staff(c),
-        summary: removed.action === "pin" ? `Staff removed the pin${forDevice}` : `Staff unhid this kit${forDevice}`,
+        summary: removed.action === "pin" ? `Staff removed the pin${forDevice}` : `Staff unhid this ${what}${forDevice}`,
         details: { pinId: id },
       },
     ]),

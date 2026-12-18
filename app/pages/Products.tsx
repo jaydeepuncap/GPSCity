@@ -4,6 +4,7 @@ import { ErrorState, OutsideAdmin } from "../components/states";
 import { apiGet, inShopifyAdmin } from "../lib/api";
 import { num, when } from "../lib/format";
 import { EMPTY_FILTER, FILTER_BUTTONS } from "./products/labels";
+import { ProductPanel, type Selection } from "./products/ProductPanel";
 import { ProductTableHeader, ProductTableRow } from "./products/ProductRows";
 import type { Filter, ProductList } from "./products/types";
 
@@ -15,9 +16,9 @@ const FILTER_IDS = new Set<string>(FILTER_BUTTONS.map((f) => f.id));
 /**
  * Products (P.4): one list of every RAM product plus GPS City's RAM products
  * with no RAM match. One search box, filter buttons with counts, 50 rows a
- * page. Read-only in this step: the details panel and editing come in P.5.
+ * page. "View" opens the details panel below the table (P.5).
  *
- * The page address keeps the search, filter and page (?q=&filter=&page=), so
+ * The page address keeps the search, filter, page and open product (?q=&filter=&page=&view=), so
  * refreshing or pressing Back keeps your place.
  *
  * Built with Shopify's table component (App Home web components v2.0:
@@ -32,19 +33,30 @@ export function Products() {
   const filter: Filter = FILTER_IDS.has(filterParam) ? (filterParam as Filter) : "all";
   const page = Math.max(1, Number.parseInt(params.get("page") ?? "1", 10) || 1);
 
-  // Change the address; a new search or filter always starts at page 1.
+  // The open details panel: ?view=ram:<SKU> or ?view=gps:<variant id>.
+  const viewParam = params.get("view") ?? "";
+  const selection: Selection | null = viewParam.startsWith("ram:")
+    ? { kind: "ram", sku: viewParam.slice(4) }
+    : viewParam.startsWith("gps:")
+      ? { kind: "gps", variantId: viewParam.slice(4) }
+      : null;
+
+  // Change the address. A new search or filter starts at page 1 and keeps the panel
+  // open; paging keeps it open too. view: null closes the panel.
   const go = useCallback(
-    (next: { q?: string; filter?: Filter; page?: number }, replace = false) => {
+    (next: { q?: string; filter?: Filter; page?: number; view?: Selection | null }, replace = false) => {
       const p = new URLSearchParams();
       const nq = next.q ?? q;
       const nf = next.filter ?? filter;
-      const np = next.page ?? 1;
+      const np = next.page ?? (next.q !== undefined || next.filter !== undefined ? 1 : page);
+      const nv = next.view === undefined ? viewParam : next.view === null ? "" : next.view.kind === "ram" ? `ram:${next.view.sku}` : `gps:${next.view.variantId}`;
       if (nq) p.set("q", nq);
       if (nf !== "all") p.set("filter", nf);
       if (np > 1) p.set("page", String(np));
+      if (nv) p.set("view", nv);
       setParams(p, { replace });
     },
-    [q, filter, setParams],
+    [q, filter, page, viewParam, setParams],
   );
 
   // The search box: typed text, sent to the address after a short pause.
@@ -136,7 +148,19 @@ export function Products() {
             }
           >
             {/* After a failed request, don't leave the old rows on screen as if they were current. */}
-            {data && !error && data.rows.map((r) => <ProductTableRow key={r.kind === "ram" ? `ram:${r.sku}` : `gps:${r.variantId}`} row={r} />)}
+            {data &&
+              !error &&
+              data.rows.map((r) => {
+                const view = r.kind === "ram" ? `ram:${r.sku}` : `gps:${r.variantId}`;
+                return (
+                  <ProductTableRow
+                    key={view}
+                    row={r}
+                    selected={view === viewParam}
+                    onView={() => go({ view: r.kind === "ram" ? { kind: "ram", sku: r.sku! } : { kind: "gps", variantId: r.variantId! } })}
+                  />
+                );
+              })}
           </ProductTable>
           {data && !error && data.total === 0 && (
             <s-box padding="base">
@@ -150,6 +174,7 @@ export function Products() {
             </s-box>
           )}
         </s-section>
+        {selection && <ProductPanel selection={selection} onClose={() => go({ view: null })} onChanged={retry} onOpen={(v) => go({ view: v })} />}
       </s-stack>
     </s-page>
   );

@@ -5,6 +5,7 @@ import { openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { upsertVariantRows } from "../matching/bulk";
 import { clearEngineCache, runBuilder } from "../builder/engine-data";
+import { hideImpact } from "../products/detail";
 import { rulesRoutes } from "./rules";
 
 // Local D1 with a MADE-UP feed: three phone kits for the Acme Phone 11.
@@ -142,5 +143,51 @@ describe("Rules and ranking routes", () => {
     expect((await call("POST", "/api/rules/pins", { kitSku: "KIT-A", action: "pin", reason: " " })).json.message).toBe("Please give a short reason.");
     expect((await call("POST", "/api/rules/preview", { answers: { path: "device", market: "US" } })).status).toBe(400);
     expect((await call("DELETE", "/api/rules/pins/nope")).status).toBe(404);
+  });
+  // P.5 (approved by Nil, option A): hiding a part also hides every kit that uses it.
+  test("a part can be hidden: every kit that uses it is hidden too, with a reason; unhiding brings them back", async () => {
+    // Start clean: remove any pin or hide an earlier test left behind.
+    for (const x of (await call("GET", "/api/rules")).json.pins) await call("DELETE", `/api/rules/pins/${x.id}`);
+    expect(await order()).toEqual(["KIT-B", "KIT-A", "KIT-C"]);
+    const impact = await hideImpact(local.db, "BASE-3");
+    expect(impact).toEqual({ sku: "BASE-3", isKit: false, kits: [{ sku: "KIT-C", title: "Title KIT-C" }], partOf: [] });
+
+    const hide = await call("POST", "/api/rules/pins", { kitSku: "BASE-3", action: "hide", reason: "Recalled by RAM" });
+    expect(hide.status).toBe(200);
+    const after = await runBuilder(local.db, ask, "tester");
+    expect(after.options.map((o) => o.sku)).toEqual(["KIT-B", "KIT-A"]);
+    expect(after.rejected.find((r) => r.sku === "KIT-C")?.reasons.map((x) => x.text)).toEqual(["Hidden by staff: uses BASE-3, which is hidden."]);
+    // The warning's list is exactly what the Builder hid.
+    expect(after.rejected.filter((r) => r.reasons.some((x) => x.rule === "hidden_by_staff")).map((r) => r.sku)).toEqual(impact!.kits.map((k) => k.sku));
+
+    await call("DELETE", `/api/rules/pins/${hide.json.id}`);
+    expect(await order()).toEqual(["KIT-B", "KIT-A", "KIT-C"]);
+    const lines = (await local.db.prepare("SELECT kind, summary FROM product_history WHERE ram_sku = 'BASE-3' ORDER BY rowid").all<{ kind: string; summary: string }>()).results;
+    expect(lines.filter((l) => l.kind === "hidden" || l.kind === "unhidden")).toEqual([
+      { kind: "hidden", summary: "Staff hid this part, and every kit that uses it" },
+      { kind: "unhidden", summary: "Staff unhid this part" },
+    ]);
+  });
+
+  test("a part used by every kit, hidden for one device only, hides them all for that device and none for another", async () => {
+    const impact = await hideImpact(local.db, "ARM-1");
+    expect(impact?.kits.map((k) => k.sku)).toEqual(["KIT-A", "KIT-B", "KIT-C"]);
+    const other = await call("POST", "/api/rules/pins", { kitSku: "ARM-1", action: "hide", device: { make: "Acme", model: "Other" }, reason: "x" });
+    expect(await order()).toEqual(["KIT-B", "KIT-A", "KIT-C"]);
+    const mine = await call("POST", "/api/rules/pins", { kitSku: "ARM-1", action: "hide", device: { make: "Acme", model: "Phone 11" }, reason: "x" });
+    const r = await runBuilder(local.db, ask, "tester");
+    expect(r.options).toEqual([]);
+    expect(r.rejected.find((x) => x.sku === "KIT-A")?.reasons[0].text).toBe("Hidden by staff: uses ARM-1, which is hidden for the Acme Phone 11.");
+    await call("DELETE", `/api/rules/pins/${other.json.id}`);
+    await call("DELETE", `/api/rules/pins/${mine.json.id}`);
+    expect(await order()).toEqual(["KIT-B", "KIT-A", "KIT-C"]);
+  });
+
+  test("a part can't be pinned; a complete kit's hide warning lists no other kits", async () => {
+    expect((await call("POST", "/api/rules/pins", { kitSku: "ARM-1", action: "pin", reason: "x" })).json.message).toBe(
+      "ARM-1 is a part, not a complete kit. Only kits can be pinned; a part can be hidden.",
+    );
+    expect(await hideImpact(local.db, "KIT-A")).toEqual({ sku: "KIT-A", isKit: true, kits: [], partOf: [] });
+    expect(await hideImpact(local.db, "NOPE-1")).toBeNull();
   });
 });

@@ -16,34 +16,56 @@ function appliesTo(p: PinHide, a: Answers): boolean {
   return !!a.device && same(p.device.make, a.device.make) && same(p.device.model, a.device.model);
 }
 
-/** Apply staff pins and hides. Hidden kits become rejections with a reason. */
+/**
+ * Apply staff pins and hides. Hidden options become rejections with a reason.
+ *
+ * Hiding (approved by Nil, P.5, option A): an option is hidden when it IS a
+ * hidden kit, or when it USES a hidden part. "Uses" means the option's loose
+ * parts: for a RAM kit, every part at every level of the kit (catalog
+ * "leaves"); for a kit the Builder puts together, the parts it is built from.
+ * A hidden complete kit hides only itself, as before.
+ */
 export function applyPinsHides(
   eligible: Candidate[],
   pins: PinHide[],
   answers: Answers,
 ): { kept: Candidate[]; hidden: Rejection[]; pinPosition: Map<string, number> } {
   const relevant = pins.filter((p) => appliesTo(p, answers));
-  const hiddenSkus = new Set(relevant.filter((p) => p.action === "hide").map((p) => p.kitSku));
+  const hides = new Map<string, PinHide>();
+  for (const p of relevant) if (p.action === "hide" && !hides.has(p.kitSku)) hides.set(p.kitSku, p);
   const pinPosition = new Map<string, number>();
   for (const p of relevant.filter((x) => x.action === "pin")) {
     const pos = p.position ?? 1;
     // A device-specific pin beats a pin everywhere for the same kit.
     if (!pinPosition.has(p.kitSku) || p.device) pinPosition.set(p.kitSku, pos);
   }
+  const forDevice = (p: PinHide) => (p.device ? ` for the ${p.device.make} ${p.device.model}` : "");
   const kept: Candidate[] = [];
   const hidden: Rejection[] = [];
   for (const c of eligible) {
-    if (hiddenSkus.has(c.sku)) {
-      const p = relevant.find((x) => x.action === "hide" && x.kitSku === c.sku)!;
-      hidden.push({
-        sku: c.sku,
-        title: c.title,
-        source: c.source,
-        reasons: [{ rule: "hidden_by_staff", text: p.device ? `Hidden by staff for the ${p.device.make} ${p.device.model}.` : "Hidden by staff." }],
-      });
-    } else kept.push(c);
+    const own = hides.get(c.sku);
+    const usedHidden = own ? [] : [...new Set(c.parts.map((x) => x.sku))].filter((sku) => hides.has(sku));
+    if (!own && !usedHidden.length) {
+      kept.push(c);
+      continue;
+    }
+    hidden.push({
+      sku: c.sku,
+      title: c.title,
+      source: c.source,
+      reasons: own
+        ? [{ rule: "hidden_by_staff", text: own.device ? `Hidden by staff for the ${own.device.make} ${own.device.model}.` : "Hidden by staff." }]
+        : usedHidden.map((sku) => ({ rule: "hidden_by_staff", text: `Hidden by staff: uses ${sku}, which is hidden${forDevice(hides.get(sku)!)}.` })),
+    });
   }
   return { kept, hidden, pinPosition };
+}
+
+/** The RAM kits a hidden part would also hide: kits that use it at any level (same rule as applyPinsHides). */
+export function kitsUsingPart(kits: Iterable<{ sku: string; leaves: string[] }>, partSku: string): string[] {
+  const out: string[] = [];
+  for (const k of kits) if (k.sku !== partSku && k.leaves.includes(partSku)) out.push(k.sku);
+  return out.sort();
 }
 
 export function rankCandidates(candidates: Candidate[], criteria: RankCriterion[], pinPosition: Map<string, number>): Candidate[] {

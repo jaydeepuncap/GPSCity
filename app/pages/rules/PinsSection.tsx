@@ -54,11 +54,11 @@ export function PinsSection({ pins, onChanged }: { pins: RulesResponse["pins"]; 
     <s-section heading="Pin or hide a kit">
       <s-stack gap="base">
         {pins.length === 0 ? (
-          <s-paragraph>No kits are pinned or hidden.</s-paragraph>
+          <s-paragraph>No kits or parts are pinned or hidden.</s-paragraph>
         ) : (
           <s-table>
             <s-table-header-row>
-              <s-table-header listSlot="primary">Kit</s-table-header>
+              <s-table-header listSlot="primary">Kit or part</s-table-header>
               <s-table-header>What</s-table-header>
               <s-table-header>Where</s-table-header>
               <s-table-header>Why</s-table-header>
@@ -71,8 +71,9 @@ export function PinsSection({ pins, onChanged }: { pins: RulesResponse["pins"]; 
                   <s-table-cell>
                     {p.kitSku}
                     {p.kitTitle ? `, ${p.kitTitle}` : " (no longer in RAM's data)"}
+                    {p.isPart ? " (part)" : ""}
                   </s-table-cell>
-                  <s-table-cell>{p.action === "pin" ? `Pinned to position ${p.position ?? 1}` : "Hidden"}</s-table-cell>
+                  <s-table-cell>{p.action === "pin" ? `Pinned to position ${p.position ?? 1}` : p.isPart ? "Hidden, with every kit that uses it" : "Hidden"}</s-table-cell>
                   <s-table-cell>{p.device ? `${p.device.make} ${p.device.model}` : "Everywhere"}</s-table-cell>
                   <s-table-cell>{p.reason ?? "—"}</s-table-cell>
                   <s-table-cell>
@@ -90,6 +91,7 @@ export function PinsSection({ pins, onChanged }: { pins: RulesResponse["pins"]; 
         )}
         <s-box padding="base" background="subdued" borderRadius="base">
           <s-stack gap="base">
+            <s-text color="subdued">To hide a part (which also hides every kit that uses it), open the part on the Products screen: it shows what else will be hidden before you confirm.</s-text>
             <s-grid gridTemplateColumns="2fr 1fr 1fr" gap="base">
               <TextField label="RAM kit SKU" value={kit} onChange={onKit} placeholder="e.g. RAM-B-166-UN10U" />
               <Select

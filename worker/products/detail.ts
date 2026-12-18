@@ -9,6 +9,7 @@
 // product(s) linked to it NOW, newest first, 50 at a time ("show more" passes
 // the cursor of the last line shown).
 
+import { kitsHiddenWithPart } from "../builder/engine-data";
 import { getLiveImportId } from "../import/write";
 import { partDetail } from "../routes/parts";
 
@@ -32,7 +33,7 @@ export interface HistoryPage {
   next: string | null;
 }
 
-interface LinkedDetail {
+export interface LinkedDetail {
   variantId: string;
   productId: string;
   numericId: string | null;
@@ -170,4 +171,51 @@ export async function gpsProductDetail(db: D1Database, variantId: string) {
   const [product] = await linkedDetails(db, "l.variant_id = ? AND l.ram_sku IS NULL", variantId);
   if (!product) return null;
   return { product, history: await historyFor(db, { variantId }) };
+}
+
+/**
+ * What hiding this RAM product would hide (P.5, option A), for the warning
+ * shown before staff confirm. A complete kit hides only itself. A part also
+ * hides every RAM kit that uses it at any level, counted by the Builder's own
+ * catalog and rule, plus any combination the Builder would put together with
+ * it (those depend on the shopper's answers, so they can't be counted here).
+ * `partOf` lists other parts built with it, which are NOT hidden (see below).
+ * Null if the SKU isn't in RAM's live data.
+ */
+export async function hideImpact(
+  db: D1Database,
+  sku: string,
+): Promise<{ sku: string; isKit: boolean; kits: Array<{ sku: string; title: string | null }>; partOf: Array<{ sku: string; title: string | null }> } | null> {
+  const importId = await getLiveImportId(db, "shopify");
+  if (!importId) return null;
+  const row = await db
+    .prepare("SELECT v.solution_type AS st FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash WHERE i.import_id = ? AND i.sku = ?")
+    .bind(importId, sku)
+    .first<{ st: string | null }>();
+  if (!row) return null;
+  if (row.st === "Complete kits") return { sku, isKit: true, kits: [], partOf: [] };
+  const skus = await kitsHiddenWithPart(db, sku);
+  const titles = new Map<string, string | null>();
+  for (let i = 0; i < skus.length; i += 90) {
+    const chunk = skus.slice(i, i + 90);
+    const res = await db
+      .prepare(`SELECT i.sku AS sku, v.title AS title FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash WHERE i.import_id = ? AND i.sku IN (${chunk.map(() => "?").join(",")})`)
+      .bind(importId, ...chunk)
+      .all<{ sku: string; title: string | null }>();
+    for (const r of res.results) titles.set(r.sku, r.title);
+  }
+  // Other PARTS (not complete kits) that RAM lists as built with this part, e.g. an
+  // arm that comes with this plate. The Builder treats them as single parts, so
+  // hiding this part does NOT hide them; the warning names them so staff know.
+  const partOf = (
+    await db
+      .prepare(
+        `SELECT DISTINCT i.sku AS sku, v.title AS title FROM import_products i
+         JOIN ram_version_parts p ON p.hash = i.hash JOIN ram_product_versions v ON v.hash = i.hash
+         WHERE i.import_id = ? AND p.part_sku = ? AND coalesce(v.solution_type, '') <> 'Complete kits' ORDER BY i.sku`,
+      )
+      .bind(importId, sku)
+      .all<{ sku: string; title: string | null }>()
+  ).results;
+  return { sku, isKit: false, kits: skus.map((k) => ({ sku: k, title: titles.get(k) ?? null })), partOf };
 }

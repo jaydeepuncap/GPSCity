@@ -12,6 +12,7 @@
 
 import { buildCatalog } from "../../engine/catalog";
 import { DEFAULT_RULES, type ConnectionRules } from "../../engine/rules";
+import { kitsUsingPart } from "../../engine/rank";
 import { runEngine, type EngineOutput } from "../../engine/run";
 import type { Audience } from "../../engine/assemble";
 import {
@@ -265,4 +266,16 @@ export async function runBuilder(db: D1Database, answers: Answers, audience: Aud
   const catalog = buildCatalog(products, corrections);
   const out = runEngine({ catalog, sales, answers, settings, rules, ranking, pins, audience });
   return { ...out, liveImportId: importId, ignoredCorrections: catalog.ignoredCorrections };
+}
+
+/**
+ * The RAM kits (live data) that hiding this part would also hide: the
+ * Builder's own catalog and rule (engine/rank.ts kitsUsingPart), so the
+ * warning and the Builder can't disagree.
+ */
+export async function kitsHiddenWithPart(db: D1Database, partSku: string): Promise<string[]> {
+  const importId = await getLiveImportId(db, "shopify");
+  if (!importId) return [];
+  const [core, corrections] = await Promise.all([loadCore(db, importId), loadCorrections(db)]);
+  return kitsUsingPart(buildCatalog(core, corrections).kits.values(), partSku);
 }

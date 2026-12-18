@@ -4,3 +4,12 @@
 // changes shape, the typecheck fails here instead of the screen breaking.
 
 export type { Availability, Filter, LinkedProduct, ProductList, ProductRow } from "../../../worker/products/list";
+export type { HistoryLine, HistoryPage, LinkedDetail } from "../../../worker/products/detail";
+
+import type { gpsProductDetail, hideImpact, ramProductDetail } from "../../../worker/products/detail";
+/** GET /api/products/ram/:sku → { product } */
+export type RamProductDetail = NonNullable<Awaited<ReturnType<typeof ramProductDetail>>>;
+/** GET /api/products/gps/:variantId */
+export type GpsProductDetail = NonNullable<Awaited<ReturnType<typeof gpsProductDetail>>>;
+/** GET /api/products/ram/:sku/hide-impact */
+export type HideImpact = NonNullable<Awaited<ReturnType<typeof hideImpact>>>;

@@ -1,7 +1,6 @@
 // One table row per product on the Products screen (approved design, P.4).
 // Columns: RAM SKU · Description · Type · Connects · Mounting · Where it mounts ·
-// Fits · GPS City product · Availability. (The design's "Action" column, with
-// "View", arrives with the details panel in P.5.)
+// Fits · GPS City product · Availability · Action ("View" opens the details panel, P.5).
 
 import { AVAILABILITY, HOW_LINKED, ballText, hiddenText, linkWarnings, locationText, plural, shorten } from "./labels";
 import type { ProductRow } from "./types";
@@ -23,11 +22,12 @@ export function ProductTableHeader() {
       </s-table-header>
       <s-table-header listSlot="labeled">GPS City product</s-table-header>
       <s-table-header listSlot="inline">Availability</s-table-header>
+      <s-table-header>Action</s-table-header>
     </s-table-header-row>
   );
 }
 
-export function ProductTableRow({ row }: { row: ProductRow }) {
+export function ProductTableRow({ row, selected, onView }: { row: ProductRow; selected: boolean; onView: () => void }) {
   const ram = row.kind === "ram";
   const hidden = hiddenText(row.hidden);
   const avail = AVAILABILITY[row.availability];
@@ -72,6 +72,11 @@ export function ProductTableRow({ row }: { row: ProductRow }) {
       </s-table-cell>
       <s-table-cell>
         <s-badge tone={avail.tone}>{avail.label}</s-badge>
+      </s-table-cell>
+      <s-table-cell>
+        <s-button variant={selected ? "primary" : "secondary"} accessibilityLabel={`View ${ram ? row.sku : row.title ?? "this GPS City product"}`} onClick={onView}>
+          View
+        </s-button>
       </s-table-cell>
     </s-table-row>
   );
