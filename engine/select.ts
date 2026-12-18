@@ -41,7 +41,7 @@ function deviceCheck(kit: EngineKit, a: Answers, catalog: Catalog): { ok: boolea
       return {
         ok: false,
         bestFit: false,
-        reason: { rule: "device", text: kit.devices.value.length ? `Doesn't list the ${name}.` : `Has no device list, so it can't be shown for the ${name}.` },
+        reason: { rule: "device", text: kit.hasDeviceList ? `Doesn't list the ${name}.` : `Has no device list, so it can't be shown for the ${name}.` },
       };
     }
     const inherited = kit.devices.source === "inherited" ? " (taken from its holder)" : kit.devices.source === "correction" ? " (staff correction)" : "";
@@ -85,7 +85,7 @@ function vehicleCheck(kit: EngineKit, a: Answers): { ok: boolean; reason: Reason
     return x.yearFrom !== null && x.yearTo !== null && v.year >= x.yearFrom && v.year <= x.yearTo;
   });
   if (!hits.length) {
-    return { ok: false, bestFit: false, reason: { rule: "vehicle", text: kit.vehicles.length ? `Doesn't list the ${name}.` : `Has no vehicle list, so it can't be shown for the ${name}.` } };
+    return { ok: false, bestFit: false, reason: { rule: "vehicle", text: kit.hasVehicleList ? `Doesn't list the ${name}.` : `Has no vehicle list, so it can't be shown for the ${name}.` } };
   }
   const h = hits[0];
   return {

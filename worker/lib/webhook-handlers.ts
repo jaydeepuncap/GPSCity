@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Env } from "../env";
 import type { Db } from "./db";
-import { manualLinks, productLinks, productSyncs, shopifyProducts, shops, type ShopRow } from "./schema";
+import { manualLinks, pinsHides, productLinks, productSyncs, shopifyProducts, shops, type ShopRow } from "./schema";
 import { REVOKED } from "./token-crypto";
 import { makeAdminGql } from "../matching/bulk";
 import { handleBulkFinishWebhook, handleProductWebhook, relinkSafely } from "../matching/product-webhooks";
@@ -68,6 +68,7 @@ export async function handleWebhook(db: Db, topic: string, shop: ShopRow | undef
       await db.delete(manualLinks);
       await db.delete(productSyncs);
       await db.delete(shopifyProducts);
+      await db.delete(pinsHides);
       await db.delete(shops).where(eq(shops.id, shop.id));
       return;
 

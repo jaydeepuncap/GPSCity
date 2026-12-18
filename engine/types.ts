@@ -22,6 +22,13 @@ export interface Sourced<T> {
  */
 export type Role = "holder" | "case" | "plate" | "arm" | "base" | "lower_pole" | "upper_pole" | "pole";
 
+/**
+ * Input to buildCatalog: a cleaned product. The database loader may pass only
+ * the device/vehicle entries that match the shopper's answers, together with
+ * the full list sizes.
+ */
+export type CatalogInput = CleanProduct & { deviceListSize?: number; vehicleListSize?: number };
+
 /** Fields staff can correct (Part data screen). A correction replaces RAM's value for that field. */
 export type CorrectableField = "partTypes" | "ballSize" | "holePatterns" | "locations" | "drilling" | "devices";
 
@@ -47,6 +54,11 @@ export interface EnginePart {
   mountMethods: string[];
   locations: Sourced<Location[]>;
   devices: Sourced<DeviceFit[]>;
+  /** RAM (or a correction) gives this product a device list at all. With the
+   *  database loader, `devices` holds only the entries matching the shopper's
+   *  device, so this keeps "no list" apart from "doesn't list this device". */
+  hasDeviceList: boolean;
+  hasVehicleList: boolean;
   deviceTypes: string[];
   vehicles: VehicleFit[];
   /** Direct parts listed by RAM (kits, and some holders/components) */

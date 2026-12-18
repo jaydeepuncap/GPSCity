@@ -1,0 +1,257 @@
+// Feeds the rules engine (engine/) from the database (R3).
+//
+// Memory: the full RAM data with every device and vehicle list needs ~65 MB in
+// memory (measured on the 28 Oct 2026 file), half a Worker's 128 MB. So:
+//  - the CORE of every product (types, ball sizes, hole patterns, locations,
+//    drilling, kit contents) is loaded once per live import and kept in this
+//    isolate's memory, read from D1 in pages;
+//  - device and vehicle fit are looked up in D1 ONLY for the device or vehicle
+//    asked about (tables ram_version_devices / ram_version_vehicles).
+// Corrections, what GPS City sells, settings, rules, ranking and pins are read
+// fresh on every run (small), so staff changes apply immediately.
+
+import { buildCatalog } from "../../engine/catalog";
+import { DEFAULT_RULES, type ConnectionRules } from "../../engine/rules";
+import { runEngine, type EngineOutput } from "../../engine/run";
+import type { Audience } from "../../engine/assemble";
+import {
+  DEFAULT_RANKING,
+  DEFAULT_SETTINGS,
+  type Answers,
+  type CatalogInput,
+  type CorrectionInput,
+  type DeviceFit,
+  type EngineSettings,
+  type PinHide,
+  type RankCriterion,
+  type SaleInfo,
+  type VehicleFit,
+} from "../../engine/types";
+import type { CleanProduct } from "../import/normalise";
+import { getLiveImportId } from "../import/write";
+
+export const ENGINE_SETTINGS_KEY = "engine_settings";
+export const CONNECTION_RULES_KEY = "connection_rules";
+export const RANKING_KEY = "ranking";
+
+const CORE_PAGE = 250;
+
+interface CoreCache {
+  importId: string;
+  products: CatalogInput[];
+}
+let coreCache: CoreCache | null = null;
+
+/** For tests: forget the cached core. */
+export function clearEngineCache() {
+  coreCache = null;
+}
+
+/** Every product of an import, without its device/vehicle lists (sizes kept). */
+async function loadCore(db: D1Database, importId: string): Promise<CatalogInput[]> {
+  if (coreCache?.importId === importId) return coreCache.products;
+  const products: CatalogInput[] = [];
+  for (let offset = 0; ; offset += CORE_PAGE) {
+    const page = await db
+      .prepare(
+        `SELECT v.data_json AS data_json FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash
+         WHERE i.import_id = ? ORDER BY i.sku LIMIT ? OFFSET ?`,
+      )
+      .bind(importId, CORE_PAGE, offset)
+      .all<{ data_json: string }>();
+    for (const row of page.results) {
+      const p = JSON.parse(row.data_json) as CleanProduct;
+      products.push({
+        ...p,
+        deviceListSize: p.devices.length,
+        vehicleListSize: p.vehicles.length,
+        devices: [],
+        vehicles: [],
+        tags: [], // not used by the engine
+        warnings: [],
+      });
+    }
+    if (page.results.length < CORE_PAGE) break;
+  }
+  coreCache = { importId, products };
+  return products;
+}
+
+/** Device and vehicle entries matching the answers, per SKU. */
+async function loadFit(db: D1Database, importId: string, a: Answers): Promise<{ devices: Map<string, DeviceFit[]>; vehicles: Map<string, VehicleFit[]> }> {
+  const devices = new Map<string, DeviceFit[]>();
+  const vehicles = new Map<string, VehicleFit[]>();
+  if (a.device) {
+    const rows = await db
+      .prepare(
+        `SELECT i.sku AS sku, d.make AS make, d.model AS model, d.types AS types, d.best AS best, d.listed AS listed
+         FROM import_products i JOIN ram_version_devices d ON d.hash = i.hash
+         WHERE i.import_id = ? AND d.make = ? COLLATE NOCASE AND d.model = ? COLLATE NOCASE`,
+      )
+      .bind(importId, a.device.make.trim(), a.device.model.trim())
+      .all<{ sku: string; make: string; model: string; types: string; best: number; listed: number }>();
+    for (const r of rows.results) {
+      const list = devices.get(r.sku) ?? [];
+      list.push({ make: r.make, model: r.model, types: r.types ? r.types.split("|") : [], best: !!r.best, listed: !!r.listed, sources: [] });
+      devices.set(r.sku, list);
+    }
+  }
+  if (a.vehicle) {
+    const rows = await db
+      .prepare(
+        `SELECT i.sku AS sku, v.make AS make, v.model AS model, v.year_from AS year_from, v.year_to AS year_to, v.kind AS kind, v.best AS best
+         FROM import_products i JOIN ram_version_vehicles v ON v.hash = i.hash
+         WHERE i.import_id = ? AND v.make = ? COLLATE NOCASE AND (v.model = ? COLLATE NOCASE OR v.model LIKE 'All %')
+           AND v.year_from <= ? AND v.year_to >= ?`,
+      )
+      .bind(importId, a.vehicle.make.trim(), a.vehicle.model.trim(), a.vehicle.year, a.vehicle.year)
+      .all<{ sku: string; make: string; model: string; year_from: number; year_to: number; kind: string; best: number }>();
+    for (const r of rows.results) {
+      const list = vehicles.get(r.sku) ?? [];
+      list.push({ make: r.make, model: r.model, yearFrom: r.year_from, yearTo: r.year_to, kind: r.kind as VehicleFit["kind"], best: !!r.best });
+      vehicles.set(r.sku, list);
+    }
+  }
+  return { devices, vehicles };
+}
+
+async function loadCorrections(db: D1Database): Promise<CorrectionInput[]> {
+  const rows = await db
+    .prepare("SELECT id, sku, field, value_json FROM corrections WHERE undone_at IS NULL ORDER BY created_at, rowid")
+    .all<{ id: string; sku: string; field: string; value_json: string }>();
+  const out: CorrectionInput[] = [];
+  for (const r of rows.results) {
+    try {
+      out.push({ id: r.id, sku: r.sku, field: r.field as CorrectionInput["field"], value: JSON.parse(r.value_json) });
+    } catch {
+      /* unreadable value: skipped; the engine reports shape problems for readable ones */
+    }
+  }
+  return out;
+}
+
+const toPrice = (v: string | null) => {
+  if (v === null) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** What GPS City sells, per RAM SKU (only live, non-deleted Shopify variants). */
+async function loadSales(db: D1Database): Promise<Map<string, SaleInfo>> {
+  const rows = await db
+    .prepare(
+      `SELECT l.ram_sku AS ram_sku, p.variant_id AS variant_id, p.availability AS availability, p.available_for_sale AS afs,
+              p.price_us AS price_us, p.price_ca AS price_ca
+       FROM product_links l JOIN shopify_products p ON p.variant_id = l.variant_id
+       WHERE l.ram_sku IS NOT NULL AND p.deleted = 0 ORDER BY p.variant_id`,
+    )
+    .all<{ ram_sku: string; variant_id: string; availability: string | null; afs: number | null; price_us: string | null; price_ca: string | null }>();
+  const sales = new Map<string, SaleInfo>();
+  for (const r of rows.results) {
+    const s = sales.get(r.ram_sku) ?? { variantIds: [], availability: null, availableForSale: null, price: {} };
+    s.variantIds.push(r.variant_id);
+    const av = (r.availability ?? "").trim().toLowerCase();
+    if (av === "discontinued") s.availability = "discontinued";
+    else if (av === "special_order" && s.availability !== "discontinued") s.availability = "special_order";
+    s.availableForSale = r.afs === null ? s.availableForSale : r.afs === 1;
+    s.price = { US: toPrice(r.price_us), CA: toPrice(r.price_ca) };
+    // Market ("sold in Canada?") is not known yet (open decision 11): left unknown.
+    sales.set(r.ram_sku, s);
+  }
+  return sales;
+}
+
+async function setting<T>(db: D1Database, key: string): Promise<T | null> {
+  const row = await db.prepare("SELECT value_json FROM settings WHERE key = ?").bind(key).first<{ value_json: string }>();
+  if (!row) return null;
+  try {
+    return JSON.parse(row.value_json) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** Stored values over the approved defaults; anything of the wrong type is ignored. */
+export function mergeSettings(stored: Partial<EngineSettings> | null): EngineSettings {
+  const s = { ...DEFAULT_SETTINGS };
+  if (!stored || typeof stored !== "object") return s;
+  if (Array.isArray(stored.enabledPaths)) s.enabledPaths = stored.enabledPaths.filter((p) => typeof p === "string") as EngineSettings["enabledPaths"];
+  if (typeof stored.hideLegacy === "boolean") s.hideLegacy = stored.hideLegacy;
+  if (stored.specialOrder === "show" || stored.specialOrder === "hide") s.specialOrder = stored.specialOrder;
+  if (Array.isArray(stored.drillMethods) && stored.drillMethods.every((m) => typeof m === "string")) s.drillMethods = stored.drillMethods;
+  if (stored.assembledKits === "off" || stored.assembledKits === "tester_only" || stored.assembledKits === "live") s.assembledKits = stored.assembledKits;
+  if (typeof stored.nearDuplicateByArm === "boolean") s.nearDuplicateByArm = stored.nearDuplicateByArm;
+  return s;
+}
+
+export function mergeRules(stored: Partial<ConnectionRules> | null): ConnectionRules {
+  const r = { ...DEFAULT_RULES };
+  if (stored && typeof stored === "object") for (const k of Object.keys(r) as Array<keyof ConnectionRules>) if (typeof stored[k] === "boolean") r[k] = stored[k]!;
+  return r;
+}
+
+const RANK_STEPS: RankCriterion[] = ["pinned", "source", "in_stock", "ram_best_fit", "lower_price"];
+export function mergeRanking(stored: unknown): RankCriterion[] {
+  if (!Array.isArray(stored)) return DEFAULT_RANKING;
+  const steps = stored.filter((x): x is RankCriterion => RANK_STEPS.includes(x as RankCriterion));
+  return steps.length ? [...new Set(steps)] : DEFAULT_RANKING;
+}
+
+async function loadPins(db: D1Database): Promise<PinHide[]> {
+  const rows = await db
+    .prepare("SELECT id, kit_sku, action, device_make, device_model, position FROM pins_hides ORDER BY created_at, rowid")
+    .all<{ id: string; kit_sku: string; action: string; device_make: string | null; device_model: string | null; position: number | null }>();
+  return rows.results
+    .filter((r) => r.action === "pin" || r.action === "hide")
+    .map((r) => ({
+      id: r.id,
+      kitSku: r.kit_sku,
+      action: r.action as PinHide["action"],
+      device: r.device_make && r.device_model ? { make: r.device_make, model: r.device_model } : null,
+      position: r.position ?? undefined,
+    }));
+}
+
+export interface BuilderResult extends EngineOutput {
+  liveImportId: string | null;
+  ignoredCorrections: Array<{ id: string; reason: string }>;
+}
+
+/** Run the engine on the stored data. The Kit tester uses audience "tester". */
+export async function runBuilder(db: D1Database, answers: Answers, audience: Audience): Promise<BuilderResult> {
+  const importId = await getLiveImportId(db, "shopify");
+  if (!importId) {
+    return {
+      options: [],
+      ranked: [],
+      duplicates: [],
+      rejected: [],
+      stages: { ramKits: 0, fitting: 0, fittingSoldAsKit: 0, fittingSoldAsKitOrParts: 0, eligible: 0 },
+      notes: [],
+      noMatch: "RAM's product data hasn't been imported yet.",
+      rankingUsed: DEFAULT_RANKING,
+      liveImportId: null,
+      ignoredCorrections: [],
+    };
+  }
+
+  const [core, fit, corrections, sales, settings, rules, ranking, pins] = await Promise.all([
+    loadCore(db, importId),
+    loadFit(db, importId, answers),
+    loadCorrections(db),
+    loadSales(db),
+    setting<Partial<EngineSettings>>(db, ENGINE_SETTINGS_KEY).then(mergeSettings),
+    setting<Partial<ConnectionRules>>(db, CONNECTION_RULES_KEY).then(mergeRules),
+    setting<unknown>(db, RANKING_KEY).then(mergeRanking),
+    loadPins(db),
+  ]);
+
+  const products = core.map((p) => {
+    const d = fit.devices.get(p.sku);
+    const v = fit.vehicles.get(p.sku);
+    return d || v ? { ...p, devices: d ?? [], vehicles: v ?? [] } : p;
+  });
+  const catalog = buildCatalog(products, corrections);
+  const out = runEngine({ catalog, sales, answers, settings, rules, ranking, pins, audience });
+  return { ...out, liveImportId: importId, ignoredCorrections: catalog.ignoredCorrections };
+}

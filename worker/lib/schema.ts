@@ -349,6 +349,29 @@ export const productSyncs = sqliteTable(
   (t) => [index("product_syncs_started_idx").on(t.startedAt), index("product_syncs_bulk_idx").on(t.bulkOperationId)],
 );
 
+/**
+ * RAM Mount Builder: staff pins and hides (R10 Rules and ranking). A pin moves a
+ * kit up (position 1 = top); a hide removes it. Everywhere (device null) or for
+ * one device only. Removing a row undoes it; history is in audit_log.
+ */
+export const pinsHides = sqliteTable(
+  "pins_hides",
+  {
+    id: text("id").primaryKey(),
+    kitSku: text("kit_sku").notNull(), // RAM kit SKU (or an assembled kit's part list)
+    action: text("action").notNull(), // pin | hide
+    deviceMake: text("device_make"), // null = everywhere
+    deviceModel: text("device_model"),
+    position: integer("position"), // pins only; 1 = top
+    reason: text("reason"),
+    createdBy: text("created_by").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (t) => [index("pins_hides_kit_idx").on(t.kitSku)],
+);
+
 export const schema = {
   shops,
   webhookEvents,
@@ -366,6 +389,7 @@ export const schema = {
   productLinks,
   manualLinks,
   productSyncs,
+  pinsHides,
 };
 export type ShopRow = typeof shops.$inferSelect;
 export type NewShopRow = typeof shops.$inferInsert;

@@ -12,7 +12,7 @@
 //  5. Pole kits are detected by their parts (part type Lower/Upper Pole, or a
 //     SKU starting RAM-VP-), not by the "Tele-Pole" label.
 
-import type { CleanProduct, CorrectionInput, EngineKit, EnginePart, Location, Role, Sourced } from "./types";
+import type { CatalogInput, CorrectionInput, EngineKit, EnginePart, Location, Role, Sourced } from "./types";
 
 /**
  * RAM detailed part types (field part_type) → roles. Deliberately narrow:
@@ -90,7 +90,7 @@ export interface Catalog {
 
 const ram = <T>(value: T): Sourced<T> => ({ value, source: "ram" });
 
-function basePart(p: CleanProduct): EnginePart {
+function basePart(p: CatalogInput): EnginePart {
   return {
     sku: p.sku,
     title: p.title,
@@ -105,6 +105,8 @@ function basePart(p: CleanProduct): EnginePart {
     mountMethods: p.mountMethods,
     locations: ram(p.locations),
     devices: ram(p.devices),
+    hasDeviceList: (p.deviceListSize ?? p.devices.length) > 0,
+    hasVehicleList: (p.vehicleListSize ?? p.vehicles.length) > 0,
     deviceTypes: p.deviceTypes,
     vehicles: p.vehicles,
     components: p.components,
@@ -135,6 +137,7 @@ function applyCorrection(part: EnginePart, c: CorrectionInput) {
       part.locations = corrected(c.value as Location[]);
       break;
     case "devices":
+      part.hasDeviceList = (c.value as unknown[]).length > 0;
       part.devices = corrected(
         (c.value as Array<{ make: string; model: string; types?: string[]; best?: boolean }>).map((d) => ({
           make: d.make,
@@ -183,7 +186,7 @@ function locationKey(l: Location) {
   return `${l.area}>${l.spot ?? ""}`;
 }
 
-export function buildCatalog(products: CleanProduct[], corrections: CorrectionInput[] = []): Catalog {
+export function buildCatalog(products: CatalogInput[], corrections: CorrectionInput[] = []): Catalog {
   const parts = new Map<string, EnginePart>();
   for (const p of products) parts.set(p.sku, basePart(p));
 
@@ -233,7 +236,7 @@ export function buildCatalog(products: CleanProduct[], corrections: CorrectionIn
     }
 
     // Inherit the device list from the holder(s) when the kit has none.
-    if (kit.devices.value.length === 0) {
+    if (!kit.hasDeviceList) {
       const holders = leaves.filter((s) => parts.get(s)?.roles.includes("holder") && parts.get(s)!.devices.value.length);
       if (holders.length) {
         const byKey = new Map<string, EnginePart["devices"]["value"][number]>();
