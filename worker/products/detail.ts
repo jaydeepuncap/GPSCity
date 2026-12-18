@@ -156,9 +156,22 @@ export async function ramProductDetail(db: D1Database, sku: string) {
     by: String(r.created_by),
     at: Number(r.created_at),
   }));
+  // RAM's barcode, when the SKU first appeared in RAM's data, and when the live RAM data arrived (Basic information).
+  const facts = await db
+    .prepare(
+      `SELECT v.barcode, r.first_seen_at, f.finished_at
+       FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash
+       LEFT JOIN ram_products r ON r.sku = i.sku LEFT JOIN feed_imports f ON f.id = i.import_id
+       WHERE i.import_id = ? AND i.sku = ?`,
+    )
+    .bind(importId, sku)
+    .first<{ barcode: string; first_seen_at: number | null; finished_at: number | null }>();
   const { history: corrections, ...rest } = part;
   return {
     ...rest,
+    barcode: facts?.barcode ?? null,
+    firstSeenAt: facts?.first_seen_at ?? null,
+    ramDataAt: facts?.finished_at ?? null,
     corrections, // staff edits for this SKU, newest first (the Part data list)
     usedInCount: usedInCount?.n ?? 0,
     gpsCity: await linkedDetails(db, "l.ram_sku = ?", sku),

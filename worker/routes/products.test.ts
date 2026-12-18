@@ -144,6 +144,11 @@ describe("Product details and history", () => {
   test("a RAM product: Part data detail + kits using it + GPS City product + history incl. the linked product's lines", async () => {
     const kit = (await get("/api/products/ram/KIT-1")).json.product;
     expect(kit).toMatchObject({ sku: "KIT-1", isKit: true, usedInCount: 0, gpsCity: [{ variantId: V(1), numericId: "1", gpsSku: "GC-100", method: "mpn", manual: null }] });
+    // R.4: Basic information shows RAM's barcode, since when the SKU is in RAM's data, and the last RAM update.
+    expect(kit.barcode).toBe("bc-KIT-1");
+    expect(typeof kit.firstSeenAt).toBe("number");
+    expect(typeof kit.ramDataAt).toBe("number");
+    expect(kit.ramDataAt).toBeGreaterThanOrEqual(kit.firstSeenAt - 60_000);
     expect(kit.parts.map((x: any) => x.sku).sort()).toEqual(["ARM-1", "BASE-1", "HOLDER-1"]);
     expect(kit.pinsHides).toEqual([expect.objectContaining({ action: "hide", device: { make: "Acme", model: "Phone 11" } })]);
     expect(kit.history.lines.map((l: any) => l.summary)).toEqual(["Now linked to KIT-1 (by MPN)", "First read from Shopify", "Added by a RAM update"]);

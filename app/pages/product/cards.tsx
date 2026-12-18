@@ -91,11 +91,17 @@ function AddPair({ labels, placeholders, required, onAdd, name }: { labels: [str
   );
 }
 
+/** A date only, e.g. "Dec 15, 2026" (US style, like the other dates in the app). */
+const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { dateStyle: "medium" });
+
 export function BasicCard({ p }: { p: RamProductDetail }) {
   const rows: Array<[string, string]> = [
     ["RAM SKU", p.sku],
     ["RAM title", p.title],
     ["Type", p.isKit ? "Complete kit" : roleText(p.roles)],
+    ["Barcode (UPC)", p.barcode ?? "—"],
+    ["In RAM's data", p.firstSeenAt ? `Yes, since ${day(p.firstSeenAt)}` : "Yes"],
+    ["Last RAM update", p.ramDataAt ? day(p.ramDataAt) : "—"],
     ["RAM group", p.solutionType ?? "—"],
     ["Mounting method", p.mountMethods.join(", ") || "Not given"],
     ["Arm length", p.armLength ?? "—"],

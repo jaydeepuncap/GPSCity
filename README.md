@@ -242,6 +242,11 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   the list with the same search and filters. Code: `app/pages/ProductPage.tsx`,
   `app/pages/product/`, `app/pages/GpsProductPage.tsx`. A link change takes 2–3 s
   on real data (every link is checked again).
+- **Final checks (R.4):** on a copy of the real data the Export matched the list
+  for 10 filter mixes (5,688 rows for everything), with no cell able to run as a
+  formula; list ~0.3 s, product page ~0.1 s, an edit ~0.2 s, a link change ~1.3 s,
+  the full Export ~1.2 s (local machine). What can only be checked inside the
+  Shopify admin is in [`docs/dev-store-checks.md`](docs/dev-store-checks.md).
 - **Open in Shopify:** `shopify://admin/products/<numeric id>` with `target="_top"`
   ([Navigation API](https://shopify.dev/docs/api/app-home/v2.0/apis/user-interface-and-interactions/navigation-api)).
 - Admin API (session token required): `GET /api/products?search=&filter=&type=&gps=&attention=&page=`,
