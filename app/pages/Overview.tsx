@@ -1,24 +1,132 @@
-import { ComingLater, ErrorState, Loading, OutsideAdmin } from "../components/states";
+import { ErrorState, Loading, OutsideAdmin } from "../components/states";
 import type { ShopResponse } from "../lib/api";
+import { ago, IMPORT_STATUS, num, when, who } from "../lib/format";
 import { useApi } from "../lib/useApi";
+import { ReadProducts } from "./overview/ReadProducts";
+import { RunImport } from "./overview/RunImport";
+import type { AttentionItem, ImportInfo, OverviewData } from "./overview/types";
 
-/** Overview (R6). The status content arrives in build step 5.3. */
+const SCREEN_PATH: Record<string, { href: string; label: string }> = {
+  imports: { href: "/imports", label: "Open Imports" },
+  matching: { href: "/matching", label: "Open Product matching" },
+  settings: { href: "/settings", label: "Open Settings" },
+};
+const TONE: Record<AttentionItem["level"], "critical" | "warning" | "info"> = { critical: "critical", warning: "warning", info: "info" };
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <s-box padding="base" background="subdued" borderRadius="base">
+      <s-text color="subdued">{label}</s-text>
+      <s-heading>{value}</s-heading>
+    </s-box>
+  );
+}
+
+function ImportSummary({ imp }: { imp: ImportInfo }) {
+  const status = IMPORT_STATUS[imp.status] ?? { label: imp.status, tone: "neutral" as const };
+  const c = imp.counts ?? {};
+  return (
+    <s-stack gap="base">
+      <s-stack direction="inline" gap="small" alignItems="center">
+        <s-badge tone={status.tone}>{status.label}</s-badge>
+        <s-text>
+          RAM's file from {when(imp.fileGeneratedAt)}, imported {when(imp.finishedAt ?? imp.startedAt)} ({ago(imp.finishedAt ?? imp.startedAt)}) by {who(imp.startedBy)}.
+        </s-text>
+      </s-stack>
+      <s-grid gridTemplateColumns="repeat(4, 1fr)" gap="base">
+        <Fact label="Products" value={num(c.products ?? imp.productsTotal)} />
+        <Fact label="Complete kits" value={num(c.kits)} />
+        <Fact label="Kits with parts listed" value={num(c.kitsWithParts)} />
+        <Fact label="Devices" value={num(c.devices)} />
+      </s-grid>
+      <s-text color="subdued">
+        Since the previous import: {num(imp.added)} added, {num(imp.changed)} changed, {num(imp.removed)} removed.
+        {imp.warningsCount ? ` ${num(imp.warningsCount)} small data oddities noted.` : ""}
+      </s-text>
+    </s-stack>
+  );
+}
+
 export function Overview() {
+  const data = useApi<OverviewData>("/overview");
   const shop = useApi<ShopResponse>("/shop");
+
   return (
     <s-page heading="Overview">
-      {shop.status === "outside" && <OutsideAdmin />}
-      <ComingLater what="The status summary" step={5} />
+      {data.status === "outside" && <OutsideAdmin />}
+      {data.status === "loading" && <Loading what="Loading the Builder's status…" />}
+      {data.status === "error" && <ErrorState message={data.message} onRetry={data.reload} />}
+
+      {data.status === "ready" && (
+        <>
+          {data.data.attention.length > 0 && (
+            <s-section heading="Needs attention">
+              <s-stack gap="small">
+                {data.data.attention.map((a) => (
+                  <s-banner key={a.text} tone={TONE[a.level]}>
+                    <s-paragraph>{a.text}</s-paragraph>
+                    {a.screen && SCREEN_PATH[a.screen] && (
+                      <s-button slot="secondary-actions" href={SCREEN_PATH[a.screen].href}>
+                        {SCREEN_PATH[a.screen].label}
+                      </s-button>
+                    )}
+                  </s-banner>
+                ))}
+              </s-stack>
+            </s-section>
+          )}
+
+          <s-section heading="RAM data">
+            {data.data.liveImport ? (
+              <ImportSummary imp={data.data.liveImport} />
+            ) : (
+              <s-paragraph>No RAM data is live yet. Run an import below to load RAM's products.</s-paragraph>
+            )}
+            {data.data.lastImport && data.data.lastImport.id !== data.data.liveImport?.id && (
+              <s-box paddingBlockStart="base">
+                <s-banner tone={data.data.lastImport.status === "rejected" || data.data.lastImport.status === "failed" ? "critical" : "info"} heading={`Last import attempt: ${IMPORT_STATUS[data.data.lastImport.status]?.label ?? data.data.lastImport.status}, ${when(data.data.lastImport.startedAt)}`}>
+                  {data.data.lastImport.problems.slice(0, 5).map((p) => (
+                    <s-paragraph key={p}>{p}</s-paragraph>
+                  ))}
+                </s-banner>
+              </s-box>
+            )}
+            <s-box paddingBlockStart="base">
+              <RunImport onDone={data.reload} />
+            </s-box>
+          </s-section>
+
+          <s-section heading="Product matching">
+            {data.data.matching ? (
+              <s-grid gridTemplateColumns="repeat(4, 1fr)" gap="base">
+                <Fact label="GPS City RAM products" value={num(data.data.matching.gpsRamProducts)} />
+                <Fact label="Matched to RAM" value={num(data.data.matching.matched)} />
+                <Fact label="No RAM match" value={num(data.data.matching.unmatched)} />
+                <Fact label="RAM products GPS City sells" value={num(data.data.matching.ramSkusCarried)} />
+              </s-grid>
+            ) : (
+              <s-paragraph>No products have been matched yet. Read GPS City's products from Shopify, and make sure RAM data is live.</s-paragraph>
+            )}
+            <s-box paddingBlockStart="base">
+              <s-paragraph>
+                {data.data.lastProductRead
+                  ? `Products last read from Shopify ${when(data.data.lastProductRead.startedAt)} (${ago(data.data.lastProductRead.startedAt)}) by ${who(data.data.lastProductRead.startedBy)}: ${data.data.lastProductRead.status === "completed" ? `${num(data.data.lastProductRead.variantsSaved)} products` : data.data.lastProductRead.status}.`
+                  : "GPS City's products haven't been read from Shopify yet."}
+              </s-paragraph>
+              <ReadProducts onDone={data.reload} />
+            </s-box>
+          </s-section>
+        </>
+      )}
+
       <s-section>
-        {shop.status === "loading" && <Loading what="Connecting to your store…" />}
-        {shop.status === "error" && <ErrorState message={shop.message} onRetry={shop.reload} />}
         {shop.status === "ready" && (
           <s-text color="subdued">
-            Connected to {shop.data.shop.name ?? shop.data.shop.domain} ({shop.data.shop.domain}). Store access{" "}
-            {shop.data.token.fresh ? "is working" : "needs renewing"}
+            Connected to {shop.data.shop.name ?? shop.data.shop.domain} ({shop.data.shop.domain}). Store access {shop.data.token.fresh ? "is working" : "needs renewing"}
             {shop.data.token.refreshable ? " and renews automatically" : ""}.
           </s-text>
         )}
+        {shop.status === "error" && <s-text color="subdued">Store connection: {shop.message}</s-text>}
       </s-section>
     </s-page>
   );
