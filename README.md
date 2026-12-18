@@ -93,8 +93,8 @@ changes, product export finished) are listed in each file's `[webhooks]` section
 
 ```bash
 npm run shopify:dev          # run against the dev store (development config)
-npm run config:push:dev      # push development config to Shopify
-npm run config:push:prod     # push production config to Shopify
+npm run deploy:shopify:dev   # release the development config (shopify app deploy)
+npm run deploy:shopify:prod  # release the production config (shopify app deploy)
 ```
 
 ## Shop data, tokens and webhooks
@@ -157,46 +157,13 @@ wrangler secret put TOKEN_ENC_KEY                              # production
 wrangler preview secret put TOKEN_ENC_KEY --name development   # development Preview
 ```
 
-## RAM Builder: manual set-up steps
+## Setting up and running the app
 
-Things only a person with the right logins can do. Work through them in order
-on the **development store** before the RAM import (build step 2) and product
-matching (step 3) can run there. Never use GPS City's live store for testing.
-
-1. **Give development its own Client ID.** Both `shopify.app.toml` and
-   `shopify.app.development.toml` currently use the same `client_id`, so pushing
-   the dev config would overwrite production's URLs. Create a separate dev app in
-   the Dev Dashboard and put its Client ID in `shopify.app.development.toml`.
-2. **Create the RAM feed storage (R2)** with Uncap's Cloudflare login. R2 may need
-   switching on once in the Cloudflare dashboard first.
-   ```bash
-   npx wrangler r2 bucket create gpscity-ram-feeds       # production
-   npx wrangler r2 bucket create gpscity-ram-feeds-dev   # development Preview
-   ```
-3. **Push the config and approve "View products".** Only after step 1:
-   `npm run config:push:dev`, then open the app on the dev store and approve the
-   prompt. The app asks for one scope, `read_products`
-   ([access scopes](https://shopify.dev/docs/api/usage/access-scopes)).
-4. **Turn on bulk operations** (Shopify's export for large product lists):
-   Dev Dashboard → the app → Settings → Access requests. Shopify turns this off
-   again if it isn't used for 31 days; the nightly product re-check keeps it in use
-   ([bulk operations](https://shopify.dev/docs/apps/build/apis/graphql-admin/bulk-operations/queries)).
-5. **IP allowlist: test mode only.** Dev Dashboard → Settings → IP allowlist →
-   Manage. Cloudflare has no fixed outgoing IPs (except on Enterprise), so add
-   Cloudflare's network **ASN 13335**, narrowed to countries **US** and **CA**,
-   then press **Run test** (it checks the last 30 days of calls). **Don't turn on
-   "Enforce" yet**: review the test first, because Cloudflare may run our jobs
-   outside the US/Canada. Required for custom apps on stores outside your
-   organization from 1 Jan 2027
-   ([IP allowlist](https://shopify.dev/docs/apps/build/dev-dashboard/ip-allowlist)).
-6. **Finish the dev-store test from the token work**: fill in the D1 database IDs,
-   set the Preview secrets (`SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`,
-   `TOKEN_ENC_KEY`), set `ALLOWED_SHOP_DOMAIN` under `[previews.vars]` to the dev
-   store's `….myshopify.com` address (production's, under `[vars]`, is set to GPS
-   City's store only at launch; without it the app says "This app is only for GPS
-   City's store."), run the D1 migrations, `npm run deploy:development`, open the
-   app (it should say "Connected to …"), then uninstall and check the token shows
-   as revoked.
+The full set-up, from an empty Cloudflare account to GPS City's store, with a
+"done when" check for each step, plus what to do when something goes wrong, is in
+[`docs/handover-developer.md`](docs/handover-developer.md). Don't use the
+`config:push:*` scripts: Shopify no longer supports `shopify app config push`;
+`deploy:shopify:*` (`shopify app deploy`) replaces them.
 
 ### Importing a RAM feed file (until RAM's API key arrives)
 

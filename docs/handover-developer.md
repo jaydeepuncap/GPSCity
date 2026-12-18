@@ -1,0 +1,290 @@
+# Developer handover: RAM Mount Builder (admin + back end)
+
+For the developer who sets up and runs the app. Work through the steps **in
+order**: each one has a "Done when" line, so you can tell it worked before you
+move on. Everything is tried on the **development store** first. Never use GPS
+City's live store for testing.
+
+Shopify Admin API version: **2026-10**. App Home (admin screens): web components
+**v2.0**. Branch: `claude/nice-johnson-75o1lz`. Nothing goes to `main` (which
+deploys **production**) without Uncap's sign-off.
+
+What exists today: the admin screens and the back end. **The storefront (what
+shoppers see) is not built yet**; it is a later, separate step.
+
+---
+
+## Part 1: development (dev store)
+
+### 1. A separate development app in Shopify (open security item M1)
+
+Both `shopify.app.toml` and `shopify.app.development.toml` still use the same
+`client_id`. Releasing the dev settings now would move the **live** app's
+address and webhooks to the development Preview.
+
+- Dev Dashboard → create a new app, e.g. "GPSCity (Dev)".
+- Put its Client ID in `shopify.app.development.toml` (`client_id`, public, not
+  a secret) and the dev store's address in `dev_store_url`.
+- Its client secret goes in step 3 (Preview secret), never in a file.
+
+**Done when:** the two `.toml` files have different `client_id`s.
+
+### 2. Cloudflare storage
+
+With Uncap's Cloudflare login. R2 may need switching on once in the dashboard.
+
+```bash
+npx wrangler d1 create gpscity-db        # production database
+npx wrangler d1 create gpscity-dev-db    # development database
+npx wrangler r2 bucket create gpscity-ram-feeds       # production RAM files
+npx wrangler r2 bucket create gpscity-ram-feeds-dev   # development RAM files
+```
+
+Put each database's id in `wrangler.toml`: `gpscity-db` under `[[d1_databases]]`,
+`gpscity-dev-db` under `[[previews.d1_databases]]` (the placeholders are
+`00000000-…` and `11111111-…`). Database ids are not secrets.
+
+**Done when:** no placeholder id is left in `wrangler.toml`.
+
+### 3. Secrets (Preview)
+
+Values go in the password manager and Cloudflare only: never in a file, a
+commit, a ticket or a chat.
+
+| Secret | What it is |
+|---|---|
+| `SHOPIFY_API_KEY` | The dev app's Client ID |
+| `SHOPIFY_API_SECRET` | The dev app's client secret |
+| `TOKEN_ENC_KEY` | Encrypts Shopify tokens in the database. Make one per environment: `openssl rand -base64 32` |
+| `RAM_API_KEY` | RAM's API key, **when GPS City shares it**. Until then the nightly RAM update is skipped and says so; files can be uploaded by hand (step 8) |
+
+```bash
+npx wrangler preview secret put SHOPIFY_API_KEY --name development
+npx wrangler preview secret put SHOPIFY_API_SECRET --name development
+npx wrangler preview secret put TOKEN_ENC_KEY --name development
+npx wrangler preview secret put RAM_API_KEY --name development   # when available
+```
+
+A lost `TOKEN_ENC_KEY` is not a disaster: staff open the app again and it gets
+a new Shopify token.
+
+### 4. The one store the app serves
+
+In `wrangler.toml`, under `[previews.vars]`, set `ALLOWED_SHOP_DOMAIN` to the dev
+store's `….myshopify.com` address. Not a secret.
+
+Empty means **every** store is refused with "This app is only for GPS City's
+store." This is on purpose: the app fails closed. Leave production's value (under
+`[vars]`) empty until launch (step 11).
+
+### 5. Database changes, then the code
+
+The database changes (migrations `0001`–`0004` in `migrations/`) must be applied
+**before** the new code is deployed: migration `0004` moves product rows into
+new tables that the code expects.
+
+```bash
+npm run db:migrate:development:remote
+npm run deploy:development
+```
+
+**Done when:** https://development-gpscity.uncap.workers.dev/api/health answers.
+
+### 6. Release the Shopify settings, approve the access
+
+```bash
+npm run deploy:shopify:dev
+```
+
+This is `shopify app deploy`, which releases `shopify.app.development.toml`
+(address, access scope, webhooks) as a new app version. **Don't use the
+`config:push:*` scripts**: Shopify no longer supports `shopify app config push`
+([App configuration](https://shopify.dev/docs/apps/build/cli-for-apps/app-configuration),
+[Deploy app versions](https://shopify.dev/docs/apps/launch/deployment/deploy-app-versions)).
+
+Then install or open the app on the dev store and approve **"View products"**,
+the only access it asks for (`read_products`,
+[access scopes](https://shopify.dev/docs/api/usage/access-scopes)).
+
+**Done when:** the app opens in the dev store's admin and Overview says
+"Connected to … Store access is working".
+
+The `[auth] redirect_urls` entry is not used (the app signs in with token
+exchange), but Shopify requires at least one, so it stays.
+
+### 7. Shopify switches in the Dev Dashboard
+
+- **Bulk operations** (Shopify's export for large product lists): the app →
+  Settings → Access requests. Shopify switches this off again after **31 days**
+  without use; the nightly product re-check keeps it in use
+  ([bulk operations](https://shopify.dev/docs/apps/build/apis/graphql-admin/bulk-operations/queries)).
+- **IP allowlist, test mode only**: Settings → IP allowlist → Manage. Cloudflare
+  has no fixed outgoing addresses (except on Enterprise), so add Cloudflare's
+  network **ASN 13335**, narrowed to **US** and **CA**, and press **Run test**
+  (it checks the last 30 days of calls). **Don't turn on "Enforce"** until the
+  test has been reviewed. Required for custom apps on stores outside your
+  organization from 1 Jan 2027
+  ([IP allowlist](https://shopify.dev/docs/apps/build/dev-dashboard/ip-allowlist)).
+
+### 8. First data
+
+- **RAM data:** with `RAM_API_KEY` set, RAM updates → **Run an import now**.
+  Without it, upload a file to the development storage, then start the import in
+  the app:
+
+  ```bash
+  npm run import:file -- /path/to/RAM-Shopify-Feed.json
+  ```
+
+  The RAM file is client data: keep it in Uncap-approved storage, **never** in
+  the repository (it is public).
+- **GPS City's products:** Products → **Read products from Shopify**.
+
+Cloudflare Previews **don't run the nightly schedule**, so on the dev store both
+are started by hand.
+
+### 9. The dev-store checklist
+
+Work through [`docs/dev-store-checks.md`](dev-store-checks.md) and tick every
+box. These are the things that could only be checked inside Shopify's admin.
+
+### 10. Uninstall test
+
+Uninstall the app from the dev store. **Done when:** the store is marked inactive
+and its token revoked (this prints no token):
+
+```bash
+npm run db:console:development:remote -- "SELECT domain, is_active, access_token = 'REVOKED' AS revoked FROM shops"
+```
+
+Expect `is_active` 0 and `revoked` 1. Check within 48 hours: after that, "erase my
+data" removes the store's row. 48 hours later Shopify sends "erase my data"
+(`shop/redact`); what it removes and keeps is in the README ("Shop data, tokens
+and webhooks").
+
+---
+
+## Part 2: going live (GPS City's store)
+
+### 11. Production, only with Uncap's OK
+
+1. Production secrets: the same four as step 3, with the **production** app's
+   values and a **new** `TOKEN_ENC_KEY`:
+
+   ```bash
+   npx wrangler secret put SHOPIFY_API_KEY
+   npx wrangler secret put SHOPIFY_API_SECRET
+   npx wrangler secret put TOKEN_ENC_KEY
+   npx wrangler secret put RAM_API_KEY
+   ```
+
+2. `ALLOWED_SHOP_DOMAIN` under `[vars]` = GPS City's `….myshopify.com` address.
+3. Database changes first, then the code, then Shopify's settings:
+
+   ```bash
+   npm run db:migrate:remote
+   npm run deploy
+   npm run deploy:shopify:prod
+   ```
+
+4. GPS City's staff open the app and approve "View products". Then switch on
+   bulk operations and set up the IP allowlist test (step 7) for the production
+   app.
+5. First data as in step 8. Upload a file to production storage only with
+   Uncap's OK (`npm run import:file -- <file> --production`).
+
+### 12. The first night
+
+The nightly job runs at **2:30 AM Los Angeles time** (two UTC schedules in
+`wrangler.toml`, and the code checks the local hour, so summer time is handled).
+It updates RAM's data (if RAM's file changed) and re-reads GPS City's products.
+
+**Done when:** next morning, Overview shows last night's result and no red
+"Needs attention" item.
+
+---
+
+## Part 3: running it day to day
+
+### Where to look
+
+- **Overview → Needs attention:** what staff see. Messages are plain; the
+  technical detail is in the server log.
+- **Server log:** Cloudflare dashboard → Workers → `gpscity` → Logs. Each request
+  line has the method, path, result and time only: never the part after "?",
+  never tokens or customer data.
+
+### What the log lines mean
+
+| Log line starts with | What happened | What to do |
+|---|---|---|
+| `[nightly import]` | The nightly RAM update stopped unexpectedly. Yesterday's data stays live | Read the detail; it tries again the next night. If it repeats, run the import by hand and watch the log |
+| `[import]` | An import broke part-way (detail and import id). Nothing was changed | Same as above. A database error here may need Cloudflare's status page |
+| `[feed file]` | RAM's file was cut off or damaged | Usually a bad download; the next night's file normally fixes it. If it repeats, check with RAM |
+| `[nightly products]` | The nightly re-read of GPS City's products didn't start | Check Shopify access (Settings) and that bulk operations are still switched on (step 7) |
+| `[product export]` | Shopify's export ended without finishing, or its result couldn't be downloaded | Staff can press "Read products from Shopify" again. If it repeats, check bulk operations and Shopify's status page |
+| `[matching] relink failed` | Product links couldn't be recalculated; the old links stay in use | Read the detail; the next import or product read tries again |
+| `[auth] install failed` | A sign-in couldn't get a Shopify token | Check `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET` and `TOKEN_ENC_KEY` |
+| `[webhooks] ignored` | A Shopify notification from another store, or over 1 MB, was acknowledged and ignored | Nothing, unless it is GPS City's store (then check `ALLOWED_SHOP_DOMAIN`) |
+| `[webhooks] handler failed` | A Shopify notification couldn't be processed | Read the detail; the nightly re-check catches product changes anyway |
+| `[error]` | Anything else unexpected; staff saw "Something went wrong." | Read the detail and fix the cause |
+
+### Common jobs
+
+- **A bad RAM update went live:** RAM updates → open an earlier import → **Roll
+  back to this import**. Staff corrections are kept.
+- **"Shopify access has expired":** a staff member opens the app in Shopify's
+  admin; it renews by itself.
+- **"This app is only for GPS City's store.":** `ALLOWED_SHOP_DOMAIN` is empty or
+  mistyped for that environment.
+- **A deploy fails with a database error:** the database changes weren't applied
+  first (step 5 / step 11).
+
+---
+
+## Part 4: tests
+
+```bash
+npm test             # all automated tests (made-up data)
+npm run typecheck
+npm run build
+```
+
+Tests that use the real RAM and GPS City files read them from paths on your own
+computer (never the repository) and are skipped without them:
+
+```bash
+RAM_FEED_FILE=/path/to/RAM-Shopify-Feed.json GPS_PRODUCTS_FILE=/path/to/GPS-City-products.csv npm test
+```
+
+Rules: if a test fails, report the failure; never change a test's expected
+answer to make it pass without Uncap's OK.
+
+---
+
+## Part 5: open items and boundaries
+
+**Waiting on others**
+- M1: the separate development app (step 1).
+- RAM's API key (GPS City to share it).
+- GPS City's sign-off on the import limits and the ranking order, and on
+  **decision 11** (is a product sold in Canada?). Until then the Builder doesn't
+  check the market, and Overview says so.
+
+**Not built (OUT OF SCOPE, each needs Uncap's approval first)**
+- The storefront Builder (what shoppers use).
+- **Alert emails.** The Settings screen saves an alert email address, but **no
+  email is sent** yet: sending needs an email service, which may be paid.
+- GPS City's product price on the product page.
+- A one-time download link, if Shopify's admin blocks the CSV Export.
+- Clearing old RAM files from R2 storage. Old imports are tidied from the
+  database (14 kept by default), but their files stay in R2.
+- Staff names in the history (it shows Shopify staff ids today).
+- Product images.
+
+**Never**
+- Commit RAM's feed, GPS City's product files or anything made from them. The
+  repository is public; `.gitignore` refuses these files, and
+  `scripts/gitignore.test.ts` checks it.
+- Test on GPS City's live store.
+- Put a secret in a file, a log, a ticket or a chat.
