@@ -114,6 +114,8 @@ export interface EngineSettings {
   drillMethods: string[];
   /** Kits we assemble from loose parts (path c): off, Kit tester only (default), or live */
   assembledKits: "off" | "tester_only" | "live";
+  /** Treat two options whose parts differ only in the arm as near-duplicates (default: true) */
+  nearDuplicateByArm: boolean;
 }
 
 export const DEFAULT_SETTINGS: EngineSettings = {
@@ -122,6 +124,7 @@ export const DEFAULT_SETTINGS: EngineSettings = {
   specialOrder: "show",
   drillMethods: ["Drill-Down"],
   assembledKits: "tester_only",
+  nearDuplicateByArm: true,
 };
 
 export type CandidateSource = "sold_as_kit" | "sold_as_parts" | "assembled";
@@ -166,4 +169,45 @@ export interface Rejection {
   source: CandidateSource | null;
   /** Every reason it failed, in plain English */
   reasons: Reason[];
+}
+
+/* ---------- Ranking, pins/hides and the final answer (change 4.4) ---------- */
+
+/** Ranking steps staff can reorder. SKU is ALWAYS the final tie-break, so results never shuffle. */
+export type RankCriterion = "pinned" | "source" | "in_stock" | "ram_best_fit" | "lower_price";
+
+/** PROPOSED default (Nil's brief), not yet approved by GPS City. */
+export const DEFAULT_RANKING: RankCriterion[] = ["pinned", "source", "in_stock", "ram_best_fit", "lower_price"];
+
+export const RANK_LABELS: Record<RankCriterion, string> = {
+  pinned: "Pinned by staff first",
+  source: "RAM kit sold as a kit, then sold as parts, then assembled",
+  in_stock: "In stock first",
+  ram_best_fit: "RAM's best-fit devices first",
+  lower_price: "Lower price first",
+};
+
+/** Staff pin or hide a kit, everywhere or for one device only. */
+export interface PinHide {
+  id: string;
+  kitSku: string;
+  action: "pin" | "hide";
+  /** null = everywhere */
+  device: { make: string; model: string } | null;
+  /** For pins: 1 = top. Lower numbers come first. */
+  position?: number;
+}
+
+export type OptionLabel = "Best Option" | "Option 2" | "Option 3";
+
+export interface RankedOption extends Candidate {
+  label: OptionLabel;
+  rank: number;
+}
+
+export interface NearDuplicate {
+  sku: string;
+  title: string;
+  duplicateOf: string;
+  why: string;
 }
