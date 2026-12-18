@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import type { HonoEnv } from "../env";
 import { getLiveImportId } from "../import/write";
 import { MATCHING_SUMMARY_KEY, type MatchingSummary } from "../matching/relink";
+import { NIGHTLY_LAST_KEY, type NightlyResult } from "../nightly";
 
 const DAY = 24 * 60 * 60 * 1000;
 /** RAM refreshes nightly: warn when the live data is older than this. */
@@ -94,7 +95,18 @@ overviewRoutes.get("/", async (c) => {
     .bind(now - STALE_PRODUCT_READ_DAYS * DAY)
     .first<{ n: number }>();
 
+  const nightlyRow = await db.prepare("SELECT value_json FROM settings WHERE key = ?").bind(NIGHTLY_LAST_KEY).first<{ value_json: string }>();
+  const nightly = parse<NightlyResult | null>(nightlyRow?.value_json, null);
+
   const attention: Attention[] = [];
+  if (nightly) {
+    if (nightly.ram.status === "error" || nightly.ram.status === "rejected" || nightly.ram.status === "failed") {
+      attention.push({ level: "critical", text: `Last night's RAM import: ${nightly.ram.message}`, screen: "imports" });
+    } else if (nightly.ram.status === "no_key") {
+      attention.push({ level: "info", text: nightly.ram.message, screen: "settings" });
+    }
+    if (nightly.products.status === "error") attention.push({ level: "warning", text: `Last night's product re-check: ${nightly.products.message}`, screen: "matching" });
+  }
   if (!live) {
     attention.push({ level: "critical", text: "RAM's product data hasn't been imported yet, so the Builder has nothing to show.", screen: "imports" });
   } else {
@@ -142,6 +154,7 @@ overviewRoutes.get("/", async (c) => {
     lastProductRead: read
       ? { id: read.id, status: read.status, variantsSaved: read.variants_saved, note: read.error, startedBy: read.started_by, startedAt: read.started_at, finishedAt: read.finished_at }
       : null,
+    nightly,
     attention,
   });
 });

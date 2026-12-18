@@ -12,6 +12,7 @@ import { overviewRoutes } from "./routes/overview";
 import { partRoutes } from "./routes/parts";
 import { rulesRoutes } from "./routes/rules";
 import { settingsRoutes } from "./routes/settings";
+import { isNightlyHour, runNightly } from "./nightly";
 import { testerRoutes } from "./routes/tester";
 
 /**
@@ -117,4 +118,13 @@ app.all("*", (c) => serveSpa(c));
 
 export default {
   fetch: (request: Request, env: Env, ctx: ExecutionContext) => app.fetch(request, env, ctx),
+
+  // Nightly job (see worker/nightly.ts). wrangler.toml schedules 09:30 and
+  // 10:30 UTC; only the run at 2 AM Los Angeles time does the work.
+  scheduled: (controller: ScheduledController, env: Env, ctx: ExecutionContext) => {
+    if (!isNightlyHour(new Date(controller.scheduledTime))) return;
+    ctx.waitUntil(
+      runNightly(env).catch((err) => console.error("[nightly] failed:", err instanceof Error ? err.message : String(err))),
+    );
+  },
 };

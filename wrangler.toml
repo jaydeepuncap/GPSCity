@@ -48,6 +48,14 @@ enabled = true
 [limits]
 cpu_ms = 300000
 
+# Nightly RAM import and product re-check (worker/nightly.ts). Crons run in UTC
+# only, so both 09:30 and 10:30 UTC are scheduled and the job only proceeds at
+# 2 AM Los Angeles time: 2:30 AM Pacific all year (RAM: fetch at 2:30 or later).
+# Cloudflare Previews don't run crons; use "Run import now" there.
+# https://developers.cloudflare.com/workers/configuration/cron-triggers/
+[triggers]
+crons = ["30 9 * * *", "30 10 * * *"]
+
 # D1 database (production). Shops + encrypted tokens live here.
 # TODO: replace database_id with the real id from Cloudflare
 #   (Dashboard -> Storage & Databases -> D1 -> gpscity-db). The placeholder
