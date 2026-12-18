@@ -16,6 +16,7 @@
 
 import JSONParser from "@streamparser/json-whatwg/jsonparser.js";
 import type { RawRamProduct } from "./normalise";
+import { logFailure } from "../lib/log";
 
 export interface FeedHeader {
   generatedAt: string | null;
@@ -94,10 +95,12 @@ export async function readFeed(
       throw err.original;
     }
     parseError = err instanceof Error ? err.message : String(err);
+    logFailure("feed file", err, { productsSeen });
   }
 
   if (parseError !== null) {
-    problems.push(`The file is incomplete or not valid JSON (stopped after ${productsSeen} products): ${parseError}`);
+    // The parser's technical message is in the server log only.
+    problems.push(`The file is incomplete or not valid JSON (it stopped after ${productsSeen} products). Nothing was changed.`);
   }
   if (!header) {
     problems.push('The file has no "metadata" header.');

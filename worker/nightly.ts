@@ -18,6 +18,7 @@ import { and, eq } from "drizzle-orm";
 import type { Env } from "./env";
 import { getDb } from "./lib/db";
 import { allowedShopDomain } from "./lib/shopify";
+import { logFailure } from "./lib/log";
 import { shops, type ShopRow } from "./lib/schema";
 import { TokenExpiredError } from "./lib/tokens";
 import { runImport } from "./import/run";
@@ -59,6 +60,9 @@ export interface NightlyDeps {
   gqlFor?: (shop: ShopRow) => AdminGql;
   now?: () => number;
 }
+
+/** Plain ending for a nightly RAM failure; the technical detail is in the server log only. */
+const RAM_TRY_AGAIN = "Yesterday's data is still live, and it will try again tomorrow night. If this keeps happening, tell your developer.";
 
 export interface NightlyResult {
   at: number;
@@ -117,19 +121,22 @@ async function nightlyRam(env: Env, deps: NightlyDeps): Promise<NightlyResult["r
       startedBy: "schedule",
     });
     if (r.status === "live" && dl.etag) await save(env.DB, RAM_ETAG_KEY("shopify"), dl.etag);
-    const why = r.validation?.blocking[0] ?? r.error ?? "";
+    // A "failed" import's technical error is already in the server log (runImport); staff get a plain sentence.
+    const why = r.validation?.blocking[0] ?? "";
     return {
       status: r.status,
       importId: r.importId,
       message:
         r.status === "live"
           ? `RAM's new file (${info.filename}) is live: ${r.summary?.added ?? 0} added, ${r.summary?.changed ?? 0} changed, ${r.summary?.removed ?? 0} removed.`
-          : `RAM's new file (${info.filename}) was ${r.status}${why ? `: ${why}` : "."} Yesterday's data is still live.`,
+          : r.status === "failed"
+            ? `RAM's new file (${info.filename}) didn't finish importing. ${RAM_TRY_AGAIN}`
+            : `RAM's new file (${info.filename}) was ${r.status}${why ? `: ${why}` : "."} Yesterday's data is still live.`,
     };
   } catch (err) {
     if (err instanceof RamApiError) return { status: "error", message: `${err.message} Yesterday's data is still live.` };
-    const message = err instanceof Error ? err.message : String(err);
-    return { status: "error", message: `The nightly import stopped: ${message} Yesterday's data is still live.` };
+    logFailure("nightly import", err);
+    return { status: "error", message: `The nightly RAM update didn't finish. ${RAM_TRY_AGAIN}` };
   }
 }
 
@@ -156,7 +163,8 @@ async function nightlyProducts(env: Env, deps: NightlyDeps): Promise<NightlyResu
     if (err instanceof TokenExpiredError) {
       return { status: "error", message: "Shopify access has expired. A staff member needs to open the app in the Shopify admin to renew it." };
     }
-    return { status: "error", message: `Products couldn't be re-checked: ${err instanceof Error ? err.message : String(err)}` };
+    logFailure("nightly products", err);
+    return { status: "error", message: "Products couldn't be re-checked tonight. They will be re-checked on the next run." };
   }
 }
 

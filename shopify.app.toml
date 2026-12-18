@@ -23,7 +23,9 @@ scopes = "read_products"
 use_legacy_install_flow = false
 
 [auth]
-# OAuth callback route is added together with the Shopify login work.
+# Not used: the app signs in with token exchange, not this redirect flow. Kept
+# because Shopify requires at least one redirect URL in this section:
+# https://shopify.dev/docs/apps/build/cli-for-apps/app-configuration
 redirect_urls = [
   "https://gpscity.uncap.workers.dev/auth/callback",
 ]

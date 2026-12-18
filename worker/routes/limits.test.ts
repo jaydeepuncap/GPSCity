@@ -71,7 +71,7 @@ describe("S4: size limits", () => {
   test("an edit at the 1,000-device limit fits in one request and saves", async () => {
     const r = await post("/api/products/ram/KIT-1/update", { reason: "R.4 limit check", fields: { devices: devices(EDIT_LIMITS.devices) } });
     expect(r.status).toBe(200);
-    expect(r.json ? (await r.json()).changes : null).toEqual(["devices: changed"]);
+    expect(r.json ? ((await r.json()) as { changes: string[] }).changes : null).toEqual(["devices: changed"]);
   });
 
   test("lists and texts over the limits are refused with a plain message, on both edit addresses", async () => {

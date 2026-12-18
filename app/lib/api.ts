@@ -27,10 +27,49 @@ export function inShopifyAdmin(): boolean {
 
 async function getSessionToken(): Promise<string> {
   if (!inShopifyAdmin()) throw new ApiError("Open this app from the Shopify admin.", 0, "no_app_bridge");
-  return window.shopify!.idToken();
+  try {
+    return await window.shopify!.idToken();
+  } catch (err) {
+    console.error("[api] session token failed:", err);
+    throw new ApiError(PLAIN_ERRORS.signIn, 0, "session_token");
+  }
 }
 
 const REQUEST_TIMEOUT_MS = 20_000;
+
+/** Plain sentences for failures that have no message from our server (never the browser's own technical text). */
+export const PLAIN_ERRORS = {
+  offline: "Couldn't reach the app. Check your connection and try again.",
+  timeout: "That took too long. Try again.",
+  unknown: "Something went wrong. Try again.",
+  signIn: "Couldn't confirm your Shopify sign-in. Reload the page and try again.",
+} as const;
+
+/**
+ * fetch, with the browser's own failures ("Failed to fetch", "signal timed out")
+ * turned into plain sentences. The original error is kept in the browser console
+ * for the developer.
+ */
+async function plainFetch(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    throw plainError(err);
+  }
+}
+
+/** The browser's own failure, as a plain sentence (the original is kept in the console). */
+function plainError(err: unknown): ApiError {
+  console.error("[api] request failed:", err);
+  const name = (err as { name?: string } | null)?.name;
+  if (name === "TimeoutError" || name === "AbortError") return new ApiError(PLAIN_ERRORS.timeout, 0, "timeout");
+  return new ApiError(PLAIN_ERRORS.offline, 0, "network");
+}
+
+/** Our server's own message when it sent one; otherwise a plain sentence (never "Request failed (500)"). */
+function failureMessage(json: { message?: unknown }): string {
+  return typeof json.message === "string" && json.message.trim() ? json.message : PLAIN_ERRORS.unknown;
+}
 
 /** GET /api{path} as JSON. Retries once with a fresh token after a 401. */
 export async function apiGet<T>(path: string): Promise<T> {
@@ -48,7 +87,7 @@ export async function apiSend<T>(method: "POST" | "PUT" | "DELETE", path: string
 async function apiRequest<T>(method: string, path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const token = await getSessionToken();
-    const res = await fetch(`/api${path}`, {
+    const res = await plainFetch(`/api${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${token}`,
@@ -60,7 +99,7 @@ async function apiRequest<T>(method: string, path: string, body?: unknown, timeo
     });
     if (res.status === 401 && attempt === 0) continue; // session token expired: get a new one
     const json = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
-    if (!res.ok) throw new ApiError(json.message ?? `Request failed (${res.status})`, res.status, json.error);
+    if (!res.ok) throw new ApiError(failureMessage(json), res.status, json.error);
     return json as T;
   }
 }
@@ -73,15 +112,16 @@ async function apiRequest<T>(method: string, path: string, body?: unknown, timeo
 export async function apiDownload(path: string, timeoutMs = 60_000): Promise<{ blob: Blob; filename: string; rows: number | null }> {
   for (let attempt = 0; ; attempt++) {
     const token = await getSessionToken();
-    const res = await fetch(`/api${path}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
+    const res = await plainFetch(`/api${path}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
     if (res.status === 401 && attempt === 0) continue; // session token expired: get a new one
     if (!res.ok) {
       const json = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
-      throw new ApiError(json.message ?? `Download failed (${res.status})`, res.status, json.error);
+      throw new ApiError(failureMessage(json), res.status, json.error);
     }
     const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "download.csv";
     const rows = res.headers.get("X-Row-Count");
-    return { blob: await res.blob(), filename: name, rows: rows === null ? null : Number(rows) };
+    const blob = await res.blob().catch((err: unknown) => Promise.reject(plainError(err))); // the connection can drop mid-download
+    return { blob, filename: name, rows: rows === null ? null : Number(rows) };
   }
 }
 

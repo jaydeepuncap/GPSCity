@@ -9,7 +9,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     root: ".",
-    include: ["worker/**/*.test.ts", "engine/**/*.test.ts", "scripts/**/*.test.ts"],
+    include: ["worker/**/*.test.ts", "engine/**/*.test.ts", "scripts/**/*.test.ts", "app/**/*.test.ts"],
     environment: "node",
   },
 });

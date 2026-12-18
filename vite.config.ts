@@ -16,7 +16,8 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, "dist"),
     emptyOutDir: true,
-    sourcemap: true,
+    // No source maps in the live build (10.5): smaller download; turn on locally if needed.
+    sourcemap: false,
   },
   server: {
     port: 5173,

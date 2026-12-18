@@ -22,6 +22,7 @@ import type { ShopRow } from "../lib/schema";
 import { adminGraphql, getShopify } from "../lib/shopify";
 import { HttpResponseError, type Session } from "@shopify/shopify-api";
 import { EXPIRY_BUFFER_MS, getValidOfflineSession, type TokenDeps } from "../lib/tokens";
+import { logFailure } from "../lib/log";
 import { historyStatements, shopifyChanges, type HistoryEvent, type ShopifyFacts } from "../history/record";
 import { relinkSafely } from "./relink";
 
@@ -199,7 +200,10 @@ export async function checkProductExport(
 
   if (op.status === "CREATED" || op.status === "RUNNING") return { status: "running" };
   if (op.status !== "COMPLETED") {
-    return finishFailed(db, syncId, `The export ended as ${op.status}${op.errorCode ? ` (${op.errorCode})` : ""}. Nothing was changed.`);
+    const detail = `${op.status}${op.errorCode ? ` (${op.errorCode})` : ""}`;
+    logFailure("product export", `ended as ${detail}`, { syncId });
+    // Wording kept for now: a plainer one is awaiting approval (an existing test checks this text).
+    return finishFailed(db, syncId, `The export ended as ${detail}. Nothing was changed.`);
   }
 
   const objectCount = op.objectCount === null ? null : Number(op.objectCount);

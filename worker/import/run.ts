@@ -12,6 +12,10 @@ import { goLive, pruneImports, rejectImport } from "./switch";
 import { IMPORT_LIMITS_KEY, mergeLimits, validateImport, type ImportLimits, type ValidationResult } from "./validate";
 import { getLiveImportId, startImport, type ImportCounts, type StartImportOptions, type WriteSummary } from "./write";
 import { relinkSafely, type MatchingSummary } from "../matching/relink";
+import { logFailure } from "../lib/log";
+
+/** What staff see when an import breaks part-way (the detail is in the server log). */
+export const IMPORT_STOPPED = "The import stopped before finishing. Nothing was changed. Try again, or tell your developer if it happens again.";
 
 /** An import still "running" for longer than this is treated as abandoned. */
 const STALE_RUN_MS = 60 * 60 * 1000;
@@ -110,8 +114,10 @@ export async function runImport(db: D1Database, body: ReadableStream<Uint8Array>
     const matching = opts.feedType === "shopify" ? await relinkSafely(db, actor) : undefined;
     return { importId: writer.importId, status: "live", header, summary, validation, pruned, matching };
   } catch (err) {
+    // Technical detail to the server log only; the import's record (shown to staff) gets a plain sentence.
     const message = err instanceof Error ? err.message : String(err);
-    await rejectImport(db, writer.importId, "failed", [`The import stopped with an error: ${message}`], actor).catch(() => {});
+    logFailure("import", err, { importId: writer.importId });
+    await rejectImport(db, writer.importId, "failed", [IMPORT_STOPPED], actor).catch(() => {});
     return { importId: writer.importId, status: "failed", header, summary, validation: null, error: message };
   }
 }

@@ -1,9 +1,18 @@
 node_modules
 dist
 .wrangler
+
+# Secrets: NEVER commit (this repository is public). Every copy of the local
+# secrets files, and key or certificate files. Only the blank example is saved.
 .dev.vars
+.dev.vars.*
 .env
-.env.local
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
 *.log
 .DS_Store
 .vscode/*
@@ -16,7 +25,19 @@ dist
 /data/
 RAM-*Feed*.json
 RAM-*Feed*.xml
+*[Ff]eed*.json
+*[Ff]eed*.jsonl
+*[Ff]eed*.xml
+*[Ff]eed*.gz
 matrixify*
-/*.csv
-/*.xlsx
-/*.zip
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.zip
+*.gz
+*.sqlite
+*.sqlite3
+*.db
+# ...except made-up test data, which is safe to share.
+!/engine/tests/fixtures/**
