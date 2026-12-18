@@ -12,7 +12,7 @@ export function Imports() {
   const [selected, setSelected] = useState<string | null>(null);
 
   return (
-    <s-page heading="RAM imports">
+    <s-page heading="RAM updates">
       {list.status === "outside" && <OutsideAdmin />}
       <s-section heading="Run an import now">
         <RunImport onDone={list.reload} />

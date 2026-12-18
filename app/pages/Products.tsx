@@ -180,20 +180,34 @@ export function Products() {
   );
 }
 
-/** "RAM data from … · GPS City products read …" */
+/** "RAM data from … · GPS City products read …", and the matching summary (from the old Product matching screen). */
 function DataDates({ data }: { data: ProductList }) {
   const ramDate = data.ramDataFrom ? when(data.ramDataFrom.fileGeneratedAt ?? data.ramDataFrom.liveSince) : null;
+  const m = data.matching;
   return (
-    <s-text color="subdued">
-      {[
-        `${num(data.totals.ramProducts)} RAM products`,
-        `${num(data.totals.gpsOnly)} GPS City products with no RAM match`,
-        ramDate ? `RAM data from ${ramDate}` : null,
-        data.gpsProductsReadAt ? `GPS City products read ${when(data.gpsProductsReadAt)}` : "GPS City products not read yet",
-      ]
-        .filter(Boolean)
-        .join(" · ")}
-    </s-text>
+    <s-stack gap="small-300">
+      <s-text color="subdued">
+        {[
+          `${num(data.totals.ramProducts)} RAM products`,
+          `${num(data.totals.gpsOnly)} GPS City products with no RAM match`,
+          ramDate ? `RAM data from ${ramDate}` : null,
+          data.gpsProductsReadAt ? `GPS City products read ${when(data.gpsProductsReadAt)}` : "GPS City products not read yet",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </s-text>
+      {m && (
+        <s-text color="subdued">
+          {[
+            `Matching: ${num(m.matched)} of GPS City's ${num(m.gpsRamProducts)} RAM products are linked to RAM (${num(m.byMethod.mpn)} by MPN, ${num(m.byMethod.barcode)} by barcode, ${num(m.byMethod.manual)} chosen by staff)`,
+            m.ramSkusLinkedTwice ? `${num(m.ramSkusLinkedTwice)} RAM product${m.ramSkusLinkedTwice === 1 ? " is" : "s are"} linked to two GPS City products` : null,
+            m.computedAt ? `checked ${when(m.computedAt)}` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </s-text>
+      )}
+    </s-stack>
   );
 }
 

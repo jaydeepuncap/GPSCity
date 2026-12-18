@@ -11,6 +11,7 @@
 
 import { kitsHiddenWithPart } from "../builder/engine-data";
 import { getLiveImportId } from "../import/write";
+import { GPS_ONLY_LINK } from "./list";
 import { partDetail } from "../routes/parts";
 
 export const HISTORY_PAGE = 50;
@@ -99,7 +100,7 @@ export async function historyFor(
   };
 }
 
-async function linkedDetails(db: D1Database, where: string, key: string): Promise<LinkedDetail[]> {
+async function linkedDetails(db: D1Database, where: string, key: string, importId?: string): Promise<LinkedDetail[]> {
   const rows = await db
     .prepare(
       `SELECT sv.variant_id, sv.product_id, p.numeric_id, p.handle, p.title, p.vendor, p.status, sv.sku, p.mpn, sv.barcode, p.availability,
@@ -110,7 +111,7 @@ async function linkedDetails(db: D1Database, where: string, key: string): Promis
        LEFT JOIN manual_links m ON m.variant_id = l.variant_id
        WHERE ${where} ORDER BY sv.variant_id`,
     )
-    .bind(key)
+    .bind(...(importId === undefined ? [key] : [importId, key]))
     .all<Record<string, string | number | null>>();
   return rows.results.map((r) => ({
     variantId: String(r.variant_id),
@@ -168,7 +169,9 @@ export async function ramProductDetail(db: D1Database, sku: string) {
 
 /** Everything about one GPS City-only product (no RAM match), or null if unknown / deleted / linked. */
 export async function gpsProductDetail(db: D1Database, variantId: string) {
-  const [product] = await linkedDetails(db, "l.variant_id = ? AND l.ram_sku IS NULL", variantId);
+  // GPS_ONLY_LINK reads the live import id as ?1, so the variant id is ?2.
+  const importId = (await getLiveImportId(db, "shopify")) ?? "";
+  const [product] = await linkedDetails(db, `l.variant_id = ?2 AND ${GPS_ONLY_LINK}`, variantId, importId);
   if (!product) return null;
   return { product, history: await historyFor(db, { variantId }) };
 }

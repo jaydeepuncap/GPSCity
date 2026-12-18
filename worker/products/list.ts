@@ -8,19 +8,30 @@
 // Search (one box) looks at: RAM SKU, title, RAM barcode, RAM device lists
 // (make + model), and the linked GPS City product's SKU, MPN, barcode and title.
 // Known limit: a device staff ADDED by hand (a correction) isn't found by search.
+// "Link problems" lists rows with a link problem that needs a decision (LINK_PROBLEMS).
 // Filter counts follow the search. 50 rows a page; an exact SKU comes first.
 //
 // The values shown are the ones IN USE: staff corrections applied on top of
 // RAM's data, by the same catalog code the Builder uses.
 
 import { getLiveImportId } from "../import/write";
+import { MATCHING_SUMMARY_KEY } from "../matching/relink";
 import { loadProducts } from "../routes/parts";
 import { buildCatalog } from "../../engine/catalog";
 import type { CorrectableField, CorrectionInput, EngineKit, EnginePart, Role } from "../../engine/types";
 
-export const FILTERS = ["all", "kits", "parts", "sold", "not_sold", "gps_only", "corrected", "hidden"] as const;
+export const FILTERS = ["all", "kits", "parts", "sold", "not_sold", "gps_only", "problems", "corrected", "hidden"] as const;
 export type Filter = (typeof FILTERS)[number];
 export const PAGE_SIZE = 50;
+
+/**
+ * "Link problems" (P.6, approved by Nil): link problems that need a staff
+ * decision. Same codes as Product matching's problem list (worker/matching/match.ts),
+ * except "no_match" (its own filter: GPS City, no RAM match) and "no_barcode"
+ * (information only: the product is matched by MPN or not at all).
+ */
+export const LINK_PROBLEMS = ["duplicate_mpn", "duplicate_barcode", "mpn_barcode_conflict", "ram_sku_linked_twice", "manual_sku_not_in_feed"] as const;
+const hasLinkProblem = (col: string) => `(${LINK_PROBLEMS.map((c) => `instr('|' || ${col} || '|', '|${c}|') > 0`).join(" OR ")})`;
 
 export type Availability = "sold" | "special_order" | "discontinued" | "not_sold" | "no_ram_match";
 
@@ -74,7 +85,18 @@ export interface ProductList {
   totals: { ramProducts: number; gpsOnly: number };
   ramDataFrom: { importId: string; fileGeneratedAt: string | null; liveSince: number | null } | null;
   gpsProductsReadAt: number | null;
+  /** The last matching check (nightly, or after a link change), for the summary line. */
+  matching: MatchingSummary | null;
   rows: ProductRow[];
+}
+
+export interface MatchingSummary {
+  gpsRamProducts: number;
+  matched: number;
+  byMethod: { manual: number; mpn: number; barcode: number };
+  unmatched: number;
+  ramSkusLinkedTwice: number;
+  computedAt: number;
 }
 
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
@@ -108,6 +130,14 @@ function availabilityOf(linked: LinkedProduct[]): Availability {
 }
 
 /**
+ * A GPS City product with no RAM match in the LIVE data: no match at all, or a
+ * staff link to a SKU that is no longer in RAM's data (problem
+ * "manual_sku_not_in_feed"), which would otherwise be in neither list.
+ * Uses the live import id as ?1.
+ */
+export const GPS_ONLY_LINK = "(l.ram_sku IS NULL OR l.ram_sku NOT IN (SELECT sku FROM import_products WHERE import_id = ?1))";
+
+/**
  * The rows CTE: ram rows of the live import + gps-only rows, each with the
  * flags the filters need, already narrowed by the search (?2 = LIKE pattern,
  * or NULL for no search).
@@ -117,7 +147,9 @@ WITH rows AS (
   SELECT 'ram' AS kind, i.sku AS sku, NULL AS variant_id, v.title AS title, v.solution_type AS st,
          EXISTS (SELECT 1 FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0 WHERE l.ram_sku = i.sku) AS sold,
          EXISTS (SELECT 1 FROM corrections c WHERE c.sku = i.sku AND c.undone_at IS NULL) AS corrected,
-         EXISTS (SELECT 1 FROM pins_hides h WHERE h.kit_sku = i.sku AND h.action = 'hide') AS hidden
+         EXISTS (SELECT 1 FROM pins_hides h WHERE h.kit_sku = i.sku AND h.action = 'hide') AS hidden,
+         EXISTS (SELECT 1 FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0
+                 WHERE l.ram_sku = i.sku AND ${hasLinkProblem("l.problems")}) AS problem
   FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash
   WHERE i.import_id = ?1 AND (?2 IS NULL
      OR i.sku LIKE ?2 ${ESC} OR v.title LIKE ?2 ${ESC} OR v.barcode LIKE ?2 ${ESC}
@@ -126,10 +158,10 @@ WITH rows AS (
                 WHERE l.ram_sku = i.sku AND (sv.sku LIKE ?2 ${ESC} OR p.mpn LIKE ?2 ${ESC} OR sv.barcode LIKE ?2 ${ESC} OR p.title LIKE ?2 ${ESC}))
      OR EXISTS (SELECT 1 FROM ram_version_devices d WHERE d.hash = i.hash AND (d.make || ' ' || d.model) LIKE ?2 ${ESC}))
   UNION ALL
-  SELECT 'gps', NULL, sv.variant_id, p.title, NULL, 0, 0, 0
+  SELECT 'gps', NULL, sv.variant_id, p.title, NULL, 0, 0, 0, ${hasLinkProblem("l.problems")}
   FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0
   JOIN shopify_products p ON p.id = sv.product_id
-  WHERE l.ram_sku IS NULL AND (?2 IS NULL
+  WHERE ${GPS_ONLY_LINK} AND (?2 IS NULL
      OR p.title LIKE ?2 ${ESC} OR p.handle LIKE ?2 ${ESC} OR sv.sku LIKE ?2 ${ESC} OR p.mpn LIKE ?2 ${ESC} OR sv.barcode LIKE ?2 ${ESC})
 )`;
 
@@ -140,6 +172,7 @@ const FILTER_SQL: Record<Filter, string> = {
   sold: "kind = 'ram' AND sold = 1",
   not_sold: "kind = 'ram' AND sold = 0",
   gps_only: "kind = 'gps'",
+  problems: "problem = 1",
   corrected: "corrected = 1",
   hidden: "hidden = 1",
 };
@@ -178,6 +211,24 @@ async function linkedProducts(db: D1Database, by: "ram_sku" | "variant_id", keys
   return out;
 }
 
+function matchingSummary(json: string | undefined): MatchingSummary | null {
+  if (!json) return null;
+  try {
+    const v = JSON.parse(json) as Partial<MatchingSummary>;
+    if (typeof v.gpsRamProducts !== "number") return null;
+    return {
+      gpsRamProducts: v.gpsRamProducts,
+      matched: v.matched ?? 0,
+      byMethod: { manual: v.byMethod?.manual ?? 0, mpn: v.byMethod?.mpn ?? 0, barcode: v.byMethod?.barcode ?? 0 },
+      unmatched: v.unmatched ?? 0,
+      ramSkusLinkedTwice: v.ramSkusLinkedTwice ?? 0,
+      computedAt: v.computedAt ?? 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function listProducts(db: D1Database, opts: { search?: string; filter?: Filter; page?: number }): Promise<ProductList> {
   const search = (opts.search ?? "").trim().slice(0, 100);
   const filter = opts.filter ?? "all";
@@ -190,6 +241,7 @@ export async function listProducts(db: D1Database, opts: { search?: string; filt
     : null;
   const read = await db.prepare("SELECT max(finished_at) AS t FROM product_syncs WHERE status = 'completed'").first<{ t: number | null }>();
   const synced = await db.prepare("SELECT max(synced_at) AS t FROM shopify_variants").first<{ t: number | null }>();
+  const summaryRow = await db.prepare("SELECT value_json FROM settings WHERE key = ?").bind(MATCHING_SUMMARY_KEY).first<{ value_json: string }>();
 
   // Counts per filter (with the search), and totals (without it).
   const countCols = FILTERS.map((f) => `coalesce(sum(CASE WHEN ${FILTER_SQL[f]} THEN 1 ELSE 0 END), 0) AS "${f}"`).join(", ");
@@ -304,6 +356,7 @@ export async function listProducts(db: D1Database, opts: { search?: string; filt
     totals: { ramProducts: totalsRow?.ram ?? 0, gpsOnly: totalsRow?.gps ?? 0 },
     ramDataFrom: importId ? { importId, fileGeneratedAt: live?.file_generated_at ?? null, liveSince: live?.finished_at ?? null } : null,
     gpsProductsReadAt: read?.t ?? synced?.t ?? null,
+    matching: matchingSummary(summaryRow?.value_json),
     rows,
   };
 }

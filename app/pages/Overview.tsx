@@ -7,8 +7,8 @@ import { RunImport } from "./overview/RunImport";
 import type { AttentionItem, ImportInfo, OverviewData } from "./overview/types";
 
 const SCREEN_PATH: Record<string, { href: string; label: string }> = {
-  imports: { href: "/imports", label: "Open Imports" },
-  matching: { href: "/matching", label: "Open Product matching" },
+  imports: { href: "/imports", label: "Open RAM updates" },
+  matching: { href: "/products", label: "Open Products" },
   settings: { href: "/settings", label: "Open Settings" },
 };
 const TONE: Record<AttentionItem["level"], "critical" | "warning" | "info"> = { critical: "critical", warning: "warning", info: "info" };

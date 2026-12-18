@@ -3,7 +3,7 @@ import { TextField } from "../../components/TextField";
 import { apiSend } from "../../lib/api";
 import type { MatchRow } from "./types";
 
-/** The parts of a GPS City product the form needs (a Product matching row, or the Products details panel). */
+/** The parts of a GPS City product the form needs (used by the Products details panel). */
 export type LinkTarget = Pick<MatchRow, "variantId" | "title" | "handle" | "manual"> & { ramSku: string | null };
 
 /** Link a GPS City product to a RAM SKU, mark it "no RAM match", or undo a manual link. */

@@ -181,6 +181,59 @@ Automated tests that need RAM's real file read it from `RAM_FEED_FILE`:
 must **never** be committed. This repository is public. Keep them in Uncap-approved
 storage, and point local tests at them by file path.
 
+## Products screen (how the data fits together)
+
+One screen, **Products**, replaced "Part data" and "Product matching" (their old
+addresses `/parts` and `/matching` open Products). "Imports" is now **RAM updates**.
+
+```
+ram_products (one row per RAM SKU ever seen, never deleted)
+  └─ import_products → ram_product_versions (RAM's data per import; content-addressed)
+  └─ corrections      (staff fixes, applied on top of RAM's data; survive every import)
+  └─ pins_hides       (Builder pins/hides; kit_sku may be a part, see below)
+shopify_products (one row per GPS City product, id = Shopify GID, numeric_id for admin links)
+  └─ shopify_variants (one row per variant: SKU, barcode, price, stock)
+       └─ product_links (which RAM SKU each variant is, and how: mpn / barcode / manual)
+       └─ manual_links  (staff choices, with a reason)
+product_history (every change, kept forever: RAM updates, Shopify reads, links, staff edits, hides)
+```
+
+- **Matching order:** staff link > MPN (`mm-google-shopping.mpn`) > barcode. GPS City's own SKU is never used.
+- **Filters:** Complete kits / Parts / Sold by GPS City (a live, non-deleted linked
+  variant) / Not sold / GPS City, no RAM match (also a staff link to a SKU RAM has
+  dropped) / **Link problems** (same MPN or barcode on two products, MPN and barcode
+  disagree, a RAM product linked twice, a staff link to a dropped SKU; not "no barcode"
+  or "no RAM match") / Corrected by staff / Hidden.
+- **Hiding (approved option A):** a hidden kit hides only itself. A hidden **part**
+  hides every option that uses it: RAM kits that contain it directly or inside a
+  smaller kit, and kits the Builder puts together with it (`engine/rank.ts`). Other
+  parts that RAM lists as built with it (e.g. RAM-103U for RAM-202U) are **not**
+  hidden; the warning names them. Parts can be hidden, not pinned.
+- **Open in Shopify:** `shopify://admin/products/<numeric id>` with `target="_top"`
+  ([Navigation API](https://shopify.dev/docs/api/app-home/v2.0/apis/user-interface-and-interactions/navigation-api)).
+- Admin API (session token required): `GET /api/products?search=&filter=&page=`,
+  `GET /api/products/ram/:sku`, `GET /api/products/ram/:sku/hide-impact`,
+  `GET /api/products/gps/:variantId`, `GET /api/products/history?ramSku=|variantId=&before=`.
+  Edits keep their own addresses: `/api/parts/:sku/corrections`,
+  `/api/matching/manual-link`, `/api/rules/pins`.
+
+**Deploy order:** run the database migrations **0001–0004 before** deploying this
+code (`npm run db:migrate:development:remote`, then `npm run deploy:development`).
+Migration 0004 moves the old `shopify_products` rows into products + variants and
+backfills history; the code expects the new tables.
+
+**Testing locally with real files** (never committed; see "Client data" above):
+
+```bash
+npm run db:migrate:local
+npm run import:file -- /path/to/RAM-Shopify-Feed.json --local
+npm run import:products -- /path/to/GPS-City-products.csv --local
+RAM_FEED_FILE=/path/to/RAM-Shopify-Feed.json GPS_PRODUCTS_FILE=/path/to/GPS-City-products.csv npm test
+```
+
+Products loaded from the spreadsheet have no Shopify number, so "Open in Shopify"
+is replaced by a note for them.
+
 ## Secrets
 
 Never commit secrets. Locally they live in `.dev.vars` (git-ignored).
