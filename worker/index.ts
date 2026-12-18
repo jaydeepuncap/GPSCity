@@ -11,6 +11,7 @@ import { matchingRoutes } from "./routes/matching";
 import { overviewRoutes } from "./routes/overview";
 import { partRoutes } from "./routes/parts";
 import { rulesRoutes } from "./routes/rules";
+import { settingsRoutes } from "./routes/settings";
 import { testerRoutes } from "./routes/tester";
 
 /**
@@ -104,6 +105,9 @@ app.route("/api/parts", partRoutes);
 
 // Rules and ranking: connection rules, ranking order, pins/hides, preview. Session-token protected.
 app.route("/api/rules", rulesRoutes);
+
+// Settings (Builder options, import limits, alert email, RAM vendor names, API key set or not). Session-token protected.
+app.route("/api/settings", settingsRoutes);
 
 // Unknown API paths: JSON 404 (never fall through to the SPA HTML).
 app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));

@@ -4,7 +4,7 @@ import { Matching } from "./pages/Matching";
 import { Overview } from "./pages/Overview";
 import { Parts } from "./pages/Parts";
 import { Rules } from "./pages/Rules";
-import { Placeholder } from "./pages/Placeholder";
+import { Settings } from "./pages/Settings";
 import { SCREENS } from "./pages/screens";
 import { Tester } from "./pages/Tester";
 
@@ -37,9 +37,7 @@ export function App() {
         <Route path="/matching" element={<Matching />} />
         <Route path="/parts" element={<Parts />} />
         <Route path="/rules" element={<Rules />} />
-        {SCREENS.filter((s) => !["/", "/tester", "/imports", "/matching", "/parts", "/rules"].includes(s.path)).map((s) => (
-          <Route key={s.path} path={s.path} element={<Placeholder screen={s} />} />
-        ))}
+        <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Overview />} />
       </Routes>
     </>

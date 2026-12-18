@@ -39,13 +39,3 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 export function OutsideAdmin() {
   return <s-banner tone="info">Open this app from the Shopify admin to see GPS City's data.</s-banner>;
 }
-
-export function ComingLater({ what, step }: { what: string; step: number }) {
-  return (
-    <s-section>
-      <s-paragraph>
-        {what} comes in a later build step (step {step}).
-      </s-paragraph>
-    </s-section>
-  );
-}

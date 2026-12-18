@@ -26,6 +26,10 @@ export interface Env {
   // Required: without it the app refuses to store tokens. Use a different value
   // per environment (production vs development Preview).
   TOKEN_ENC_KEY: string;
+  // RAM Mounts feed API key (optional until GPS City shares it). Set with
+  // `wrangler secret put RAM_API_KEY`. Never stored in the database, never
+  // logged, never sent to the browser: the Settings screen only says set / not set.
+  RAM_API_KEY?: string;
 }
 
 export type HonoEnv = {

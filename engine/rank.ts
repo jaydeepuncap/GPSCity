@@ -92,12 +92,16 @@ const isMediumArm = (c: Candidate) => (c.facts.armLength ?? "").trim().toLowerCa
  * member is kept.
  */
 export function removeNearDuplicates(ranked: Candidate[], byArm: boolean): { kept: Candidate[]; duplicates: NearDuplicate[] } {
+  // A kit with no parts listed by RAM (69 such kits) can't be compared, so it is
+  // only ever a duplicate of itself: its signature is its own SKU.
   const sig = (c: Candidate, withoutArm: boolean) =>
-    c.parts
-      .filter((p) => !withoutArm || !p.roles.includes("arm"))
-      .map((p) => p.sku)
-      .sort()
-      .join("+");
+    c.parts.length === 0
+      ? `kit:${c.sku}`
+      : c.parts
+          .filter((p) => !withoutArm || !p.roles.includes("arm"))
+          .map((p) => p.sku)
+          .sort()
+          .join("+");
 
   // 1. Group in rank order. A candidate joins the first group sharing its exact
   //    parts, or (byArm) its parts other than the arm.

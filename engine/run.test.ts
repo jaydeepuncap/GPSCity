@@ -126,6 +126,13 @@ describe("ranking and the final answer (made-up data)", () => {
     expect(runEngine({ catalog: cat, sales: s, answers: ask, audience: "shopper" }).options.map((x) => x.sku)).toEqual(["MOUNT-LONG"]);
   });
 
+  test("kits with no parts listed are never near-duplicates of each other", () => {
+    const cat = buildCatalog([kit("NOPARTS-1", []), kit("NOPARTS-2", [])]);
+    const o = runEngine({ catalog: cat, sales: new Map([["NOPARTS-1", sale("v1")], ["NOPARTS-2", sale("v2")]]), answers: ask, audience: "shopper" });
+    expect(o.options.map((x) => x.sku)).toEqual(["NOPARTS-1", "NOPARTS-2"]);
+    expect(o.duplicates).toEqual([]);
+  });
+
   test("no match: a clear reason, never a guess", () => {
     const none = runEngine({ catalog, sales, answers: { ...ask, device: { make: "Acme", model: "Radio 9" } }, audience: "tester" });
     expect(none.options).toEqual([]);
