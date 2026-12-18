@@ -200,10 +200,8 @@ export async function checkProductExport(
 
   if (op.status === "CREATED" || op.status === "RUNNING") return { status: "running" };
   if (op.status !== "COMPLETED") {
-    const detail = `${op.status}${op.errorCode ? ` (${op.errorCode})` : ""}`;
-    logFailure("product export", `ended as ${detail}`, { syncId });
-    // Wording kept for now: a plainer one is awaiting approval (an existing test checks this text).
-    return finishFailed(db, syncId, `The export ended as ${detail}. Nothing was changed.`);
+    logFailure("product export", `ended as ${op.status}${op.errorCode ? ` (${op.errorCode})` : ""}`, { syncId });
+    return finishFailed(db, syncId, EXPORT_FAILED);
   }
 
   const objectCount = op.objectCount === null ? null : Number(op.objectCount);
@@ -217,7 +215,10 @@ export async function checkProductExport(
   }
 
   const res = await fetchFn(op.url);
-  if (!res.ok || !res.body) return finishFailed(db, syncId, `Could not download the export result (HTTP ${res.status}).`);
+  if (!res.ok || !res.body) {
+    logFailure("product export", `result download answered HTTP ${res.status}`, { syncId });
+    return finishFailed(db, syncId, EXPORT_FAILED);
+  }
 
   const ctx: SaveContext = { actor: sync.started_by ?? "system", syncId };
   const saved = await saveJsonl(db, res.body, sync.started_at, ctx);
@@ -229,6 +230,9 @@ export async function checkProductExport(
   await relinkSafely(db, ctx.actor); // new product data: recompute the links
   return { status: "completed", variantsSaved: saved, markedDeleted: deletion.marked, message: deletion.note ?? undefined };
 }
+
+/** What staff see when Shopify's product export doesn't finish (the technical status is in the server log). */
+export const EXPORT_FAILED = "Shopify couldn't finish sending the product list. Nothing was changed. Try again in a few minutes.";
 
 async function finishFailed(db: D1Database, syncId: string, message: string): Promise<CheckResult> {
   await db.prepare("UPDATE product_syncs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?").bind(message, Date.now(), syncId).run();

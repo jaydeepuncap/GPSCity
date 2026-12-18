@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { openLocalDb, type LocalDb } from "../test-support/local-db";
-import { checkProductExport, productsBulkQuery, startProductExport, vendorSearch, type AdminGql } from "./bulk";
+import { checkProductExport, EXPORT_FAILED, productsBulkQuery, startProductExport, vendorSearch, type AdminGql } from "./bulk";
 
 // Shopify is SIMULATED with made-up answers (no store, no internet). Results
 // are saved to a real local D1.
@@ -143,7 +143,7 @@ describe("bulk export (simulated Shopify, local D1)", () => {
     const { syncId } = await startProductExport(local.db, shop.gql, { startedBy: "schedule" });
     const r = await checkProductExport(local.db, shop.gql, syncId, fetchReturning(""));
     expect(r.status).toBe("failed");
-    expect(r.message).toMatch(/FAILED \(INTERNAL_SERVER_ERROR\)\. Nothing was changed\./);
+    expect(r.message).toBe(EXPORT_FAILED);
     expect(await rows()).toEqual(before);
   });
 
@@ -183,7 +183,7 @@ describe("bulk export (simulated Shopify, local D1)", () => {
     const shop = fakeShopify({ status: ["COMPLETED"] });
     const { syncId } = await startProductExport(local.db, shop.gql, { startedBy: "schedule" });
     const r = await checkProductExport(local.db, shop.gql, syncId, fetchReturning("gone", 403));
-    expect(r).toMatchObject({ status: "failed", message: "Could not download the export result (HTTP 403)." });
+    expect(r).toMatchObject({ status: "failed", message: EXPORT_FAILED });
     expect(await rows()).toEqual(before);
   });
 });

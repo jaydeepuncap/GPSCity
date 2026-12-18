@@ -3,7 +3,7 @@ import type { Env } from "../env";
 import { openLocalDb, type LocalDb } from "../test-support/local-db";
 import { readFeed } from "../import/read-feed";
 import { IMPORT_STOPPED, runImport } from "../import/run";
-
+import { checkProductExport, EXPORT_FAILED, startProductExport, type AdminGql } from "../matching/bulk";
 import { runNightly } from "../nightly";
 
 // 10.5 (S5): when something breaks, staff see a plain sentence and the
@@ -131,5 +131,33 @@ describe("plain error messages for staff, detail in the server log (10.5)", () =
       message: "The nightly RAM update didn't finish. Yesterday's data is still live, and it will try again tomorrow night. If this keeps happening, tell your developer.",
     });
     expect(logged.join("\n")).toMatch(/\[nightly import\].*xyz-technical-detail-123/);
+  });
+
+  test("Shopify's product export ends in failure: plain message saved; the status code only in the log", async () => {
+    const gql: AdminGql = async <T>(query: string) =>
+      (query.includes("bulkOperationRunQuery")
+        ? { bulkOperationRunQuery: { bulkOperation: { id: "gid://shopify/BulkOperation/9", status: "CREATED" }, userErrors: [] } }
+        : { bulkOperation: { id: "gid://shopify/BulkOperation/9", status: "FAILED", errorCode: "ACCESS_DENIED", objectCount: "0", url: null, partialDataUrl: null } }) as T;
+    spyLog();
+    const { syncId } = await startProductExport(local.db, gql, { startedBy: "staff-1" });
+    const r = await checkProductExport(local.db, gql, syncId);
+    expect(r).toEqual({ status: "failed", message: EXPORT_FAILED });
+    const row = await local.db.prepare("SELECT error FROM product_syncs WHERE id = ?").bind(syncId).first<{ error: string }>();
+    expect(row?.error).toBe(EXPORT_FAILED);
+    expect(row?.error).not.toMatch(/FAILED|ACCESS_DENIED/);
+    expect(logged.join("\n")).toMatch(/\[product export\].*FAILED \(ACCESS_DENIED\)/);
+  });
+
+  test("the export's result file can't be downloaded: same plain message; the HTTP code only in the log", async () => {
+    const gql: AdminGql = async <T>(query: string) =>
+      (query.includes("bulkOperationRunQuery")
+        ? { bulkOperationRunQuery: { bulkOperation: { id: "gid://shopify/BulkOperation/10", status: "CREATED" }, userErrors: [] } }
+        : { bulkOperation: { id: "gid://shopify/BulkOperation/10", status: "COMPLETED", errorCode: null, objectCount: "1", url: "https://storage.example/result.jsonl", partialDataUrl: null } }) as T;
+    spyLog();
+    const { syncId } = await startProductExport(local.db, gql, { startedBy: "staff-1" });
+    const r = await checkProductExport(local.db, gql, syncId, (async () => new Response("gone", { status: 403 })) as typeof fetch);
+    expect(r).toEqual({ status: "failed", message: EXPORT_FAILED });
+    expect(r.message).not.toMatch(/HTTP|403/);
+    expect(logged.join("\n")).toMatch(/\[product export\].*HTTP 403/);
   });
 });
