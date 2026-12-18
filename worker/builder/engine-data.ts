@@ -161,7 +161,7 @@ async function loadSales(db: D1Database): Promise<Map<string, SaleInfo>> {
   return sales;
 }
 
-async function setting<T>(db: D1Database, key: string): Promise<T | null> {
+export async function setting<T>(db: D1Database, key: string): Promise<T | null> {
   const row = await db.prepare("SELECT value_json FROM settings WHERE key = ?").bind(key).first<{ value_json: string }>();
   if (!row) return null;
   try {
@@ -197,7 +197,7 @@ export function mergeRanking(stored: unknown): RankCriterion[] {
   return steps.length ? [...new Set(steps)] : DEFAULT_RANKING;
 }
 
-async function loadPins(db: D1Database): Promise<PinHide[]> {
+export async function loadPins(db: D1Database): Promise<PinHide[]> {
   const rows = await db
     .prepare("SELECT id, kit_sku, action, device_make, device_model, position FROM pins_hides ORDER BY created_at, rowid")
     .all<{ id: string; kit_sku: string; action: string; device_make: string | null; device_model: string | null; position: number | null }>();
@@ -217,8 +217,19 @@ export interface BuilderResult extends EngineOutput {
   ignoredCorrections: Array<{ id: string; reason: string }>;
 }
 
-/** Run the engine on the stored data. The Kit tester uses audience "tester". */
-export async function runBuilder(db: D1Database, answers: Answers, audience: Audience): Promise<BuilderResult> {
+/** Proposed (unsaved) rules, ranking, pins or settings, for previews. */
+export interface BuilderOverrides {
+  settings?: EngineSettings;
+  rules?: ConnectionRules;
+  ranking?: RankCriterion[];
+  pins?: PinHide[];
+}
+
+/**
+ * Run the engine on the stored data. The Kit tester uses audience "tester".
+ * `overrides` replace the stored values for this run only (nothing is saved).
+ */
+export async function runBuilder(db: D1Database, answers: Answers, audience: Audience, overrides: BuilderOverrides = {}): Promise<BuilderResult> {
   const importId = await getLiveImportId(db, "shopify");
   if (!importId) {
     return {
@@ -240,10 +251,10 @@ export async function runBuilder(db: D1Database, answers: Answers, audience: Aud
     loadFit(db, importId, answers),
     loadCorrections(db),
     loadSales(db),
-    setting<Partial<EngineSettings>>(db, ENGINE_SETTINGS_KEY).then(mergeSettings),
-    setting<Partial<ConnectionRules>>(db, CONNECTION_RULES_KEY).then(mergeRules),
-    setting<unknown>(db, RANKING_KEY).then(mergeRanking),
-    loadPins(db),
+    overrides.settings ?? setting<Partial<EngineSettings>>(db, ENGINE_SETTINGS_KEY).then(mergeSettings),
+    overrides.rules ?? setting<Partial<ConnectionRules>>(db, CONNECTION_RULES_KEY).then(mergeRules),
+    overrides.ranking ?? setting<unknown>(db, RANKING_KEY).then(mergeRanking),
+    overrides.pins ?? loadPins(db),
   ]);
 
   const products = core.map((p) => {
