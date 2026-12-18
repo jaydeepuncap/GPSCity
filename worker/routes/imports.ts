@@ -4,6 +4,7 @@
 //
 //   POST /api/imports/run   { feedType, fileKey }  run an import from a file in R2
 //   GET  /api/imports                              latest imports
+//   GET  /api/imports/files                        RAM files in storage, newest first
 //   GET  /api/imports/:id                          one import: counts, problems, warnings
 //
 // Never returns raw product data, file contents or secrets.
@@ -134,6 +135,24 @@ importRoutes.get("/", async (c) => {
   const rows = await c.env.DB.prepare(`SELECT ${COLUMNS} FROM feed_imports ORDER BY started_at DESC, rowid DESC LIMIT 20`).all<ImportRowDb>();
   const live = await liveIdSet(c.env.DB);
   return c.json({ imports: rows.results.map((r) => toApi(r, live)) });
+});
+
+// Files uploaded to RAM feed storage (newest first), so staff can pick one for
+// "Run import now". Declared before /:id so "files" isn't read as an import id.
+importRoutes.get("/files", async (c) => {
+  const files: Array<{ key: string; feedType: string; name: string; bytes: number; uploadedAt: number }> = [];
+  let cursor: string | undefined;
+  do {
+    const page = await c.env.RAM_FEEDS.list({ prefix: "feeds/", cursor, limit: 1000 });
+    for (const o of page.objects) {
+      const feedType = o.key.split("/")[1];
+      if (!isFeedType(feedType) || !isAllowedFileKey(o.key, feedType)) continue;
+      files.push({ key: o.key, feedType, name: o.key.split("/").pop() ?? o.key, bytes: o.size, uploadedAt: o.uploaded.getTime() });
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor && files.length < 5000);
+  files.sort((x, y) => y.uploadedAt - x.uploadedAt || (x.key < y.key ? 1 : -1));
+  return c.json({ files: files.slice(0, 50) });
 });
 
 importRoutes.get("/:id", async (c) => {
