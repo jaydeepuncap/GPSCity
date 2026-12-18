@@ -204,6 +204,21 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   dropped) / **Link problems** (same MPN or barcode on two products, MPN and barcode
   disagree, a RAM product linked twice, a staff link to a dropped SKU; not "no barcode"
   or "no RAM match") / Corrected by staff / Hidden.
+- **Combined filters (R.1):** three groups, `type` (kits, parts, gps_only), `gps`
+  (sold, special_order, discontinued, not_sold; RAM products only) and `attention`
+  (problems, corrected, hidden). Choices in one group: any of them; different groups:
+  all of them. Each choice's count is worked out with the other groups applied
+  (`worker/products/list.ts`, `FILTER_GROUPS`). Availability: discontinued beats
+  special order beats sold, the same rule as the Builder.
+- **CSV export (R.1):** every match, not one page, with the values in use. Cells
+  starting with = + - @ get a `'` so spreadsheets never run them as formulas
+  (`worker/products/export.ts`).
+- **One Update, one reason (R.1):** field edits, "back to RAM's value", show/hide in
+  the Builder (everywhere) and the GPS City product link, saved in one all-or-nothing
+  batch; one history line per change, all with the reason (`worker/products/update.ts`).
+  A picked GPS City product must be known from "Read products from Shopify", not
+  deleted, and from a RAM vendor (Settings). Any other GPS City product linked to that
+  RAM SKU becomes "no RAM match" (shows under GPS City only), so the SKU stays linked once.
 - **Hiding (approved option A):** a hidden kit hides only itself. A hidden **part**
   hides every option that uses it: RAM kits that contain it directly or inside a
   smaller kit, and kits the Builder puts together with it (`engine/rank.ts`). Other
@@ -211,10 +226,12 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   hidden; the warning names them. Parts can be hidden, not pinned.
 - **Open in Shopify:** `shopify://admin/products/<numeric id>` with `target="_top"`
   ([Navigation API](https://shopify.dev/docs/api/app-home/v2.0/apis/user-interface-and-interactions/navigation-api)).
-- Admin API (session token required): `GET /api/products?search=&filter=&page=`,
+- Admin API (session token required): `GET /api/products?search=&filter=&type=&gps=&attention=&page=`,
+  `GET /api/products/export?…same filters…` (CSV), `POST /api/products/ram/:sku/update`
+  (`{ reason, fields?: { field: value | null }, showInBuilder?, link?: { variantId } | { remove: true } }`),
   `GET /api/products/ram/:sku`, `GET /api/products/ram/:sku/hide-impact`,
   `GET /api/products/gps/:variantId`, `GET /api/products/history?ramSku=|variantId=&before=`.
-  Edits keep their own addresses: `/api/parts/:sku/corrections`,
+  The older single-change addresses still work: `/api/parts/:sku/corrections`,
   `/api/matching/manual-link`, `/api/rules/pins`.
 
 **Deploy order:** run the database migrations **0001–0004 before** deploying this

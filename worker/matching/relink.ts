@@ -27,7 +27,7 @@ export interface MatchingSummary extends MatchStats {
 /** product_links has 5 columns → 20 rows per statement (D1: 100 values max). */
 const ROWS_PER_STATEMENT = 20;
 
-async function ramVendors(db: D1Database): Promise<string[]> {
+export async function ramVendors(db: D1Database): Promise<string[]> {
   const row = await db.prepare("SELECT value_json FROM settings WHERE key = ?").bind(RAM_VENDORS_KEY).first<{ value_json: string }>();
   try {
     const v = row ? JSON.parse(row.value_json) : null;
