@@ -1,0 +1,70 @@
+// Shapes used by the Kit tester (worker/routes/tester.ts, engine/run.ts).
+
+export interface Choices {
+  liveImportId: string | null;
+  devices: Array<{ make: string; model: string; types: string[]; products: number; kits: number }>;
+  deviceTypes: Array<{ type: string; products: number; kits: number }>;
+  vehicles: Array<{ make: string; model: string; yearFrom: number; yearTo: number; products: number }>;
+  locations: Array<{ area: string; spot: string | null; products: number; kits: number }>;
+}
+
+export interface Answers {
+  path: "device" | "vehicle";
+  market: "US" | "CA";
+  device?: { make: string; model: string };
+  deviceType?: string;
+  vehicle?: { year: number; make: string; model: string };
+  location?: { area: string; spot: string | null };
+  drillingOk?: boolean;
+}
+
+export interface Reason {
+  rule: string;
+  text: string;
+}
+
+export interface Candidate {
+  sku: string;
+  title: string;
+  source: "sold_as_kit" | "sold_as_parts" | "assembled";
+  parts: Array<{ sku: string; title: string | null; roles: string[] }>;
+  lines: Array<{ sku: string; variantId: string }>;
+  labels: string[];
+  reasons: Reason[];
+  facts: { inStock: boolean | null; ramBestFit: boolean; price: number | null; isPoleKit: boolean; armLength: string | null };
+}
+
+export interface RunResult {
+  answers: Answers;
+  options: Array<Candidate & { label: string; rank: number }>;
+  ranked: Candidate[];
+  duplicates: Array<{ sku: string; title: string; duplicateOf: string; why: string }>;
+  rejected: Array<{ sku: string; title: string; source: Candidate["source"] | null; reasons: Reason[] }>;
+  stages: { ramKits: number; fitting: number; fittingSoldAsKit: number; fittingSoldAsKitOrParts: number; eligible: number };
+  notes: string[];
+  noMatch: string | null;
+  tookMs: number;
+}
+
+export const SOURCE_LABEL: Record<Candidate["source"], string> = {
+  sold_as_kit: "Sold as one product",
+  sold_as_parts: "Sold as separate parts",
+  assembled: "Assembled by the Builder (tester only)",
+};
+
+const ROLE_LABEL: Record<string, string> = {
+  holder: "Holder",
+  case: "Case",
+  plate: "Plate",
+  arm: "Arm",
+  base: "Base",
+  lower_pole: "Lower pole",
+  upper_pole: "Upper pole",
+  pole: "Pole part",
+};
+
+/** Plain role names; in a pole kit the holder is the tray. */
+export function roleText(roles: string[], poleKit: boolean): string {
+  if (!roles.length) return "Part";
+  return roles.map((r) => (poleKit && r === "holder" ? "Tray" : ROLE_LABEL[r] ?? r)).join(" / ");
+}

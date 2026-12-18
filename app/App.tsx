@@ -2,6 +2,7 @@ import { Routes, Route } from "react-router";
 import { Overview } from "./pages/Overview";
 import { Placeholder } from "./pages/Placeholder";
 import { SCREENS } from "./pages/screens";
+import { Tester } from "./pages/Tester";
 
 /**
  * App frame: the menu in the Shopify admin's left sidebar (App Bridge
@@ -27,7 +28,8 @@ export function App() {
       </s-app-nav>
       <Routes>
         <Route path="/" element={<Overview />} />
-        {SCREENS.filter((s) => s.path !== "/").map((s) => (
+        <Route path="/tester" element={<Tester />} />
+        {SCREENS.filter((s) => s.path !== "/" && s.path !== "/tester").map((s) => (
           <Route key={s.path} path={s.path} element={<Placeholder screen={s} />} />
         ))}
         <Route path="*" element={<Overview />} />
