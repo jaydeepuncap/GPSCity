@@ -2,6 +2,7 @@ import { Routes, Route } from "react-router";
 import { Imports } from "./pages/Imports";
 import { Matching } from "./pages/Matching";
 import { Overview } from "./pages/Overview";
+import { Parts } from "./pages/Parts";
 import { Placeholder } from "./pages/Placeholder";
 import { SCREENS } from "./pages/screens";
 import { Tester } from "./pages/Tester";
@@ -33,7 +34,8 @@ export function App() {
         <Route path="/tester" element={<Tester />} />
         <Route path="/imports" element={<Imports />} />
         <Route path="/matching" element={<Matching />} />
-        {SCREENS.filter((s) => !["/", "/tester", "/imports", "/matching"].includes(s.path)).map((s) => (
+        <Route path="/parts" element={<Parts />} />
+        {SCREENS.filter((s) => !["/", "/tester", "/imports", "/matching", "/parts"].includes(s.path)).map((s) => (
           <Route key={s.path} path={s.path} element={<Placeholder screen={s} />} />
         ))}
         <Route path="*" element={<Overview />} />
