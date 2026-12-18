@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { TextField } from "../components/TextField";
 import { ErrorState, OutsideAdmin } from "../components/states";
 import { apiGet, apiSend, inShopifyAdmin, toast } from "../lib/api";
@@ -11,9 +11,12 @@ import { FilterButton, FilterChips } from "./products/FilterPopover";
 import { HideForm } from "./products/HideForm";
 import { GROUP_ORDER, LEGACY_FILTER, NO_GROUPS } from "./products/labels";
 import { PageFooter } from "./products/PageFooter";
-import { ProductPanel, type Selection } from "./products/ProductPanel";
+import { LIST_ADDRESS_KEY } from "./ProductPage";
+import { productHref } from "./product/cards";
 import { ProductTableHeader, ProductTableRow } from "./products/ProductRows";
 import type { Filter, FilterGroup, GroupChoices, ProductList } from "./products/types";
+
+const gpsHref = (variantId: string) => `/products/gps/${encodeURIComponent(variantId)}`;
 
 /** Wait this long after the last key press before searching (so we don't ask the server on every key). */
 const SEARCH_DELAY_MS = 300;
@@ -35,12 +38,12 @@ function readGroups(params: URLSearchParams): GroupChoices {
  * City's RAM products with no RAM match. Search, "Add filter" (three groups,
  * removable chips), 50 rows a page with Page X of Y and Go to page, View /
  * Edit / Hide on each row, and Export / Run RAM update / Read products from
- * Shopify at the top. Until R.3, View and Edit open the details panel below
- * the table.
+ * Shopify at the top. View and Edit open the product's own page (R.3).
  *
- * The address keeps the search, filters, page and open product
- * (?q=&type=&gps=&attention=&page=&view=), so refresh, Back and shared links
- * keep your place. Old links with ?filter= are turned into the new filters.
+ * The address keeps the search, filters and page (?q=&type=&gps=&attention=&page=),
+ * so refresh, Back and shared links keep your place; the product page's
+ * "‹ Products" comes back to it. Old links with ?filter= are turned into the
+ * new filters, and old ?view= links open the product's page.
  *
  * Shopify's App Home web components v2.0: s-page (primary-action /
  * secondary-actions slots), s-table (filters slot), s-popover, s-choice-list,
@@ -53,30 +56,39 @@ export function Products() {
   const page = Math.max(1, Number.parseInt(params.get("page") ?? "1", 10) || 1);
   const legacy = params.get("filter");
 
-  // The open details panel: ?view=ram:<SKU> or ?view=gps:<variant id>.
-  const viewParam = params.get("view") ?? "";
-  const selection: Selection | null = viewParam.startsWith("ram:")
-    ? { kind: "ram", sku: viewParam.slice(4) }
-    : viewParam.startsWith("gps:")
-      ? { kind: "gps", variantId: viewParam.slice(4) }
-      : null;
+  const navigate = useNavigate();
+  const location = useLocation();
 
-  // Change the address. A new search or filter starts at page 1 and keeps the
-  // panel open; paging keeps it open too. view: null closes the panel.
+  // An old link to the details panel (?view=ram:<SKU> or ?view=gps:<variant id>): open the product's page.
+  const viewParam = params.get("view");
+  useEffect(() => {
+    if (viewParam?.startsWith("ram:")) navigate(productHref(viewParam.slice(4)), { replace: true });
+    else if (viewParam?.startsWith("gps:")) navigate(gpsHref(viewParam.slice(4)), { replace: true });
+  }, [viewParam, navigate]);
+
+  // Remember this list's address for the product page's "‹ Products" (not an old ?view= link, which moves on).
+  useEffect(() => {
+    if (new URLSearchParams(location.search).has("view")) return;
+    try {
+      sessionStorage.setItem(LIST_ADDRESS_KEY, `${location.pathname}${location.search}`);
+    } catch {
+      /* private mode: "‹ Products" opens the plain list */
+    }
+  }, [location.pathname, location.search]);
+
+  // Change the address. A new search or filter starts at page 1.
   const go = useCallback(
-    (next: { q?: string; groups?: GroupChoices; page?: number; view?: Selection | null }, replace = false) => {
+    (next: { q?: string; groups?: GroupChoices; page?: number }, replace = false) => {
       const p = new URLSearchParams();
       const nq = next.q ?? q;
       const ng = next.groups ?? groups;
       const np = next.page ?? (next.q !== undefined || next.groups !== undefined ? 1 : page);
-      const nv = next.view === undefined ? viewParam : next.view === null ? "" : next.view.kind === "ram" ? `ram:${next.view.sku}` : `gps:${next.view.variantId}`;
       if (nq) p.set("q", nq);
       for (const g of GROUP_ORDER) if (ng[g].length) p.set(g, (ng[g] as string[]).join(","));
       if (np > 1) p.set("page", String(np));
-      if (nv) p.set("view", nv);
       setParams(p, { replace });
     },
-    [q, groups, page, viewParam, setParams],
+    [q, groups, page, setParams],
   );
 
   // An old link (?filter=gps_only, e.g. from the old Product matching screen): same list, new filters.
@@ -125,7 +137,6 @@ export function Products() {
   // Pop-up windows (hide, show again, RAM update, Shopify read) and short messages.
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [notice, setNotice] = useState<{ text: string; isError: boolean } | null>(null);
-  const [panelKey, setPanelKey] = useState(0);
   const notify = useCallback((message: string, isError = false) => {
     toast(message, isError);
     // Outside the admin's toast (or if it is missing), say it on the page.
@@ -135,7 +146,6 @@ export function Products() {
     (message: string) => {
       notify(message);
       retry();
-      setPanelKey((k) => k + 1);
     },
     [notify, retry],
   );
@@ -198,16 +208,13 @@ export function Products() {
             {data &&
               !error &&
               data.rows.map((r) => {
-                const view = r.kind === "ram" ? `ram:${r.sku}` : `gps:${r.variantId}`;
-                const open = () => go({ view: r.kind === "ram" ? { kind: "ram", sku: r.sku! } : { kind: "gps", variantId: r.variantId! } });
+                const href = r.kind === "ram" ? productHref(r.sku!) : gpsHref(r.variantId!);
                 return (
                   <ProductTableRow
-                    key={view}
+                    key={href}
                     row={r}
-                    selected={view === viewParam}
                     actions={{
-                      onView: open,
-                      onEdit: open,
+                      href,
                       onHide: () => r.sku && setDialog({ kind: "hide", sku: r.sku }),
                       onShow: () => r.sku && setDialog({ kind: "show", sku: r.sku }),
                     }}
@@ -231,7 +238,6 @@ export function Products() {
           )}
           {data && !error && data.total > 0 && <PageFooter total={data.total} page={data.page} pages={pages} loading={loading} onPage={(p) => go({ page: p })} />}
         </s-section>
-        {selection && <ProductPanel key={panelKey} selection={selection} onClose={() => go({ view: null })} onChanged={retry} onOpen={(v) => go({ view: v })} />}
       </s-stack>
 
       {dialog?.kind === "hide" && (

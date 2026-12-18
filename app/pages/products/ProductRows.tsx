@@ -1,7 +1,7 @@
 // One table row per product on the Products screen (approved design, P.4).
 // Columns: RAM SKU · Description · Type · Connects · Mounting · Where it mounts ·
 // Fits · GPS City product · Availability · Actions (R.2: View / Edit / Hide icons;
-// until R.3, View and Edit open the details panel below the table).
+// R.3: View and Edit open the product's own page; they are real links).
 
 import { AVAILABILITY, HOW_LINKED, ballText, hiddenText, linkWarnings, locationText, plural, shorten } from "./labels";
 import type { ProductRow } from "./types";
@@ -29,13 +29,13 @@ export function ProductTableHeader() {
 }
 
 export interface RowActions {
-  onView: () => void;
-  onEdit: () => void;
+  /** The product's page (View and Edit) */
+  href: string;
   onHide: () => void;
   onShow: () => void;
 }
 
-export function ProductTableRow({ row, selected, actions }: { row: ProductRow; selected: boolean; actions: RowActions }) {
+export function ProductTableRow({ row, actions }: { row: ProductRow; actions: RowActions }) {
   const ram = row.kind === "ram";
   const hidden = hiddenText(row.hidden);
   const avail = AVAILABILITY[row.availability];
@@ -45,7 +45,13 @@ export function ProductTableRow({ row, selected, actions }: { row: ProductRow; s
     <s-table-row>
       <s-table-cell>
         <s-stack gap="small-300">
-          <s-text type="strong">{ram ? row.sku : "—"}</s-text>
+          {ram ? (
+            <s-link href={actions.href} data-sku={row.sku}>
+              {row.sku}
+            </s-link>
+          ) : (
+            <s-text type="strong">—</s-text>
+          )}
           {(row.corrected || hidden || row.isLegacy || !ram || problem) && (
             <s-stack direction="inline" gap="small-300">
               {!ram && <s-badge tone="info">GPS City only</s-badge>}
@@ -86,8 +92,8 @@ export function ProductTableRow({ row, selected, actions }: { row: ProductRow; s
       </s-table-cell>
       <s-table-cell>
         <s-stack direction="inline" gap="small-300" data-actions={name}>
-          <s-button icon="view" variant={selected ? "primary" : "secondary"} accessibilityLabel={`View ${name}`} onClick={actions.onView} data-action="view" />
-          {ram && <s-button icon="edit" accessibilityLabel={`Edit ${name}`} onClick={actions.onEdit} data-action="edit" />}
+          <s-button icon="view" accessibilityLabel={`View ${name}`} href={actions.href} data-action="view" />
+          {ram && <s-button icon="edit" accessibilityLabel={`Edit ${name}`} href={actions.href} data-action="edit" />}
           {ram &&
             (row.hidden?.everywhere ? (
               <s-button accessibilityLabel={`Show ${name} in the Builder again`} onClick={actions.onShow} data-action="show">

@@ -1,0 +1,354 @@
+// The cards of the product page (R.3, approved design): Basic information,
+// Connects, Mounting, Devices it fits, Builder, and Kit parts / Listed as a part of.
+// Every editable value is part of ONE form, saved with one reason (useProductForm).
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Select } from "../../components/Select";
+import { TextField } from "../../components/TextField";
+import { num, when, who } from "../../lib/format";
+import { useApi } from "../../lib/useApi";
+import { roleText, show, type FieldName } from "../parts/types";
+import type { HideImpact, RamProductDetail } from "../products/types";
+import { ChipField } from "./ChipField";
+import type { ProductForm } from "./useProductForm";
+
+/** How many devices to show as chips before searching. */
+const SHOW_DEVICES = 50;
+/** How many "listed as a part of" products to list by name. */
+const LIST_USED_IN = 20;
+
+const BALL_OPTIONS = [
+  { value: "", label: "None" },
+  ...["A", "B", "C", "D", "E"].map((x) => ({ value: x, label: `${x} ball` })),
+  { value: "SNAP-LINK", label: "Snap-Link" },
+];
+const DRILLING_OPTIONS = [
+  { value: "required", label: "Needs drilling" },
+  { value: "not_needed", label: "No drilling needed" },
+  { value: "unknown", label: "Unknown (counts as drilling)" },
+];
+
+export const productHref = (sku: string) => `/products/ram/${encodeURIComponent(sku)}`;
+
+/** "RAM says: X · Use RAM's value" under a field staff changed (or a note when it comes from its parts). */
+function RamSays({ form, field }: { form: ProductForm; field: FieldName }) {
+  const f = form.info[field];
+  if (!f) return null;
+  if (form.reverted.has(field)) return <s-text color="subdued">RAM's value is used again when you update.</s-text>;
+  if (f.source === "inherited") return <s-text color="subdued">Taken from its parts (RAM gives none for this product).</s-text>;
+  if (f.source !== "correction") return null;
+  return (
+    <s-stack direction="inline" gap="small-200" alignItems="center" data-ram-says={field}>
+      <s-text color="subdued">RAM says: {show(field, f.ram)}</s-text>
+      <s-button variant="tertiary" onClick={() => form.backToRam(field)} data-action={`ram-value-${field}`}>
+        Use RAM's value
+      </s-button>
+    </s-stack>
+  );
+}
+
+/** A text box and an Add button (the box empties after adding). */
+function AddText({ label, placeholder, onAdd, name }: { label: string; placeholder: string; onAdd: (value: string) => void; name: string }) {
+  const [text, setText] = useState("");
+  const onText = useCallback((v: string) => setText(v), []);
+  const add = () => {
+    if (!text.trim()) return;
+    onAdd(text.trim());
+    setText("");
+  };
+  return (
+    <s-stack direction="inline" gap="small-200" alignItems="end" data-add={name}>
+      <TextField label={label} value={text} onChange={onText} placeholder={placeholder} />
+      <s-button onClick={add}>Add</s-button>
+    </s-stack>
+  );
+}
+
+/** Two text boxes (e.g. brand + model) and an Add button. */
+function AddPair({ labels, placeholders, required, onAdd, name }: { labels: [string, string]; placeholders: [string, string]; required: [boolean, boolean]; onAdd: (a: string, b: string) => void; name: string }) {
+  const [a, setA] = useState("");
+  const [b, setB] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const onA = useCallback((v: string) => setA(v), []);
+  const onB = useCallback((v: string) => setB(v), []);
+  const add = () => {
+    if (required[0] && !a.trim()) return setError(`Type the ${labels[0].toLowerCase()}.`);
+    if (required[1] && !b.trim()) return setError(`Type the ${labels[1].toLowerCase()}.`);
+    onAdd(a.trim(), b.trim());
+    setA("");
+    setB("");
+    setError(null);
+  };
+  return (
+    <s-stack gap="small-200" data-add={name}>
+      <s-grid gridTemplateColumns="1fr 1fr auto" gap="small" alignItems="end">
+        <TextField label={labels[0]} value={a} onChange={onA} placeholder={placeholders[0]} />
+        <TextField label={labels[1]} value={b} onChange={onB} placeholder={placeholders[1]} />
+        <s-button onClick={add}>Add</s-button>
+      </s-grid>
+      {error && <s-text tone="critical">{error}</s-text>}
+    </s-stack>
+  );
+}
+
+export function BasicCard({ p }: { p: RamProductDetail }) {
+  const rows: Array<[string, string]> = [
+    ["RAM SKU", p.sku],
+    ["RAM title", p.title],
+    ["Type", p.isKit ? "Complete kit" : roleText(p.roles)],
+    ["RAM group", p.solutionType ?? "—"],
+    ["Mounting method", p.mountMethods.join(", ") || "Not given"],
+    ["Arm length", p.armLength ?? "—"],
+    ["Sold by GPS City", p.soldByGpsCity ? "Yes" : "No"],
+  ];
+  return (
+    <s-section heading="Basic information">
+      <s-stack gap="base">
+        <s-text color="subdued">From RAM's data. These can't be changed here.</s-text>
+        <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+          {rows.map(([k, v]) => (
+            <s-stack key={k} gap="small-300">
+              <s-text color="subdued">{k}</s-text>
+              <s-text>{v}</s-text>
+            </s-stack>
+          ))}
+        </s-grid>
+        {p.isLegacy && <s-badge tone="warning">Legacy product</s-badge>}
+        {p.ignoredCorrections.length > 0 && (
+          <s-banner tone="warning" heading="Some staff changes couldn't be used">
+            {p.ignoredCorrections.map((x) => (
+              <s-paragraph key={x.id}>{x.reason}</s-paragraph>
+            ))}
+          </s-banner>
+        )}
+      </s-stack>
+    </s-section>
+  );
+}
+
+export function ConnectsCard({ p, form }: { p: RamProductDetail; form: ProductForm }) {
+  const v = form.values;
+  return (
+    <s-section heading="Connects">
+      <s-stack gap="base">
+        <ChipField label="Part types" name="partTypes" chips={v.partTypes} onRemove={(i) => form.set("partTypes", v.partTypes.filter((_, j) => j !== i))}>
+          <AddText label="Add a part type" name="partTypes" placeholder="e.g. Socket Arm" onAdd={(x) => !v.partTypes.includes(x) && form.set("partTypes", [...v.partTypes, x])} />
+          <s-text color="subdued">The Builder reads these: Base, Socket Arm, Adapter Plate, Ball Adapter, Holder, Case, Lower Pole, Upper Pole.</s-text>
+          <RamSays form={form} field="partTypes" />
+        </ChipField>
+        <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+          <s-stack gap="small-200" data-field="ballSize">
+            <Select label="Ball size" value={v.ballSize ?? ""} options={BALL_OPTIONS} onChange={(x) => form.set("ballSize", x === "" ? null : x)} />
+            <RamSays form={form} field="ballSize" />
+          </s-stack>
+          <s-stack gap="small-300">
+            <s-text color="subdued">Arm length</s-text>
+            <s-text>{p.armLength ?? "—"}</s-text>
+            <s-text color="subdued">From RAM's data.</s-text>
+          </s-stack>
+        </s-grid>
+        <ChipField label="Screw-hole patterns" name="holePatterns" chips={v.holePatterns} onRemove={(i) => form.set("holePatterns", v.holePatterns.filter((_, j) => j !== i))}>
+          <AddText label="Add a hole pattern" name="holePatterns" placeholder="e.g. AMPS 4-Hole" onAdd={(x) => !v.holePatterns.includes(x) && form.set("holePatterns", [...v.holePatterns, x])} />
+          <RamSays form={form} field="holePatterns" />
+        </ChipField>
+      </s-stack>
+    </s-section>
+  );
+}
+
+export function MountingCard({ p, form }: { p: RamProductDetail; form: ProductForm }) {
+  const v = form.values;
+  return (
+    <s-section heading="Mounting">
+      <s-stack gap="base">
+        <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+          <s-stack gap="small-300">
+            <s-text color="subdued">Mounting method</s-text>
+            <s-text>{p.mountMethods.join(", ") || "Not given"}</s-text>
+            <s-text color="subdued">From RAM's data.</s-text>
+          </s-stack>
+          <s-stack gap="small-200" data-field="drilling">
+            <Select label="Drilling" value={v.drilling} options={DRILLING_OPTIONS} onChange={(x) => form.set("drilling", x)} />
+            <RamSays form={form} field="drilling" />
+          </s-stack>
+        </s-grid>
+        <ChipField
+          label="Where it mounts"
+          name="locations"
+          chips={v.locations.map((l) => (l.spot ? `${l.area} › ${l.spot}` : l.area))}
+          onRemove={(i) => form.set("locations", v.locations.filter((_, j) => j !== i))}
+        >
+          <AddPair
+            name="locations"
+            labels={["Area", "Spot (optional)"]}
+            placeholders={["e.g. Car & Truck", "e.g. Dashboard"]}
+            required={[true, false]}
+            onAdd={(area, spot) =>
+              !v.locations.some((l) => l.area.toLowerCase() === area.toLowerCase() && (l.spot ?? "").toLowerCase() === spot.toLowerCase()) &&
+              form.set("locations", [...v.locations, { area, spot: spot || null }])
+            }
+          />
+          <RamSays form={form} field="locations" />
+        </ChipField>
+      </s-stack>
+    </s-section>
+  );
+}
+
+export function DevicesCard({ form }: { form: ProductForm }) {
+  const v = form.values;
+  const [search, setSearch] = useState("");
+  const onSearch = useCallback((x: string) => setSearch(x), []);
+  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = v.devices.map((d, i) => ({ d, i })).filter(({ d }) => words.every((w) => `${d.make} ${d.model}`.toLowerCase().includes(w)));
+  const shown = matches.slice(0, SHOW_DEVICES);
+  const changed = form.fieldChanges.devices !== undefined && form.fieldChanges.devices !== null;
+  return (
+    <s-section heading="Devices it fits">
+      <s-stack gap="base">
+        <TextField label="Search the devices" value={search} onChange={onSearch} placeholder="e.g. iPhone 15" />
+        <s-text color="subdued" data-devices-count>
+          {search.trim()
+            ? `${num(matches.length)} of ${num(v.devices.length)} device${v.devices.length === 1 ? "" : "s"} match.`
+            : v.devices.length > SHOW_DEVICES
+              ? `Showing ${num(SHOW_DEVICES)} of ${num(v.devices.length)} devices. Search to find the rest.`
+              : `${num(v.devices.length)} device${v.devices.length === 1 ? "" : "s"}.`}
+        </s-text>
+        <ChipField
+          label="Devices"
+          name="devices"
+          chips={shown.map(({ d }) => `${d.make} ${d.model}`)}
+          empty={search.trim() ? "No device matches." : "No devices."}
+          onRemove={(k) => {
+            const index = shown[k].i;
+            form.set("devices", v.devices.filter((_, j) => j !== index));
+          }}
+        >
+          <AddPair
+            name="devices"
+            labels={["Brand", "Model"]}
+            placeholders={["e.g. Apple", "e.g. iPhone 16"]}
+            required={[true, true]}
+            onAdd={(make, model) =>
+              !v.devices.some((d) => `${d.make}|${d.model}`.toLowerCase() === `${make}|${model}`.toLowerCase()) && form.set("devices", [...v.devices, { make, model, types: [] }])
+            }
+          />
+          <RamSays form={form} field="devices" />
+        </ChipField>
+        {changed && (
+          <s-banner tone="warning">
+            <s-paragraph>Saving replaces RAM's device list for this product. RAM's future changes to it won't show until you use RAM's value again.</s-paragraph>
+          </s-banner>
+        )}
+      </s-stack>
+    </s-section>
+  );
+}
+
+/** Polaris s-switch; its native "change" event is listened to directly. */
+function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+  const ref = useRef<HTMLElement & { checked?: boolean }>(null);
+  const latest = useRef(onChange);
+  latest.current = onChange;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const handler = () => latest.current(!!el.checked);
+    el.addEventListener("change", handler);
+    return () => el.removeEventListener("change", handler);
+  }, []);
+  useEffect(() => {
+    if (ref.current && ref.current.checked !== checked) ref.current.checked = checked;
+  }, [checked]);
+  return <s-switch ref={ref} label={label} checked={checked || undefined} data-switch={label} />;
+}
+
+export function BuilderCard({ p, form }: { p: RamProductDetail; form: ProductForm }) {
+  const v = form.values;
+  const willHide = form.initial.show && !v.show;
+  const impact = useApi<HideImpact>(willHide && !p.isKit ? `/products/ram/${encodeURIComponent(p.sku)}/hide-impact` : null);
+  const deviceHides = p.pinsHides.filter((x) => x.action === "hide" && x.device);
+  const everywhere = p.pinsHides.find((x) => x.action === "hide" && !x.device);
+  const pins = p.pinsHides.filter((x) => x.action === "pin");
+  return (
+    <s-section heading="Builder">
+      <s-stack gap="base">
+        <Switch label="Show in the Builder" checked={v.show} onChange={(x) => form.set("show", x)} />
+        {!form.initial.show && everywhere && v.show === false && (
+          <s-text color="subdued">
+            Hidden everywhere{everywhere.reason ? `: ${everywhere.reason}` : ""} ({who(everywhere.by)}, {when(everywhere.at)}).
+          </s-text>
+        )}
+        {willHide && (
+          <s-banner tone="warning" heading={p.isKit ? "This kit will be hidden everywhere" : "Hiding a part also hides its kits"} data-hide-warning>
+            <s-paragraph>
+              {p.isKit
+                ? "After you update, shoppers and the Kit tester won't see this kit."
+                : impact.status === "ready"
+                  ? `After you update, ${p.sku} and ${num(impact.data.kits.length)} kit${impact.data.kits.length === 1 ? "" : "s"} that use it won't show in the Builder, nor any combination it would put together with it.`
+                  : "Checking which kits use it…"}
+            </s-paragraph>
+            {!p.isKit && impact.status === "ready" && impact.data.partOf.length > 0 && (
+              <s-paragraph>
+                Not hidden: {num(impact.data.partOf.length)} other RAM part{impact.data.partOf.length === 1 ? " is" : "s are"} built with {p.sku}. Hide them separately if needed.
+              </s-paragraph>
+            )}
+          </s-banner>
+        )}
+        {v.show && !form.initial.show && <s-text color="subdued">After you update, it shows in the Builder again. Hides for one device stay.</s-text>}
+        {(deviceHides.length > 0 || pins.length > 0) && (
+          <s-stack gap="small-200">
+            {deviceHides.map((h) => (
+              <s-text key={h.id} color="subdued">
+                Hidden for the {h.device!.make} {h.device!.model}
+                {h.reason ? ` (${h.reason})` : ""}.
+              </s-text>
+            ))}
+            {pins.map((x) => (
+              <s-text key={x.id} color="subdued">
+                Pinned at position {x.position ?? 1}
+                {x.device ? ` for the ${x.device.make} ${x.device.model}` : " everywhere"}.
+              </s-text>
+            ))}
+            <s-link href="/rules">Change pins and per-device hides in Rules and ranking</s-link>
+          </s-stack>
+        )}
+      </s-stack>
+    </s-section>
+  );
+}
+
+export function PartsCard({ p }: { p: RamProductDetail }) {
+  return (
+    <>
+      {p.parts.length > 0 && (
+        <s-section heading={p.isKit ? "Kit parts" : "Built from"}>
+          <s-stack gap="small">
+            <s-text color="subdued">{p.isKit ? "This kit is built from these RAM parts. Hiding one of them also hides this kit." : "RAM lists these parts as part of this product."}</s-text>
+            <s-unordered-list>
+              {p.parts.map((x) => (
+                <s-list-item key={x.sku}>
+                  {x.inRamData ? <s-link href={productHref(x.sku)}>{x.sku}</s-link> : x.sku} {x.title ? `· ${x.title}` : ""} · {roleText(x.roles)}
+                  {!x.inRamData && " (not in RAM's data)"}
+                </s-list-item>
+              ))}
+            </s-unordered-list>
+          </s-stack>
+        </s-section>
+      )}
+      {!p.isKit && (
+        <s-section heading={`Listed as a part of ${num(p.usedInCount)} RAM product${p.usedInCount === 1 ? "" : "s"}`}>
+          <s-unordered-list>
+            {p.usedIn.slice(0, LIST_USED_IN).map((k) => (
+              <s-list-item key={k.sku}>
+                <s-link href={productHref(k.sku)}>{k.sku}</s-link> · {k.title}
+              </s-list-item>
+            ))}
+            {p.usedInCount > LIST_USED_IN && <s-list-item>…and {num(p.usedInCount - LIST_USED_IN)} more</s-list-item>}
+            {p.usedInCount === 0 && <s-list-item>None</s-list-item>}
+          </s-unordered-list>
+        </s-section>
+      )}
+    </>
+  );
+}

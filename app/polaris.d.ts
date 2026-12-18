@@ -44,6 +44,8 @@ declare global {
       "s-checkbox": Props & { label?: string; checked?: boolean; details?: string; disabled?: boolean };
       "s-popover": Props;
       "s-chip": Props;
+      "s-switch": Props & { label?: string; checked?: boolean };
+      "ui-save-bar": Props & { id?: string };
       "s-choice-list": Props & { label?: string; multiple?: boolean };
       "s-choice": Props & { value?: string; selected?: boolean };
       "s-clickable-chip": Props & { removable?: boolean };

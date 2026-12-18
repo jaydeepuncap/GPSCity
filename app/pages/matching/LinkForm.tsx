@@ -7,7 +7,7 @@ import type { MatchRow } from "./types";
 export type LinkTarget = Pick<MatchRow, "variantId" | "title" | "handle" | "manual"> & { ramSku: string | null };
 
 /** Link a GPS City product to a RAM SKU, mark it "no RAM match", or undo a manual link. */
-export function LinkForm({ row, onDone, onCancel }: { row: LinkTarget; onDone: (message: string) => void; onCancel: () => void }) {
+export function LinkForm({ row, onDone, onCancel }: { row: LinkTarget; onDone: (message: string, linkedTo?: string | null) => void; onCancel: () => void }) {
   const [sku, setSku] = useState(row.ramSku ?? "");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -21,7 +21,7 @@ export function LinkForm({ row, onDone, onCancel }: { row: LinkTarget; onDone: (
     setBusy(true);
     setError(null);
     apiSend("POST", "/matching/manual-link", { variantId: row.variantId, ramSku, reason: reason.trim() })
-      .then(() => onDone(ramSku ? `${row.title ?? row.handle} is now linked to ${ramSku}.` : `${row.title ?? row.handle} is marked "no RAM match".`))
+      .then(() => onDone(ramSku ? `${row.title ?? row.handle} is now linked to ${ramSku}.` : `${row.title ?? row.handle} is marked "no RAM match".`, ramSku))
       .catch((e: Error) => setError(e.message))
       .finally(() => setBusy(false));
   };

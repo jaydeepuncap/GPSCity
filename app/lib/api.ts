@@ -91,6 +91,43 @@ export function toast(message: string, isError = false): void {
   s?.toast?.show(message, { isError });
 }
 
+type ShopifyGlobal = {
+  resourcePicker?: (options: Record<string, unknown>) => Promise<unknown>;
+  saveBar?: { show(id: string): Promise<void>; hide(id: string): Promise<void> };
+};
+const shopifyGlobal = () => (typeof window !== "undefined" ? (window.shopify as ShopifyGlobal | undefined) : undefined);
+
+/** Is Shopify's product picker available (inside the admin)? */
+export const hasResourcePicker = () => typeof shopifyGlobal()?.resourcePicker === "function";
+
+/**
+ * Shopify's product picker (Resource Picker API, App Home v2.0), one variant.
+ * `query` filters what it shows (Shopify search syntax, e.g. vendor:'RAM Mount').
+ * Returns null when staff close it without choosing.
+ */
+export async function pickVariant(query: string): Promise<{ variantId: string; title: string; sku: string | null } | null> {
+  const picker = shopifyGlobal()?.resourcePicker;
+  if (!picker) throw new ApiError("Shopify's product picker only works inside the Shopify admin.", 0, "no_app_bridge");
+  const picked = (await picker({ type: "variant", action: "select", multiple: false, filter: { query } })) as Array<Record<string, any>> | undefined;
+  const v = picked?.[0];
+  if (!v || typeof v.id !== "string") return null;
+  const productTitle = typeof v.product?.title === "string" ? v.product.title : null;
+  const variantTitle = typeof v.title === "string" && v.title !== "Default Title" ? v.title : null;
+  return {
+    variantId: v.id,
+    title: [productTitle, variantTitle].filter(Boolean).join(" – ") || (typeof v.displayName === "string" ? v.displayName : v.id),
+    sku: typeof v.sku === "string" && v.sku ? v.sku : null,
+  };
+}
+
+/** Shopify's save bar (Save Bar API, App Home v2.0). False when it isn't available (outside the admin). */
+export function showSaveBar(id: string, visible: boolean): boolean {
+  const bar = shopifyGlobal()?.saveBar;
+  if (!bar) return false;
+  void (visible ? bar.show(id) : bar.hide(id)).catch(() => {});
+  return true;
+}
+
 export interface ShopResponse {
   shop: { id: string; domain: string; name: string | null; currency: string | null; planName: string | null };
   token: { hasToken: boolean; fresh: boolean; refreshable: boolean; expiresInSeconds: number | null };

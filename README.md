@@ -227,9 +227,21 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
 - **List page (R.2):** search, "Add filter" (the three groups, with counts and
   removable chips), 50 rows a page with Page X of Y and Go to page, View / Edit / Hide
   on each row, and Export / Run RAM update / Read products from Shopify at the top.
-  The address keeps it all (`?q=&type=&gps=&attention=&page=&view=`); old `?filter=`
-  links are turned into the new filters. Until R.3, View and Edit open the details
-  panel below the table.
+  The address keeps it all (`?q=&type=&gps=&attention=&page=`); old `?filter=`
+  links are turned into the new filters.
+- **Product page (R.3):** `/products/ram/<SKU>` (one page per RAM product) and
+  `/products/gps/<variant id>` (a GPS City product with no RAM match, with the
+  "Link to a RAM product" form). Old `?view=ram:…` / `?view=gps:…` links open them.
+  Cards: Basic information, Connects, Mounting, Devices it fits (add by brand +
+  model, remove with ×), Kit parts, GPS City product (Shopify's product picker,
+  RAM vendors only; or remove the link), Builder (show/hide switch; hiding a part
+  warns how many kits it also hides) and History. Edits are not saved until
+  **Update**, with one reason for all of them (R.1's update address). While there are
+  unsaved edits, Shopify's save bar shows and leaving the page asks first; outside
+  Shopify's admin an "Unsaved changes" note shows instead. "‹ Products" goes back to
+  the list with the same search and filters. Code: `app/pages/ProductPage.tsx`,
+  `app/pages/product/`, `app/pages/GpsProductPage.tsx`. A link change takes 2–3 s
+  on real data (every link is checked again).
 - **Open in Shopify:** `shopify://admin/products/<numeric id>` with `target="_top"`
   ([Navigation API](https://shopify.dev/docs/api/app-home/v2.0/apis/user-interface-and-interactions/navigation-api)).
 - Admin API (session token required): `GET /api/products?search=&filter=&type=&gps=&attention=&page=`,

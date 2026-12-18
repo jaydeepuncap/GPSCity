@@ -49,6 +49,23 @@ describe("bad input changes nothing", () => {
   });
 });
 
+describe("'before' is the value the product page shows (R.3)", () => {
+  test("sending the page's value back unchanged saves nothing; a real change is logged from that value", async () => {
+    const detail = await f.get("/api/products/ram/KIT-1");
+    expect(detail.json.product.fields.find((x: any) => x.field === "holePatterns")).toMatchObject({ ram: [], inUse: [], source: "ram" });
+    const same = await update("KIT-1", { reason: "x", fields: { holePatterns: [] } });
+    expect([same.status, same.json.message]).toEqual([400, expect.stringMatching(/Nothing changed/)]);
+    expect((await one<{ n: number }>("SELECT count(*) AS n FROM corrections WHERE sku = 'KIT-1'")).n).toBe(0);
+
+    const r = await update("KIT-1", { reason: "Box says VESA", fields: { holePatterns: ["VESA 75x75"] } });
+    expect(r.status).toBe(200);
+    expect((await historyOf(r.json.updateId)).map((l) => l.summary)).toEqual(["Staff changed the hole pattern: none → VESA 75x75"]);
+    // Back to RAM's value, so the other tests see KIT-1 as before.
+    expect((await update("KIT-1", { reason: "undo", fields: { holePatterns: null } })).status).toBe(200);
+    expect((await one<{ n: number }>("SELECT count(*) AS n FROM corrections WHERE sku = 'KIT-1' AND undone_at IS NULL")).n).toBe(0);
+  });
+});
+
 describe("one Update, one reason", () => {
   test("several changes at once: one history line each, all with the reason and the same update id", async () => {
     const r = await update("ARM-1", { reason: "Checked the box photo", fields: { ballSize: "c", holePatterns: ["AMPS 4-Hole", " AMPS 4-Hole "] }, showInBuilder: false });
