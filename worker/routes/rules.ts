@@ -26,6 +26,7 @@ import {
 import { DEFAULT_RULES, RULE_LABELS, type ConnectionRules, type RuleId } from "../../engine/rules";
 import { RANK_LABELS, type Answers, type PinHide, type RankCriterion } from "../../engine/types";
 import { parseAnswers } from "./tester";
+import { historyStatements } from "../history/record";
 
 const RULE_IDS = Object.keys(DEFAULT_RULES) as RuleId[];
 const RANK_STEPS = Object.keys(RANK_LABELS) as RankCriterion[];
@@ -239,10 +240,23 @@ rulesRoutes.post("/pins", async (c) => {
   if (kit.st !== "Complete kits") return c.json({ error: "bad_request", message: `${p.kitSku} is a part, not a complete kit. Only kits can be pinned or hidden.` }, 400);
   const id = crypto.randomUUID();
   const who = staff(c);
-  await db
-    .prepare("INSERT INTO pins_hides (id, kit_sku, action, device_make, device_model, position, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(id, p.kitSku, p.action, p.device?.make ?? null, p.device?.model ?? null, p.position ?? null, p.reason, who, Date.now())
-    .run();
+  const now = Date.now();
+  const forDevice = p.device ? ` for ${p.device.make} ${p.device.model}` : "";
+  await db.batch([
+    db
+      .prepare("INSERT INTO pins_hides (id, kit_sku, action, device_make, device_model, position, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, p.kitSku, p.action, p.device?.make ?? null, p.device?.model ?? null, p.position ?? null, p.reason, who, now),
+    ...historyStatements(db, [
+      {
+        at: now,
+        kind: p.action === "pin" ? "pinned" : "hidden",
+        ramSku: p.kitSku,
+        actor: who,
+        summary: p.action === "pin" ? `Staff pinned this kit${p.position ? ` at position ${p.position}` : ""}${forDevice}` : `Staff hid this kit${forDevice}`,
+        details: { pinId: id, device: p.device ?? null, position: p.position ?? null, reason: p.reason },
+      },
+    ]),
+  ]);
   await audit(db, who, `rules.${p.action}`, p.kitSku, { id, device: p.device, position: p.position, reason: p.reason });
   return c.json({ id });
 });
@@ -253,7 +267,21 @@ rulesRoutes.delete("/pins/:id", async (c) => {
   const db = c.env.DB;
   const row = await db.prepare("SELECT kit_sku, action, device_make, device_model, position, reason FROM pins_hides WHERE id = ?").bind(id).first();
   if (!row) return c.json({ error: "not_found", message: "That pin or hide doesn't exist." }, 404);
-  await db.prepare("DELETE FROM pins_hides WHERE id = ?").bind(id).run();
+  const removed = row as { kit_sku: string; action: string; device_make: string | null; device_model: string | null };
+  const forDevice = removed.device_make ? ` for ${removed.device_make} ${removed.device_model}` : "";
+  await db.batch([
+    db.prepare("DELETE FROM pins_hides WHERE id = ?").bind(id),
+    ...historyStatements(db, [
+      {
+        at: Date.now(),
+        kind: removed.action === "pin" ? "unpinned" : "unhidden",
+        ramSku: removed.kit_sku,
+        actor: staff(c),
+        summary: removed.action === "pin" ? `Staff removed the pin${forDevice}` : `Staff unhid this kit${forDevice}`,
+        details: { pinId: id },
+      },
+    ]),
+  ]);
   await audit(db, staff(c), "rules.unpin", String((row as { kit_sku: string }).kit_sku), { id, removed: row });
   return c.json({ removed: true });
 });

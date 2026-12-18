@@ -13,7 +13,7 @@
 // (https://shopify.dev/docs/apps/build/webhooks/delivery-structure), so the
 // payload only tells us WHICH product changed.
 
-import { DEFAULT_RAM_VENDORS, UPSERT_COLUMNS, checkProductExport, refreshProductDeleted, upsertVariantRows, type AdminGql } from "./bulk";
+import { DEFAULT_RAM_VENDORS, UPSERT_COLUMNS, checkProductExport, deletedHistoryStmt, refreshProductDeleted, upsertVariantRows, type AdminGql, type SaveContext } from "./bulk";
 import { relinkSafely, RAM_VENDORS_KEY } from "./relink";
 
 const PRODUCT_QUERY = `query ProductForMatching($id: ID!) {
@@ -66,6 +66,9 @@ export type ProductWebhookResult =
   | { action: "ignored"; reason: string }
   | { action: "saved" | "deleted"; productId: string; relinkNeeded: boolean };
 
+/** Product history lines from webhooks are credited to "webhook" (an instant Shopify update). */
+const WEBHOOK: SaveContext = { actor: "webhook" };
+
 const str = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
 
 /** "123" / 123 / "gid://shopify/Product/123" → "gid://shopify/Product/123" */
@@ -103,7 +106,8 @@ async function matchingSnapshot(db: D1Database, productId: string): Promise<stri
 
 async function markProductDeleted(db: D1Database, productId: string): Promise<number> {
   const now = Date.now();
-  const [r] = await db.batch([
+  const [, r] = await db.batch([
+    deletedHistoryStmt(db, "product_id = ? AND deleted = 0", [productId], now, WEBHOOK, "Deleted in Shopify"),
     db.prepare("UPDATE shopify_variants SET deleted = 1, synced_at = ? WHERE product_id = ? AND deleted = 0").bind(now, productId),
     db.prepare("UPDATE shopify_products SET deleted = 1, synced_at = ? WHERE id = ? AND deleted = 0").bind(now, productId),
   ]);
@@ -159,12 +163,12 @@ export async function handleProductWebhook(
     str(v.updatedAt),
   ]);
   if (rows.some((r) => r.length !== UPSERT_COLUMNS.length)) throw new Error("variant row shape mismatch");
-  await upsertVariantRows(db, rows, syncedAt);
-  // Variants removed from the product in Shopify: mark deleted.
-  await db
-    .prepare("UPDATE shopify_variants SET deleted = 1 WHERE product_id = ? AND synced_at < ? AND deleted = 0")
-    .bind(productId, syncedAt)
-    .run();
+  await upsertVariantRows(db, rows, syncedAt, WEBHOOK);
+  // Variants removed from the product in Shopify: mark deleted (with history).
+  await db.batch([
+    deletedHistoryStmt(db, "product_id = ? AND synced_at < ? AND deleted = 0", [productId, syncedAt], syncedAt, WEBHOOK, "Removed from its product in Shopify"),
+    db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE product_id = ? AND synced_at < ? AND deleted = 0").bind(productId, syncedAt),
+  ]);
   await refreshProductDeleted(db, productId);
 
   const after = await matchingSnapshot(db, productId);

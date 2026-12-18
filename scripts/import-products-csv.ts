@@ -53,8 +53,8 @@ try {
     null, // price CA
     null, // Shopify updatedAt
   ]);
-  await upsertVariantRows(proxy.env.DB, rows, syncedAt);
-  const s = await relinkAll(proxy.env.DB);
+  await upsertVariantRows(proxy.env.DB, rows, syncedAt, { actor: "cli:local" });
+  const s = await relinkAll(proxy.env.DB, "cli:local");
   if (!s.liveImportId) console.log("\n⚠ No RAM import is live locally yet, so nothing could match. Run import:file first.");
   console.log(`\nGPS City RAM products: ${s.gpsRamProducts}`);
   console.log(`Matched: ${s.matched} (MPN ${s.byMethod.mpn}, barcode ${s.byMethod.barcode}, manual ${s.byMethod.manual})`);

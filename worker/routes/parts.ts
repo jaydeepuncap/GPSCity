@@ -17,6 +17,7 @@ import { getLiveImportId } from "../import/write";
 import type { CleanProduct } from "../import/normalise";
 import { buildCatalog, validCorrectionValue } from "../../engine/catalog";
 import type { CorrectableField, CorrectionInput, EnginePart } from "../../engine/types";
+import { FIELD_LABELS, correctionSummary, historyStatements } from "../history/record";
 
 export const CORRECTABLE: CorrectableField[] = ["partTypes", "ballSize", "holePatterns", "locations", "drilling", "devices"];
 const PAGE_SIZE = 50;
@@ -239,6 +240,21 @@ partRoutes.get("/:sku", async (c) => {
   return c.json({ part: detail });
 });
 
+/** The value the Builder uses now for one field: the active staff edit, else RAM's value from the live import. */
+async function valueInUse(db: D1Database, importId: string, sku: string, field: string): Promise<unknown> {
+  const prev = await db
+    .prepare("SELECT value_json FROM corrections WHERE sku = ? AND field = ? AND undone_at IS NULL ORDER BY created_at DESC LIMIT 1")
+    .bind(sku, field)
+    .first<{ value_json: string }>();
+  if (prev) return JSON.parse(prev.value_json);
+  // json_quote keeps arrays/objects as JSON and turns plain text into a JSON string, so JSON.parse reads both.
+  const ram = await db
+    .prepare("SELECT json_quote(json_extract(v.data_json, '$.' || ?)) AS v FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash WHERE i.import_id = ? AND i.sku = ?")
+    .bind(field, importId, sku)
+    .first<{ v: string | null }>();
+  return ram?.v ? JSON.parse(ram.v) : null;
+}
+
 partRoutes.post("/:sku/corrections", async (c) => {
   const sku = decodeURIComponent(c.req.param("sku"));
   if (!SKU.test(sku)) return c.json({ error: "not_found" }, 404);
@@ -258,10 +274,14 @@ partRoutes.post("/:sku/corrections", async (c) => {
   const id = crypto.randomUUID();
   const now = Date.now();
   const who = staff(c);
+  const before = await valueInUse(db, importId!, sku, field);
   await db.batch([
     // The previous correction of this field is replaced (kept in the history).
     db.prepare("UPDATE corrections SET undone_at = ?, undone_by = ? WHERE sku = ? AND field = ? AND undone_at IS NULL").bind(now, who, sku, field),
     db.prepare("INSERT INTO corrections (id, sku, field, value_json, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, sku, field, JSON.stringify(value), reason, who, now),
+    ...historyStatements(db, [
+      { at: now, kind: "correction_added", ramSku: sku, actor: who, summary: correctionSummary(field, before, value), details: { correctionId: id, field, from: before, to: value, reason } },
+    ]),
   ]);
   await audit(db, who, "correction.add", sku, { id, field, value, reason });
   return c.json({ correctionId: id, part: await partDetail(db, sku) });
@@ -276,7 +296,14 @@ partRoutes.delete("/:sku/corrections/:id", async (c) => {
   if (!row) return c.json({ error: "not_found", message: "That correction doesn't exist." }, 404);
   if (row.undone_at !== null) return c.json({ error: "bad_request", message: "That correction was already undone or replaced." }, 400);
   const who = staff(c);
-  await db.prepare("UPDATE corrections SET undone_at = ?, undone_by = ? WHERE id = ?").bind(Date.now(), who, id).run();
+  const now = Date.now();
+  const label = FIELD_LABELS[row.field] ?? row.field;
+  await db.batch([
+    db.prepare("UPDATE corrections SET undone_at = ?, undone_by = ? WHERE id = ?").bind(now, who, id),
+    ...historyStatements(db, [
+      { at: now, kind: "correction_undone", ramSku: sku, actor: who, summary: `Staff undid the edit to ${label}`, details: { correctionId: id, field: row.field } },
+    ]),
+  ]);
   await audit(db, who, "correction.undo", sku, { id, field: row.field });
   return c.json({ undone: true, part: await partDetail(db, sku) });
 });

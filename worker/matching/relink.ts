@@ -12,6 +12,7 @@
 
 import { matchProducts, type GpsVariant, type ManualLink, type MatchProblem, type MatchStats, type RamKey } from "./match";
 import { getLiveImportId } from "../import/write";
+import { historyStatements, type HistoryEvent } from "../history/record";
 
 export const MATCHING_SUMMARY_KEY = "matching_summary";
 export const RAM_VENDORS_KEY = "ram_vendors";
@@ -37,7 +38,45 @@ async function ramVendors(db: D1Database): Promise<string[]> {
   return ["RAM Mount"];
 }
 
-export async function relinkAll(db: D1Database): Promise<MatchingSummary> {
+const METHOD_WORDS: Record<string, string> = { mpn: "by MPN", barcode: "by barcode", manual: "chosen by staff" };
+const how = (method: string | null) => (method ? ` (${METHOD_WORDS[method] ?? method})` : "");
+
+/**
+ * History lines for matches that changed: a first match (or first "no match"),
+ * a new RAM SKU, or a lost match. A different method for the SAME SKU is not
+ * logged (the staff action that caused it has its own line).
+ */
+function linkEvents(
+  old: Map<string, { ram_sku: string | null; method: string | null }>,
+  matches: Array<{ variantId: string; ramSku: string | null; method: string | null }>,
+  at: number,
+  actor: string,
+): HistoryEvent[] {
+  const events: HistoryEvent[] = [];
+  for (const m of matches) {
+    const before = old.get(m.variantId);
+    let summary: string | null = null;
+    if (!before) summary = m.ramSku ? `Now linked to ${m.ramSku}${how(m.method)}` : "No RAM match found";
+    else if (before.ram_sku !== m.ramSku) {
+      if (!before.ram_sku) summary = `Now linked to ${m.ramSku}${how(m.method)}`;
+      else if (!m.ramSku) summary = `No longer linked to ${before.ram_sku}: no RAM match now`;
+      else summary = `Link changed: ${before.ram_sku} → ${m.ramSku}${how(m.method)}`;
+    }
+    if (!summary) continue;
+    events.push({
+      at,
+      kind: "link_changed",
+      ramSku: m.ramSku ?? before?.ram_sku ?? null,
+      variantId: m.variantId,
+      actor,
+      summary,
+      details: { from: before ? { ramSku: before.ram_sku, method: before.method } : null, to: { ramSku: m.ramSku, method: m.method } },
+    });
+  }
+  return events;
+}
+
+export async function relinkAll(db: D1Database, actor = "system"): Promise<MatchingSummary> {
   const liveImportId = await getLiveImportId(db, "shopify");
 
   const ram: RamKey[] = liveImportId
@@ -71,6 +110,17 @@ export async function relinkAll(db: D1Database): Promise<MatchingSummary> {
   const summary: MatchingSummary = { ...result.stats, computedAt, liveImportId, problemCounts };
 
   const rows = result.matches.map((m) => [m.variant.variantId, m.ramSku, m.method, m.problems.join("|"), computedAt]);
+  const oldLinks = new Map(
+    (await db.prepare("SELECT variant_id, ram_sku, method FROM product_links").all<{ variant_id: string; ram_sku: string | null; method: string | null }>()).results.map(
+      (r) => [r.variant_id, r],
+    ),
+  );
+  const history = linkEvents(
+    oldLinks,
+    result.matches.map((m) => ({ variantId: m.variant.variantId, ramSku: m.ramSku, method: m.method })),
+    computedAt,
+    actor,
+  );
   const stmts: D1PreparedStatement[] = [db.prepare("DELETE FROM product_links")];
   for (let i = 0; i < rows.length; i += ROWS_PER_STATEMENT) {
     const chunk = rows.slice(i, i + ROWS_PER_STATEMENT);
@@ -80,6 +130,7 @@ export async function relinkAll(db: D1Database): Promise<MatchingSummary> {
         .bind(...chunk.flat()),
     );
   }
+  stmts.push(...historyStatements(db, history)); // after the new links: same batch, all-or-nothing
   stmts.push(
     db
       .prepare(
@@ -95,7 +146,7 @@ export async function relinkAll(db: D1Database): Promise<MatchingSummary> {
 /** Relink, but never let a failure break the caller (an import or a sync): log it instead. */
 export async function relinkSafely(db: D1Database, actor: string): Promise<MatchingSummary | null> {
   try {
-    return await relinkAll(db);
+    return await relinkAll(db, actor);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[matching] relink failed:", message);

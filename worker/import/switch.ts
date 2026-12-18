@@ -6,9 +6,11 @@
 // and staff never see a half-switched state.
 //
 // Staff corrections live in their own table, keyed by SKU, and are never
-// touched here.
+// touched here. Going live and rolling back also write the product history
+// lines (added / changed / removed / back) in the same batch.
 
 import { LIVE_IMPORT_KEY, getLiveImportId } from "./write";
+import { ramHistoryStatements } from "../history/ram-events";
 
 const now = () => Date.now();
 
@@ -31,16 +33,37 @@ async function importInfo(db: D1Database, importId: string) {
   return db.prepare("SELECT id, feed_type, status FROM feed_imports WHERE id = ?").bind(importId).first<{ id: string; feed_type: string; status: string }>();
 }
 
+/**
+ * Product history lines for a switch (written in the same batch as the switch).
+ * Only RAM's main product file ("shopify" feed) is about products' details;
+ * other RAM feeds don't write product history.
+ */
+async function historyFor(
+  db: D1Database,
+  feedType: string,
+  newImportId: string,
+  oldImportId: string | null,
+  actor: string,
+  at: number,
+  mode: "update" | "rollback",
+): Promise<D1PreparedStatement[]> {
+  if (feedType !== "shopify" || oldImportId === newImportId) return [];
+  return ramHistoryStatements(db, { newImportId, oldImportId, actor, at, mode });
+}
+
 /** Make a validated import live; the previous live import becomes "archived". */
 export async function goLive(db: D1Database, importId: string, actor: string, warnings: string[] = []): Promise<void> {
   const imp = await importInfo(db, importId);
   if (!imp) throw new Error(`Import ${importId} not found`);
   if (imp.status !== "validating") throw new Error(`Import ${importId} is "${imp.status}", not ready to go live`);
+  const at = now();
+  const history = await historyFor(db, imp.feed_type, importId, await getLiveImportId(db, imp.feed_type), actor, at, "update");
   await db.batch([
     db.prepare("UPDATE feed_imports SET status = 'archived' WHERE feed_type = ? AND status = 'live' AND id <> ?").bind(imp.feed_type, importId),
-    db.prepare("UPDATE feed_imports SET status = 'live', finished_at = ? WHERE id = ?").bind(now(), importId),
+    db.prepare("UPDATE feed_imports SET status = 'live', finished_at = ? WHERE id = ?").bind(at, importId),
     pointerStmt(db, imp.feed_type, importId, actor),
     auditStmt(db, actor, "import.live", importId, { feedType: imp.feed_type, warnings }),
+    ...history,
   ]);
 }
 
@@ -70,11 +93,13 @@ export async function rollBack(db: D1Database, targetImportId: string, actor: st
     throw new Error(`Import ${targetImportId} is "${target.status}"; only an earlier live import can be restored`);
   }
   const currentId = await getLiveImportId(db, target.feed_type);
+  const history = await historyFor(db, target.feed_type, targetImportId, currentId, actor, now(), "rollback");
   await db.batch([
     db.prepare("UPDATE feed_imports SET status = 'rolled_back' WHERE feed_type = ? AND status = 'live'").bind(target.feed_type),
     db.prepare("UPDATE feed_imports SET status = 'live' WHERE id = ?").bind(targetImportId),
     pointerStmt(db, target.feed_type, targetImportId, actor),
     auditStmt(db, actor, "import.rollback", targetImportId, { feedType: target.feed_type, from: currentId }),
+    ...history,
   ]);
 }
 

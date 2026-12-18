@@ -16,6 +16,7 @@ import type { HonoEnv } from "../env";
 import { checkProductExport, makeAdminGql, startProductExport, type AdminGql } from "../matching/bulk";
 import { MATCHING_SUMMARY_KEY, relinkAll, RAM_VENDORS_KEY } from "../matching/relink";
 import { getLiveImportId } from "../import/write";
+import { historyStatements } from "../history/record";
 
 const PAGE_SIZE = 50;
 const VIEWS = ["all", "matched", "unmatched", "problems"] as const;
@@ -158,16 +159,29 @@ export function createMatchingRoutes(deps: MatchingRouteDeps = defaultDeps) {
       if (!inFeed) return c.json({ error: "bad_request", message: `${ramSku} isn't in RAM's live data, so it can't be linked.` }, 400);
     }
 
-    const before = await db.prepare("SELECT ram_sku, reason FROM manual_links WHERE variant_id = ?").bind(variantId).first();
-    await db
-      .prepare(
-        `INSERT INTO manual_links (variant_id, ram_sku, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(variant_id) DO UPDATE SET ram_sku = excluded.ram_sku, reason = excluded.reason, created_by = excluded.created_by, created_at = excluded.created_at`,
-      )
-      .bind(variantId, ramSku, reason, staff(c), Date.now())
-      .run();
+    const before = await db.prepare("SELECT ram_sku, reason FROM manual_links WHERE variant_id = ?").bind(variantId).first<{ ram_sku: string | null; reason: string | null }>();
+    const now = Date.now();
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO manual_links (variant_id, ram_sku, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(variant_id) DO UPDATE SET ram_sku = excluded.ram_sku, reason = excluded.reason, created_by = excluded.created_by, created_at = excluded.created_at`,
+        )
+        .bind(variantId, ramSku, reason, staff(c), now),
+      ...historyStatements(db, [
+        {
+          at: now,
+          kind: "manual_link",
+          ramSku,
+          variantId,
+          actor: staff(c),
+          summary: ramSku ? `Staff linked this product to ${ramSku}` : "Staff marked this product as having no RAM match",
+          details: { reason, before: before ? { ramSku: before.ram_sku, reason: before.reason } : null },
+        },
+      ]),
+    ]);
     await audit(db, staff(c), "matching.manual_link", variantId, { ramSku, reason, before });
-    const summary = await relinkAll(db);
+    const summary = await relinkAll(db, staff(c));
     const link = await db.prepare("SELECT ram_sku, method, problems FROM product_links WHERE variant_id = ?").bind(variantId).first<{ ram_sku: string | null; method: string | null; problems: string }>();
     return c.json({
       link: link ? { ramSku: link.ram_sku, method: link.method, problems: link.problems ? link.problems.split("|") : [] } : null,
@@ -179,11 +193,16 @@ export function createMatchingRoutes(deps: MatchingRouteDeps = defaultDeps) {
     const variantId = decodeURIComponent(c.req.param("variantId"));
     if (!VARIANT_ID.test(variantId)) return c.json({ error: "not_found" }, 404);
     const db = c.env.DB;
-    const before = await db.prepare("SELECT ram_sku, reason FROM manual_links WHERE variant_id = ?").bind(variantId).first();
+    const before = await db.prepare("SELECT ram_sku, reason FROM manual_links WHERE variant_id = ?").bind(variantId).first<{ ram_sku: string | null; reason: string | null }>();
     if (!before) return c.json({ error: "not_found", message: "There is no manual link for that product." }, 404);
-    await db.prepare("DELETE FROM manual_links WHERE variant_id = ?").bind(variantId).run();
+    await db.batch([
+      db.prepare("DELETE FROM manual_links WHERE variant_id = ?").bind(variantId),
+      ...historyStatements(db, [
+        { at: Date.now(), kind: "manual_link_removed", ramSku: before.ram_sku, variantId, actor: staff(c), summary: "Staff removed the manual link", details: { before } },
+      ]),
+    ]);
     await audit(db, staff(c), "matching.manual_link_removed", variantId, { before });
-    const summary = await relinkAll(db);
+    const summary = await relinkAll(db, staff(c));
     return c.json({ removed: true, summary });
   });
 

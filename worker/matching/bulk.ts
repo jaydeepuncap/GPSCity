@@ -21,6 +21,7 @@ import type { Env } from "../env";
 import type { ShopRow } from "../lib/schema";
 import { adminGraphql, getShopify } from "../lib/shopify";
 import { getValidOfflineSession } from "../lib/tokens";
+import { historyStatements, shopifyChanges, type HistoryEvent, type ShopifyFacts } from "../history/record";
 import { relinkSafely } from "./relink";
 
 /** Minimal Admin GraphQL caller, so tests can simulate Shopify. */
@@ -168,9 +169,9 @@ export async function checkProductExport(
   fetchFn: typeof fetch = fetch,
 ): Promise<CheckResult> {
   const sync = await db
-    .prepare("SELECT bulk_operation_id, status, started_at, variants_saved FROM product_syncs WHERE id = ?")
+    .prepare("SELECT bulk_operation_id, status, started_at, started_by, variants_saved FROM product_syncs WHERE id = ?")
     .bind(syncId)
-    .first<{ bulk_operation_id: string | null; status: string; started_at: number; variants_saved: number | null }>();
+    .first<{ bulk_operation_id: string | null; status: string; started_at: number; started_by: string | null; variants_saved: number | null }>();
   if (!sync || !sync.bulk_operation_id) throw new Error(`Product sync ${syncId} not found`);
   if (sync.status === "completed") return { status: "completed", variantsSaved: sync.variants_saved ?? 0 };
   if (sync.status === "failed") return { status: "failed" };
@@ -196,13 +197,14 @@ export async function checkProductExport(
   const res = await fetchFn(op.url);
   if (!res.ok || !res.body) return finishFailed(db, syncId, `Could not download the export result (HTTP ${res.status}).`);
 
-  const saved = await saveJsonl(db, res.body, sync.started_at);
-  const deletion = await markMissingDeleted(db, sync.started_at, saved);
+  const ctx: SaveContext = { actor: sync.started_by ?? "system", syncId };
+  const saved = await saveJsonl(db, res.body, sync.started_at, ctx);
+  const deletion = await markMissingDeleted(db, sync.started_at, saved, ctx);
   await db
     .prepare("UPDATE product_syncs SET status = 'completed', object_count = ?, variants_saved = ?, error = coalesce(error, ?), finished_at = ? WHERE id = ?")
     .bind(objectCount, saved, deletion.note, Date.now(), syncId)
     .run();
-  await relinkSafely(db, "system"); // new product data: recompute the links
+  await relinkSafely(db, ctx.actor); // new product data: recompute the links
   return { status: "completed", variantsSaved: saved, markedDeleted: deletion.marked, message: deletion.note ?? undefined };
 }
 
@@ -333,25 +335,90 @@ export async function refreshProductDeleted(db: D1Database, productId?: string):
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
 
+/** Who/what is saving products, for the product history. */
+export interface SaveContext {
+  actor: string; // staff user id, "schedule", "system", "webhook", "cli:local"
+  syncId?: string | null; // the product read (product_syncs) this came from
+}
+
+const asText = (v: unknown) => (typeof v === "string" ? v : v === null || v === undefined ? null : String(v));
+
+/**
+ * History lines for these rows (at most ROWS_PER_BATCH), compared with what is
+ * stored now: first read, back after being deleted, or changed. Stock and price
+ * are deliberately not compared.
+ */
+async function shopifyHistory(db: D1Database, rows: unknown[][], syncedAt: number, ctx: SaveContext): Promise<HistoryEvent[]> {
+  if (!rows.length) return [];
+  const ids = rows.map((r) => String(r[0]));
+  const stored = await db
+    .prepare(
+      `SELECT v.variant_id, v.deleted, v.sku, v.barcode, p.title, p.handle, p.vendor, p.status, p.mpn, p.availability
+       FROM shopify_variants v JOIN shopify_products p ON p.id = v.product_id WHERE v.variant_id IN (${ids.map(() => "?").join(",")})`,
+    )
+    .bind(...ids)
+    .all<ShopifyFacts & { variant_id: string; deleted: number }>();
+  const byId = new Map(stored.results.map((r) => [r.variant_id, r]));
+  const events: HistoryEvent[] = [];
+  for (const r of rows) {
+    const [variantId, , handle, title, vendor, status, sku, barcode, mpn, availability] = r.map(asText);
+    const now: ShopifyFacts = { title, handle, vendor, status, mpn, availability, sku, barcode };
+    const base = { at: syncedAt, variantId: variantId!, syncId: ctx.syncId ?? null, actor: ctx.actor };
+    const old = byId.get(variantId!);
+    if (!old) {
+      events.push({ ...base, kind: "shopify_added", summary: "First read from Shopify", details: { title, mpn, status } });
+      continue;
+    }
+    const { words, fields } = shopifyChanges(old, now);
+    if (old.deleted) {
+      events.push({ ...base, kind: "shopify_back", summary: words.length ? `Back in Shopify; changed: ${words.join(", ")}` : "Back in Shopify", details: { fields } });
+    } else if (words.length) {
+      events.push({ ...base, kind: "shopify_changed", summary: `Changed in Shopify: ${words.join(", ")}`, details: { fields } });
+    }
+  }
+  return events;
+}
+
+/** Save one batch of rows and their history lines together (all-or-nothing). */
+async function saveBatch(db: D1Database, rows: unknown[][], syncedAt: number, ctx: SaveContext): Promise<void> {
+  const events = await shopifyHistory(db, rows, syncedAt, ctx);
+  // History after the upserts: a first-read line needs its variant row to exist.
+  await db.batch([...upsertStatements(db, rows, syncedAt), ...historyStatements(db, events)]);
+}
+
+/**
+ * History line for every variant matched by `where` (on shopify_variants) that
+ * is about to be marked deleted. Put it BEFORE the UPDATE in the same batch.
+ */
+export function deletedHistoryStmt(db: D1Database, where: string, binds: unknown[], at: number, ctx: SaveContext, summary: string): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO product_history (id, at, kind, variant_id, sync_id, actor, summary)
+       SELECT lower(hex(randomblob(16))), ?, 'shopify_deleted', variant_id, ?, ?, ? FROM shopify_variants WHERE ${where}`,
+    )
+    .bind(at, ctx.syncId ?? null, ctx.actor, summary, ...binds);
+}
+
 /**
  * Upsert variant rows (values in UPSERT_COLUMNS order) in batches, marking
- * them seen at `syncedAt`. Also used by the local GPS City CSV loader.
+ * them seen at `syncedAt`, with their history lines. Also used by the local
+ * GPS City CSV loader.
  */
-export async function upsertVariantRows(db: D1Database, rows: unknown[][], syncedAt: number): Promise<void> {
+export async function upsertVariantRows(db: D1Database, rows: unknown[][], syncedAt: number, ctx: SaveContext = { actor: "system" }): Promise<void> {
   for (let i = 0; i < rows.length; i += ROWS_PER_BATCH) {
-    await db.batch(upsertStatements(db, rows.slice(i, i + ROWS_PER_BATCH), syncedAt));
+    await saveBatch(db, rows.slice(i, i + ROWS_PER_BATCH), syncedAt, ctx);
   }
 }
 
 /** Stream the JSONL result and upsert every variant (joined to its product). Returns variants saved. */
-export async function saveJsonl(db: D1Database, body: ReadableStream<Uint8Array>, syncedAt: number): Promise<number> {
+export async function saveJsonl(db: D1Database, body: ReadableStream<Uint8Array>, syncedAt: number, ctx: SaveContext = { actor: "system" }): Promise<number> {
   const products = new Map<string, ProductLine>();
   let pending: unknown[][] = [];
   let saved = 0;
 
   const flush = async () => {
     if (!pending.length) return;
-    await db.batch(upsertStatements(db, pending, syncedAt));
+    await saveBatch(db, pending, syncedAt, ctx);
     saved += pending.length;
     pending = [];
   };
@@ -388,7 +455,7 @@ export async function saveJsonl(db: D1Database, body: ReadableStream<Uint8Array>
 }
 
 /** After a COMPLETE export: variants not seen in it are marked deleted, unless the export looks too small. */
-async function markMissingDeleted(db: D1Database, syncedAt: number, saved: number): Promise<{ marked: number; note: string | null }> {
+async function markMissingDeleted(db: D1Database, syncedAt: number, saved: number, ctx: SaveContext): Promise<{ marked: number; note: string | null }> {
   const before = await db
     .prepare("SELECT count(*) AS n FROM shopify_variants WHERE deleted = 0 AND synced_at < ?")
     .bind(syncedAt)
@@ -402,7 +469,10 @@ async function markMissingDeleted(db: D1Database, syncedAt: number, saved: numbe
       note: `Shopify returned ${saved} variants but ${knownBefore} were known, so nothing was marked deleted. Please check.`,
     };
   }
-  const r = await db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE deleted = 0 AND synced_at < ?").bind(syncedAt).run();
+  const [, r] = await db.batch([
+    deletedHistoryStmt(db, "deleted = 0 AND synced_at < ?", [syncedAt], Date.now(), ctx, "Not among Shopify's RAM products any more (deleted, or its vendor changed)"),
+    db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE deleted = 0 AND synced_at < ?").bind(syncedAt),
+  ]);
   await refreshProductDeleted(db);
   return { marked: r.meta.changes ?? missing, note: null };
 }
