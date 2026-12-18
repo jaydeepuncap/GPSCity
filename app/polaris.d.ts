@@ -39,7 +39,7 @@ declare global {
       "s-select": Props & { label?: string; value?: string };
       "s-option": Props & { value?: string; selected?: boolean };
       "s-text-field": Props & { label?: string; value?: string; placeholder?: string; error?: string; details?: string };
-      "s-checkbox": Props & { label?: string; checked?: boolean };
+      "s-checkbox": Props & { label?: string; checked?: boolean; details?: string };
     }
   }
 }

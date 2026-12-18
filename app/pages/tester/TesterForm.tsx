@@ -6,7 +6,19 @@ import type { Answers, Choices } from "./types";
 const ANY = "";
 
 /** The Kit tester's questions. Only choices that exist in RAM's live data are offered. */
-export function TesterForm({ choices, running, onRun }: { choices: Choices; running: boolean; onRun: (a: Answers) => void }) {
+export function TesterForm({
+  choices,
+  running,
+  onRun,
+  buttonLabel = "Test",
+  heading = "Shopper's answers",
+}: {
+  choices: Choices;
+  running: boolean;
+  onRun: (a: Answers) => void;
+  buttonLabel?: string;
+  heading?: string;
+}) {
   const [path, setPath] = useState<"device" | "vehicle">("device");
   const [market, setMarket] = useState<"US" | "CA">("US");
   const [make, setMake] = useState(ANY);
@@ -47,7 +59,7 @@ export function TesterForm({ choices, running, onRun }: { choices: Choices; runn
   };
 
   return (
-    <s-section heading="Shopper's answers">
+    <s-section heading={heading}>
       <s-stack gap="base">
         <s-grid gridTemplateColumns="1fr 1fr" gap="base">
           <Select
@@ -140,7 +152,7 @@ export function TesterForm({ choices, running, onRun }: { choices: Choices; runn
         {problem && <s-banner tone="warning"><s-paragraph>{problem}</s-paragraph></s-banner>}
         <s-stack direction="inline" gap="base">
           <s-button variant="primary" onClick={submit} loading={running || undefined} disabled={running || undefined}>
-            Test
+            {buttonLabel}
           </s-button>
         </s-stack>
       </s-stack>
