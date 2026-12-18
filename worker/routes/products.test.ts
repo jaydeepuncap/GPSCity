@@ -61,7 +61,8 @@ describe("Products list", () => {
   test("RAM rows + GPS City-only rows, counts per filter, totals, sorted by SKU with GPS City-only last", async () => {
     const r = await get("/api/products");
     expect(r.status).toBe(200);
-    expect(r.json.counts).toEqual({ all: 67, kits: 2, parts: 64, sold: 3, not_sold: 63, gps_only: 1, corrected: 0, hidden: 0 });
+    // P.6 (approved by Nil): the "Link problems" count was added; 0 in this made-up data.
+    expect(r.json.counts).toEqual({ all: 67, kits: 2, parts: 64, sold: 3, not_sold: 63, gps_only: 1, problems: 0, corrected: 0, hidden: 0 });
     expect(r.json.totals).toEqual({ ramProducts: 66, gpsOnly: 1 });
     expect(r.json).toMatchObject({ total: 67, page: 1, pageSize: 50, filter: "all", search: "" });
     expect(r.json.rows).toHaveLength(50);
