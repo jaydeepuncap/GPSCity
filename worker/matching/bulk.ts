@@ -20,18 +20,36 @@
 import type { Env } from "../env";
 import type { ShopRow } from "../lib/schema";
 import { adminGraphql, getShopify } from "../lib/shopify";
-import { getValidOfflineSession } from "../lib/tokens";
+import { HttpResponseError, type Session } from "@shopify/shopify-api";
+import { EXPIRY_BUFFER_MS, getValidOfflineSession, type TokenDeps } from "../lib/tokens";
 import { historyStatements, shopifyChanges, type HistoryEvent, type ShopifyFacts } from "../history/record";
 import { relinkSafely } from "./relink";
 
 /** Minimal Admin GraphQL caller, so tests can simulate Shopify. */
 export type AdminGql = <T>(query: string, variables?: Record<string, unknown>) => Promise<T>;
 
-/** Real caller: the shop's (auto-refreshed) offline token. */
-export function makeAdminGql(env: Env, shop: ShopRow): AdminGql {
+/**
+ * Real caller: the shop's (auto-refreshed) offline token. 10.3: one caller is
+ * one job, and it keeps the access it got until that nearly expires (no
+ * renewal per call). If Shopify rejects access that looked valid (401), it is
+ * renewed once and the call retried once.
+ */
+export function makeAdminGql(env: Env, shop: ShopRow, deps: TokenDeps = {}): AdminGql {
+  const now = deps.now ?? Date.now;
+  let session: Session | null = null;
+  const current = async () => {
+    if (!session || !session.expires || session.expires.getTime() <= now() + EXPIRY_BUFFER_MS) session = await getValidOfflineSession(env, shop, deps);
+    return session;
+  };
   return async <T>(query: string, variables?: Record<string, unknown>) => {
-    const session = await getValidOfflineSession(env, shop);
-    return adminGraphql<T>(getShopify(env), session, query, variables);
+    const s = await current();
+    try {
+      return await adminGraphql<T>(getShopify(env), s, query, variables);
+    } catch (err) {
+      if (!(err instanceof HttpResponseError) || err.response.code !== 401) throw err;
+      session = await getValidOfflineSession(env, shop, { ...deps, rejected: s.accessToken });
+      return adminGraphql<T>(getShopify(env), session, query, variables);
+    }
   };
 }
 

@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { RequestedTokenType, type Session, type Shopify } from "@shopify/shopify-api";
+import { HttpResponseError, HttpRetriableError, RequestedTokenType, type Session, type Shopify } from "@shopify/shopify-api";
 import type { Env } from "../env";
 import { getDb } from "./db";
 import { shops, type ShopRow } from "./schema";
@@ -19,12 +19,43 @@ import { encryptToken, decryptToken, REVOKED } from "./token-crypto";
  *
  * Tokens are ALWAYS encrypted before they touch the database (token-crypto.ts).
  * `getValidOfflineSession` is the single entry point the rest of the app uses.
+ *
+ * 10.3 (review S2), following Shopify's rules for refresh-token rotation
+ * (https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens
+ * and .../implement-token-exchange, "Refresh an expiring offline token"):
+ *  - ONE renewal at a time per store ("Refresh one store at a time"), and never
+ *    a renewal while a staff member's sign-in gets a new token by Token Exchange
+ *    ("Don't do the two at the same time"): a short marker in `settings`
+ *    (`token_lock:<shop domain>`), taken with one atomic statement.
+ *  - Re-read the stored token before renewing: another request may have just
+ *    renewed it; then use that one.
+ *  - A transient failure (network, timeout, 429, 5xx) is retried with the SAME
+ *    refresh token (Shopify: safe, returns the same rotated pair).
+ *  - 401 from the refresh = final ("This request requires an active
+ *    refresh_token"): the stored pair is cleared so the app says "needs
+ *    renewing", and the next time a staff member opens the app it reconnects.
  */
 
 type TokenEnv = Env;
 
 // Refresh a little before the token actually expires (same margin as Quotes).
-const EXPIRY_BUFFER_MS = 2 * 60 * 1000;
+export const EXPIRY_BUFFER_MS = 2 * 60 * 1000;
+
+/** The renewal marker's life: a renewal that hangs longer lets the next request take over. */
+const LOCK_MS = 30_000;
+/** How long a request waits for another one's renewal before giving up (transient error). */
+const LOCK_WAIT_MS = 15_000;
+const LOCK_POLL_MS = 400;
+/** Waits before the 2nd and 3rd try of a renewal after a transient failure. */
+const REFRESH_RETRY_DELAYS_MS = [1_000, 3_000];
+
+/** Test hooks: a fake clock and sleep. Production uses the real ones. */
+export interface TokenDeps {
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+}
+const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+export const tokenLockKey = (shopDomain: string) => `token_lock:${shopDomain}`;
 
 /** Thrown when no usable token can be obtained without the merchant reopening the app. */
 export class TokenExpiredError extends Error {
@@ -76,6 +107,58 @@ export async function acquireExpiringOfflineToken(
   return session;
 }
 
+/**
+ * Run `fn` while holding the store's renewal marker (one renewal at a time per
+ * store). Waits up to LOCK_WAIT_MS for another holder; `onWait` is asked after
+ * every wait whether the work is still needed (e.g. the other request already
+ * renewed the token) and can end the wait with a result. Returns
+ * `{ timedOut: true }` when the marker stayed taken.
+ */
+export async function withTokenLock<T>(
+  env: TokenEnv,
+  shopDomain: string,
+  fn: () => Promise<T>,
+  onWait: () => Promise<{ done: T } | null>,
+  deps: TokenDeps = {},
+): Promise<{ result: T } | { timedOut: true }> {
+  const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? realSleep;
+  const key = tokenLockKey(shopDomain);
+  const mine = crypto.randomUUID();
+  const start = now();
+  for (;;) {
+    const t = now();
+    // Take the marker if it's free or stale, in one statement (no gap between check and take).
+    const taken = await env.DB.prepare(
+      `INSERT INTO settings (key, value_json, updated_by, updated_at) VALUES (?1, ?2, 'system', ?3)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
+       WHERE settings.updated_at < ?4`,
+    )
+      .bind(key, JSON.stringify(mine), t, t - LOCK_MS)
+      .run();
+    if (taken.meta.changes === 1) {
+      try {
+        return { result: await fn() };
+      } finally {
+        await env.DB.prepare("DELETE FROM settings WHERE key = ? AND value_json = ?").bind(key, JSON.stringify(mine)).run();
+      }
+    }
+    if (now() - start >= LOCK_WAIT_MS) return { timedOut: true };
+    await sleep(LOCK_POLL_MS);
+    const early = await onWait();
+    if (early) return { result: early.done };
+  }
+}
+
+/** Shopify's final "refresh token can't be used" answer (401). */
+function isFinalRefreshError(err: unknown): boolean {
+  return err instanceof HttpResponseError && !(err instanceof HttpRetriableError) && err.response.code === 401;
+}
+/** Network error, timeout, 429 or 5xx: safe to retry with the same refresh token. */
+function isTransientRefreshError(err: unknown): boolean {
+  return err instanceof HttpRetriableError || !(err instanceof HttpResponseError);
+}
+
 /** Persist a freshly obtained/refreshed token set (encrypted) onto the shop row. */
 export async function persistTokens(env: TokenEnv, shopId: string, session: Session): Promise<void> {
   await getDb(env)
@@ -84,28 +167,89 @@ export async function persistTokens(env: TokenEnv, shopId: string, session: Sess
     .where(eq(shops.id, shopId));
 }
 
+/** Clear a pair Shopify has finished with: "needs renewing" until a staff member reopens the app. */
+async function clearTokens(env: TokenEnv, shopId: string): Promise<void> {
+  await getDb(env)
+    .update(shops)
+    .set({ tokenExpiresAt: new Date(0), refreshToken: null, refreshTokenExpiresAt: null, updatedAt: new Date() })
+    .where(eq(shops.id, shopId));
+}
+
+async function readShop(env: TokenEnv, shopId: string): Promise<ShopRow | undefined> {
+  return getDb(env).query.shops.findFirst({ where: eq(shops.id, shopId) });
+}
+
+/** A Session for a stored (encrypted) token, carrying its expiry so callers can reuse it. */
+async function sessionFromRow(env: TokenEnv, row: ShopRow): Promise<Session> {
+  const s = offlineSession(row.domain, await decryptToken(env, row.accessToken), row.scope);
+  s.expires = row.tokenExpiresAt ?? undefined;
+  return s;
+}
+
+export interface SessionOptions extends TokenDeps {
+  /**
+   * The access token Shopify just rejected (401) although it looked fresh:
+   * don't hand it out again, renew instead.
+   */
+  rejected?: string;
+}
+
 /**
  * Return a usable offline Admin API Session for a shop, refreshing the token
  * if needed — without a user present. Throws TokenExpiredError when the
- * merchant has to reopen the app (no token, revoked, or refresh token expired).
+ * merchant has to reopen the app (no token, revoked, refresh token expired, or
+ * Shopify said the refresh token is finished).
  */
-export async function getValidOfflineSession(env: TokenEnv, shop: ShopRow): Promise<Session> {
+export async function getValidOfflineSession(env: TokenEnv, shop: ShopRow, opts: SessionOptions = {}): Promise<Session> {
+  const now = opts.now ?? Date.now;
+  const sleep = opts.sleep ?? realSleep;
   if (!shop.isActive || shop.accessToken === REVOKED) throw new TokenExpiredError(shop.domain);
 
-  if (tokenIsFresh(shop)) {
-    const accessToken = await decryptToken(env, shop.accessToken);
-    return offlineSession(shop.domain, accessToken, shop.scope);
-  }
+  /** The stored token if it can be used as it is, else null. */
+  const usable = async (row: ShopRow | undefined): Promise<Session | null> => {
+    if (!row || !tokenIsFresh(row, now())) return null;
+    const s = await sessionFromRow(env, row);
+    return opts.rejected && s.accessToken === opts.rejected ? null : s;
+  };
 
-  if (refreshTokenUsable(shop)) {
-    const refreshToken = (await decryptToken(env, shop.refreshToken))!;
-    const { session } = await getShopify(env).auth.refreshToken({ shop: shop.domain, refreshToken });
-    // Shopify rotates the refresh token: store the new pair before using it.
-    await persistTokens(env, shop.id, session);
-    return offlineSession(shop.domain, session.accessToken!, session.scope ?? shop.scope);
-  }
+  // Fast path: the caller's copy is fresh (the usual case, no database read).
+  const fast = await usable(shop);
+  if (fast) return fast;
 
-  throw new TokenExpiredError(shop.domain);
+  const renew = async (): Promise<Session> => {
+    // Re-read inside the marker: another request may have renewed just before.
+    const row = await readShop(env, shop.id);
+    if (!row || !row.isActive || row.accessToken === REVOKED) throw new TokenExpiredError(shop.domain);
+    const ready = await usable(row);
+    if (ready) return ready;
+    if (!refreshTokenUsable(row, now())) throw new TokenExpiredError(shop.domain);
+
+    const refreshToken = (await decryptToken(env, row.refreshToken))!;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const { session } = await getShopify(env).auth.refreshToken({ shop: row.domain, refreshToken });
+        // Shopify rotates the refresh token: store the new pair before using it.
+        await persistTokens(env, row.id, session);
+        const s = offlineSession(row.domain, session.accessToken!, session.scope ?? row.scope);
+        s.expires = session.expires;
+        return s;
+      } catch (err) {
+        if (isFinalRefreshError(err)) {
+          await clearTokens(env, row.id);
+          throw new TokenExpiredError(row.domain);
+        }
+        if (!isTransientRefreshError(err) || attempt >= REFRESH_RETRY_DELAYS_MS.length) throw err;
+        await sleep(REFRESH_RETRY_DELAYS_MS[attempt]);
+      }
+    }
+  };
+
+  const r = await withTokenLock(env, shop.domain, renew, async () => {
+    const s = await usable(await readShop(env, shop.id));
+    return s ? { done: s } : null;
+  }, opts);
+  if ("timedOut" in r) throw new Error("Shopify access is being renewed by another request. Try again in a moment.");
+  return r.result;
 }
 
 /** Token health for diagnostics/UI. Never includes token values. */

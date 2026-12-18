@@ -72,11 +72,13 @@ Tick each box. If something fails, write what you saw (a screenshot helps).
 If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 (a one-time download link) is **OUT OF SCOPE – needs Nil's approval**.
 
-## 7. Only GPS City's store (10.2)
+## 7. Only GPS City's store (10.2) and Shopify access renewal (10.3)
 
 | # | Do this | You should see | Pass / Fail |
 |---|---|---|---|
 | 7.1 | Open the app on a **different** test store (if one is available) | "This app is only for GPS City's store." and nothing else | |
+| 7.2 | **The next day** (the app's access to Shopify lasts about an hour), open **Settings** | "Store access is working and renews automatically" | |
+| 7.3 | Same day, open **Overview** | Last night's product re-check finished without "Shopify access has expired" | |
 
 ## 8. Speed (as staff will feel it)
 

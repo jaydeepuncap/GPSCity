@@ -75,8 +75,9 @@ export async function handleWebhook(db: Db, topic: string, shop: ShopRow | undef
       await db.delete(productSyncs);
       await db.delete(pinsHides);
       // 10.2 (review S3): the rest of the shop's records.
-      //  - Settings: the alert email and the status notes (last nightly run,
-      //    matching summary) go; Builder settings stay, without staff IDs.
+      //  - Settings: the alert email, the status notes (last nightly run,
+      //    matching summary) and any token-renewal marker (10.3) go; Builder
+      //    settings stay, without staff IDs.
       //  - Activity log: entries holding the shop's data (GPS City products and
       //    links, the alert email, nightly status) go; entries about RAM's data
       //    stay, with staff IDs replaced and no picked GPS City product.
@@ -86,7 +87,7 @@ export async function handleWebhook(db: Db, topic: string, shop: ShopRow | undef
       //  - Leftover webhook records go.
       const ANON = "removed";
       const ROBOT = "('schedule', 'system', 'webhook')"; // automatic actors, not people
-      await db.run(sql`DELETE FROM settings WHERE key IN ('alert_email', 'nightly_last', 'matching_summary')`);
+      await db.run(sql`DELETE FROM settings WHERE key IN ('alert_email', 'nightly_last', 'matching_summary') OR key LIKE 'token_lock:%'`);
       await db.run(sql.raw(`UPDATE settings SET updated_by = '${ANON}' WHERE updated_by IS NOT NULL AND updated_by NOT IN ${ROBOT}`));
       await db.run(sql`DELETE FROM audit_log WHERE action LIKE 'matching.%' OR action IN ('settings.save', 'nightly.run')`);
       await db.run(sql`UPDATE audit_log SET details_json = json_remove(details_json, '$.request.link') WHERE action = 'products.update' AND json_valid(details_json)`);

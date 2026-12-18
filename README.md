@@ -107,6 +107,16 @@ Pattern follows Uncap Quotes (read-only reference), on Shopify API `2026-10`.
 - **Tokens are always encrypted at rest** (AES-GCM, `worker/lib/token-crypto.ts`)
   with the `TOKEN_ENC_KEY` secret. Without the key the app refuses to store or read
   tokens. `worker/lib/tokens.ts` refreshes them automatically.
+- **Renewal rules (10.3)**, from Shopify's
+  [refresh-token rotation](https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens):
+  one renewal at a time per store, and never at the same time as a staff
+  member's sign-in getting a new token (a short `token_lock:<store>` marker in
+  `settings`, released after; one older than 30 s is taken over); the stored
+  token is re-read before renewing; a job keeps the access it got until it nearly
+  expires; access Shopify rejects (401) is renewed once and the call retried once;
+  a network error, 429 or 5xx during renewal is retried twice with the same
+  refresh token; Shopify's final 401 on renewal clears the pair, so Settings says
+  "needs renewing" and the next app open reconnects.
 - **Webhooks** — listed in both `shopify.app*.toml` files (`app/uninstalled` + the
   privacy topics) and delivered to `POST /webhooks`, which verifies the HMAC
   signature first (invalid → 401), skips duplicates (`webhook_events`), then runs

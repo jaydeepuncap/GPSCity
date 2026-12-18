@@ -3,7 +3,7 @@ import type { Env } from "./env";
 import { getDb } from "./lib/db";
 import { shops, type ShopRow } from "./lib/schema";
 import { getShopify, adminGraphql, gidToId } from "./lib/shopify";
-import { acquireExpiringOfflineToken, tokenFields, tokenIsFresh } from "./lib/tokens";
+import { acquireExpiringOfflineToken, tokenFields, tokenIsFresh, withTokenLock, type TokenDeps } from "./lib/tokens";
 
 // Shop profile read at install. Field names per the 2026-10 `shop` query:
 // https://shopify.dev/docs/api/admin-graphql/2026-10/queries/shop
@@ -46,15 +46,32 @@ function scopesSatisfied(granted: string | null | undefined, required: string): 
  * Idempotent: an active shop with a fresh token and the required scopes is
  * returned as-is; otherwise the session token is exchanged for a new token set.
  */
-export async function ensureInstalled(env: Env, shopDomain: string, sessionToken: string): Promise<ShopRow> {
+export async function ensureInstalled(env: Env, shopDomain: string, sessionToken: string, deps: TokenDeps = {}): Promise<ShopRow> {
   const db = getDb(env);
+  // A plain boolean (not a type guard), so `existing` keeps its type below.
+  const ready = (row: ShopRow | undefined): boolean =>
+    !!row && row.isActive && tokenIsFresh(row) && scopesSatisfied(row.scope, env.SHOPIFY_SCOPES);
   const existing = await db.query.shops.findFirst({ where: eq(shops.domain, shopDomain) });
-  if (existing && existing.isActive && tokenIsFresh(existing) && scopesSatisfied(existing.scope, env.SHOPIFY_SCOPES)) {
-    return existing;
-  }
+  if (existing && ready(existing)) return existing;
 
+  // 10.3: never get a new token while a background renewal for this store is
+  // running (Shopify: one of the two results would arrive already invalid).
+  // If that renewal finishes meanwhile, use its token. If the marker stays
+  // taken (a renewal hung), go ahead: staff mustn't be locked out.
   const shopify = getShopify(env);
-  const session = await acquireExpiringOfflineToken(shopify, shopDomain, sessionToken);
+  type Got = { row: ShopRow } | { session: Awaited<ReturnType<typeof acquireExpiringOfflineToken>> };
+  const exchange = async (): Promise<Got> => {
+    const latest = await db.query.shops.findFirst({ where: eq(shops.domain, shopDomain) });
+    if (latest && ready(latest)) return { row: latest };
+    return { session: await acquireExpiringOfflineToken(shopify, shopDomain, sessionToken) };
+  };
+  const locked = await withTokenLock<Got>(env, shopDomain, exchange, async () => {
+    const latest = await db.query.shops.findFirst({ where: eq(shops.domain, shopDomain) });
+    return latest && ready(latest) ? { done: { row: latest } } : null;
+  }, deps);
+  const got = "timedOut" in locked ? await exchange() : locked.result;
+  if ("row" in got) return got.row;
+  const session = got.session;
   const tokens = await tokenFields(env, session); // encrypted
   const now = new Date();
 
