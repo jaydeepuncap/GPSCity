@@ -97,8 +97,8 @@ npm run deploy:shopify:dev
 ```
 
 This is `shopify app deploy`, which releases `shopify.app.development.toml`
-(address, access scope, webhooks) as a new app version. **Don't use the
-`config:push:*` scripts**: Shopify no longer supports `shopify app config push`
+(address, access scope, webhooks) as a new app version. Shopify no longer
+supports `shopify app config push`, so the old `config:push:*` scripts were removed
 ([App configuration](https://shopify.dev/docs/apps/build/cli-for-apps/app-configuration),
 [Deploy app versions](https://shopify.dev/docs/apps/launch/deployment/deploy-app-versions)).
 

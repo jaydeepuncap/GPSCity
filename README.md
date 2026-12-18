@@ -161,9 +161,9 @@ wrangler preview secret put TOKEN_ENC_KEY --name development   # development Pre
 
 The full set-up, from an empty Cloudflare account to GPS City's store, with a
 "done when" check for each step, plus what to do when something goes wrong, is in
-[`docs/handover-developer.md`](docs/handover-developer.md). Don't use the
-`config:push:*` scripts: Shopify no longer supports `shopify app config push`;
-`deploy:shopify:*` (`shopify app deploy`) replaces them.
+[`docs/handover-developer.md`](docs/handover-developer.md). Shopify no longer
+supports `shopify app config push`, so the old `config:push:*` scripts were
+removed; `deploy:shopify:*` (`shopify app deploy`) replaces them.
 
 ### Importing a RAM feed file (until RAM's API key arrives)
 
