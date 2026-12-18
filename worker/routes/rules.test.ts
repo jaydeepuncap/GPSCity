@@ -138,7 +138,8 @@ describe("Rules and ranking routes", () => {
     expect((await call("PUT", "/api/rules", { ranking: ["three_year"] })).json.message).toBe("Unknown ranking step: three_year.");
     expect((await call("PUT", "/api/rules", {})).json.message).toBe("Send rules, ranking or both.");
     expect((await call("POST", "/api/rules/pins", { kitSku: "NOPE-1", action: "pin", reason: "x" })).status).toBe(404);
-    expect((await call("POST", "/api/rules/pins", { kitSku: "ARM-1", action: "hide", reason: "x" })).json.message).toBe("ARM-1 is a part, not a complete kit. Only kits can be pinned or hidden.");
+    // P.5 (approved by Nil): a part can be hidden (that hides its kits too), but not pinned.
+    expect((await call("POST", "/api/rules/pins", { kitSku: "ARM-1", action: "pin", reason: "x" })).json.message).toBe("ARM-1 is a part, not a complete kit. Only kits can be pinned; a part can be hidden.");
     expect((await call("POST", "/api/rules/pins", { kitSku: "KIT-A", action: "pin", position: 7, reason: "x" })).json.message).toBe("A pin's position must be 1, 2 or 3.");
     expect((await call("POST", "/api/rules/pins", { kitSku: "KIT-A", action: "pin", reason: " " })).json.message).toBe("Please give a short reason.");
     expect((await call("POST", "/api/rules/preview", { answers: { path: "device", market: "US" } })).status).toBe(400);
