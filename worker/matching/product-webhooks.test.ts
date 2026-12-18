@@ -62,7 +62,7 @@ const productA = (over: { mpn?: string; barcode?: string; available?: boolean; v
   },
 });
 const variant = (n: number) =>
-  local.db.prepare("SELECT mpn, available_for_sale, price_us, deleted FROM shopify_products WHERE variant_id = ?").bind(`gid://shopify/ProductVariant/${n}`).first();
+  local.db.prepare("SELECT p.mpn, v.available_for_sale, v.price_us, v.deleted FROM shopify_variants v JOIN shopify_products p ON p.id = v.product_id WHERE v.variant_id = ?").bind(`gid://shopify/ProductVariant/${n}`).first();
 
 describe("product webhooks", () => {
   test("product ids from the message are turned into Shopify IDs; junk is refused", () => {

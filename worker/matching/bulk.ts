@@ -12,7 +12,8 @@
 //
 // Three steps: start the export → check its status (Shopify also sends the
 // bulk_operations/finish webhook) → when COMPLETED, stream the JSONL file and
-// save each variant to shopify_products. A failed or partial export changes
+// save each product to shopify_products and each variant to shopify_variants
+// (linked to its product). A failed or partial export changes
 // nothing. Variants missing from a COMPLETE export are marked deleted (never
 // removed), unless the export looks suspiciously small.
 
@@ -36,8 +37,8 @@ export function makeAdminGql(env: Env, shop: ShopRow): AdminGql {
 export const DEFAULT_RAM_VENDORS = ["RAM Mount"];
 /** Don't mark products deleted if a complete export returns fewer than this share of what we have. */
 const MIN_SHARE_FOR_DELETIONS = 0.5;
-/** shopify_products has 14 written columns → 7 rows per statement (100-value limit). */
-const ROWS_PER_STATEMENT = 7;
+/** Products and variants each have 8 bound columns → 12 rows per statement (D1: 100 values max). */
+const ROWS_PER_STATEMENT = 12;
 const ROWS_PER_BATCH = 70;
 
 /** Shopify search query for the RAM vendors, e.g. vendor:'RAM Mount'. */
@@ -252,6 +253,11 @@ interface VariantLine {
   priceCa?: { price?: { amount?: string | null } | null } | null;
 }
 
+/**
+ * The shape of one input row (one variant joined to its product), in this
+ * order. Readers (bulk export, product webhook, local CSV loader) all build
+ * rows like this; upsertVariantRows splits each into a product and a variant.
+ */
 export const UPSERT_COLUMNS = [
   "variant_id",
   "product_id",
@@ -269,10 +275,20 @@ export const UPSERT_COLUMNS = [
   "shopify_updated_at",
 ];
 
-function upsertStatements(db: D1Database, rows: unknown[][], syncedAt: number): D1PreparedStatement[] {
+const PRODUCT_COLUMNS = ["id", "numeric_id", "handle", "title", "vendor", "status", "mpn", "availability"];
+const VARIANT_COLUMNS = ["variant_id", "product_id", "sku", "barcode", "available_for_sale", "price_us", "price_ca", "shopify_updated_at"];
+
+/** "gid://shopify/Product/123" → "123" (for admin links); anything else → null. */
+export function numericProductId(id: string): string | null {
+  const m = /^gid:\/\/shopify\/Product\/(\d+)$/.exec(id);
+  return m ? m[1] : null;
+}
+
+function upsertSql(db: D1Database, table: string, columns: string[], key: string, rows: unknown[][], syncedAt: number): D1PreparedStatement[] {
   const out: D1PreparedStatement[] = [];
-  const rowSql = `(${UPSERT_COLUMNS.map(() => "?").join(",")},0,${syncedAt})`;
-  const updates = UPSERT_COLUMNS.filter((c) => c !== "variant_id")
+  const rowSql = `(${columns.map(() => "?").join(",")},0,${syncedAt})`;
+  const updates = columns
+    .filter((c) => c !== key)
     .map((c) => `${c} = excluded.${c}`)
     .join(", ");
   for (let i = 0; i < rows.length; i += ROWS_PER_STATEMENT) {
@@ -280,13 +296,39 @@ function upsertStatements(db: D1Database, rows: unknown[][], syncedAt: number): 
     out.push(
       db
         .prepare(
-          `INSERT INTO shopify_products (${UPSERT_COLUMNS.join(",")}, deleted, synced_at) VALUES ${chunk.map(() => rowSql).join(",")}
-           ON CONFLICT(variant_id) DO UPDATE SET ${updates}, deleted = 0, synced_at = excluded.synced_at`,
+          `INSERT INTO ${table} (${columns.join(",")}, deleted, synced_at) VALUES ${chunk.map(() => rowSql).join(",")}
+           ON CONFLICT(${key}) DO UPDATE SET ${updates}, deleted = 0, synced_at = excluded.synced_at`,
         )
         .bind(...chunk.flat()),
     );
   }
   return out;
+}
+
+/** Products first (each once), then their variants, so every variant's link to its product holds. */
+function upsertStatements(db: D1Database, rows: unknown[][], syncedAt: number): D1PreparedStatement[] {
+  const products = new Map<string, unknown[]>();
+  const variants: unknown[][] = [];
+  for (const r of rows) {
+    const [variantId, productId, handle, title, vendor, status, sku, barcode, mpn, availability, afs, priceUs, priceCa, updatedAt] = r;
+    products.set(String(productId), [productId, numericProductId(String(productId)), handle, title, vendor, status, mpn, availability]);
+    variants.push([variantId, productId, sku, barcode, afs, priceUs, priceCa, updatedAt]);
+  }
+  return [
+    ...upsertSql(db, "shopify_products", PRODUCT_COLUMNS, "id", [...products.values()], syncedAt),
+    ...upsertSql(db, "shopify_variants", VARIANT_COLUMNS, "variant_id", variants, syncedAt),
+  ];
+}
+
+/**
+ * A product counts as deleted only when every one of its variants is deleted.
+ * Pass a product id to update just that product.
+ */
+export async function refreshProductDeleted(db: D1Database, productId?: string): Promise<void> {
+  const live = "EXISTS (SELECT 1 FROM shopify_variants v WHERE v.product_id = shopify_products.id AND v.deleted = 0)";
+  const sql = `UPDATE shopify_products SET deleted = CASE WHEN ${live} THEN 0 ELSE 1 END WHERE deleted <> CASE WHEN ${live} THEN 0 ELSE 1 END`;
+  if (productId) await db.prepare(`${sql} AND id = ?`).bind(productId).run();
+  else await db.prepare(sql).run();
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
@@ -348,7 +390,7 @@ export async function saveJsonl(db: D1Database, body: ReadableStream<Uint8Array>
 /** After a COMPLETE export: variants not seen in it are marked deleted, unless the export looks too small. */
 async function markMissingDeleted(db: D1Database, syncedAt: number, saved: number): Promise<{ marked: number; note: string | null }> {
   const before = await db
-    .prepare("SELECT count(*) AS n FROM shopify_products WHERE deleted = 0 AND synced_at < ?")
+    .prepare("SELECT count(*) AS n FROM shopify_variants WHERE deleted = 0 AND synced_at < ?")
     .bind(syncedAt)
     .first<{ n: number }>();
   const missing = before?.n ?? 0;
@@ -360,6 +402,7 @@ async function markMissingDeleted(db: D1Database, syncedAt: number, saved: numbe
       note: `Shopify returned ${saved} variants but ${knownBefore} were known, so nothing was marked deleted. Please check.`,
     };
   }
-  const r = await db.prepare("UPDATE shopify_products SET deleted = 1 WHERE deleted = 0 AND synced_at < ?").bind(syncedAt).run();
+  const r = await db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE deleted = 0 AND synced_at < ?").bind(syncedAt).run();
+  await refreshProductDeleted(db);
   return { marked: r.meta.changes ?? missing, note: null };
 }

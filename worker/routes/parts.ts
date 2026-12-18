@@ -101,7 +101,7 @@ export async function partDetail(db: D1Database, sku: string) {
       .all<{ sku: string; title: string }>()
   ).results;
   const sold = await db
-    .prepare("SELECT count(*) AS n FROM product_links l JOIN shopify_products p ON p.variant_id = l.variant_id AND p.deleted = 0 WHERE l.ram_sku = ?")
+    .prepare("SELECT count(*) AS n FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0 WHERE l.ram_sku = ?")
     .bind(sku)
     .first<{ n: number }>();
 
@@ -207,7 +207,7 @@ partRoutes.get("/", async (c) => {
     .prepare(
       `SELECT v.sku AS sku, v.title AS title, v.solution_type AS solution_type, v.is_legacy AS is_legacy,
               (SELECT count(*) FROM corrections c WHERE c.sku = v.sku AND c.undone_at IS NULL) AS corrections,
-              (SELECT count(*) FROM product_links l JOIN shopify_products p ON p.variant_id = l.variant_id AND p.deleted = 0 WHERE l.ram_sku = v.sku) AS sold
+              (SELECT count(*) FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0 WHERE l.ram_sku = v.sku) AS sold
        ${from} ORDER BY (upper(v.sku) = upper(?)) DESC, v.sku LIMIT ? OFFSET ?`,
     )
     .bind(...binds, search, PAGE_SIZE, (page - 1) * PAGE_SIZE)

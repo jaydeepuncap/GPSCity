@@ -122,7 +122,33 @@ export const feedImports = sqliteTable(
   (t) => [index("feed_imports_feed_started_idx").on(t.feedType, t.startedAt), index("feed_imports_status_idx").on(t.status)],
 );
 
-/** One row per distinct version of a RAM product (content-addressed). */
+/**
+ * One row per RAM part number (SKU) ever seen in any of RAM's files. This is
+ * the "ID" every other table links to (staff corrections, GPS City links,
+ * history). Rows are never deleted: a SKU RAM drops stays here, so its history
+ * and staff edits keep pointing at something. Whether it is in RAM's file
+ * TODAY comes from the live import (import_products), not from this table.
+ *
+ * RAM's SKU is RAM's own permanent code, so it is the key. RAM's file also
+ * carries RAM's own Shopify product ids; those belong to RAM's store, not GPS
+ * City's, and are not used.
+ */
+export const ramProducts = sqliteTable("ram_products", {
+  sku: text("sku").primaryKey(),
+  firstSeenAt: integer("first_seen_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+});
+
+/**
+ * One row per distinct version of a RAM product (content-addressed).
+ *
+ * `sku` deliberately has NO database link to ram_products: adding one means
+ * rebuilding this table, and Cloudflare warns that dropping a parent table
+ * deletes its linked rows (here every version's parts/devices/vehicles/
+ * locations). Each version is reached through import_products, which IS
+ * linked to ram_products.
+ */
 export const ramProductVersions = sqliteTable(
   "ram_product_versions",
   {
@@ -149,7 +175,9 @@ export const importProducts = sqliteTable(
     importId: text("import_id")
       .notNull()
       .references(() => feedImports.id, { onDelete: "cascade" }),
-    sku: text("sku").notNull(),
+    sku: text("sku")
+      .notNull()
+      .references(() => ramProducts.sku),
     hash: text("hash")
       .notNull()
       .references(() => ramProductVersions.hash),
@@ -157,7 +185,12 @@ export const importProducts = sqliteTable(
   (t) => [primaryKey({ columns: [t.importId, t.sku] }), index("import_products_hash_idx").on(t.hash)],
 );
 
-/** Kit contents per product version (from RAM's "components"). */
+/**
+ * Kit contents per product version (from RAM's "components").
+ * part_sku has NO database link on purpose: RAM's file sometimes lists parts
+ * that are not in the file (counted as brokenPartReferences), and a hard link
+ * would make the whole import fail.
+ */
 export const ramVersionParts = sqliteTable(
   "ram_version_parts",
   {
@@ -225,7 +258,9 @@ export const corrections = sqliteTable(
   "corrections",
   {
     id: text("id").primaryKey(),
-    sku: text("sku").notNull(),
+    sku: text("sku")
+      .notNull()
+      .references(() => ramProducts.sku),
     field: text("field").notNull(), // e.g. "partTypes", "ballSize", "holePatterns", "locations", "drilling", "devices"
     valueJson: text("value_json").notNull(), // the corrected value
     reason: text("reason"),
@@ -270,36 +305,60 @@ export const auditLog = sqliteTable(
  * Shopify, and the link from each GPS City variant to a RAM SKU.
  * =================================================================== */
 
-/** GPS City's products/variants as last read from Shopify (one row per variant). */
+/**
+ * GPS City's products as last read from Shopify (one row per PRODUCT).
+ * Shopify API version 2026-10. Only products from the RAM vendors are read.
+ */
 export const shopifyProducts = sqliteTable(
   "shopify_products",
   {
-    variantId: text("variant_id").primaryKey(), // gid://shopify/ProductVariant/<id>
-    productId: text("product_id").notNull(), // gid://shopify/Product/<id>
+    id: text("id").primaryKey(), // gid://shopify/Product/<id> (or "csv:<handle>" from the local CSV loader)
+    // The number at the end of the GID: Shopify admin links use it
+    // (shopify:admin/products/<number>). Null for local CSV rows.
+    numericId: text("numeric_id"),
     handle: text("handle").notNull(),
     title: text("title"),
     vendor: text("vendor"),
     status: text("status"), // ACTIVE | DRAFT | ARCHIVED
+    mpn: text("mpn"), // product metafield mm-google-shopping.mpn
+    availability: text("availability"), // product metafield custom.availability_type (placeholder field name)
+    deleted: integer("deleted", { mode: "boolean" }).notNull().default(false), // true when every variant is deleted
+    syncedAt: integer("synced_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (t) => [
+    index("shopify_products_mpn_idx").on(t.mpn),
+    index("shopify_products_vendor_idx").on(t.vendor),
+    index("shopify_products_handle_idx").on(t.handle),
+  ],
+);
+
+/** GPS City's variants (what a shopper actually buys), each linked to its product. */
+export const shopifyVariants = sqliteTable(
+  "shopify_variants",
+  {
+    variantId: text("variant_id").primaryKey(), // gid://shopify/ProductVariant/<id>
+    productId: text("product_id")
+      .notNull()
+      .references(() => shopifyProducts.id, { onDelete: "cascade" }),
     sku: text("sku"), // GPS City's own SKU: shown to staff, never used to match
     barcode: text("barcode"),
-    mpn: text("mpn"), // mm-google-shopping.mpn
-    availability: text("availability"), // custom.availability_type (placeholder field name)
     availableForSale: integer("available_for_sale", { mode: "boolean" }),
     // For ranking by price only (never shown to shoppers). Filled later if the
     // bulk export can include market prices: needs checking.
     priceUs: text("price_us"),
     priceCa: text("price_ca"),
-    shopifyUpdatedAt: text("shopify_updated_at"), // Shopify's updatedAt (ISO)
+    shopifyUpdatedAt: text("shopify_updated_at"), // Shopify's variant updatedAt (ISO)
     deleted: integer("deleted", { mode: "boolean" }).notNull().default(false),
     syncedAt: integer("synced_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
   },
   (t) => [
-    index("shopify_products_product_idx").on(t.productId),
-    index("shopify_products_mpn_idx").on(t.mpn),
-    index("shopify_products_barcode_idx").on(t.barcode),
-    index("shopify_products_vendor_idx").on(t.vendor),
+    index("shopify_variants_product_idx").on(t.productId),
+    index("shopify_variants_barcode_idx").on(t.barcode),
+    index("shopify_variants_sku_idx").on(t.sku),
   ],
 );
 
@@ -307,8 +366,10 @@ export const shopifyProducts = sqliteTable(
 export const productLinks = sqliteTable(
   "product_links",
   {
-    variantId: text("variant_id").primaryKey(),
-    ramSku: text("ram_sku"), // null = not matched
+    variantId: text("variant_id")
+      .primaryKey()
+      .references(() => shopifyVariants.variantId, { onDelete: "cascade" }),
+    ramSku: text("ram_sku").references(() => ramProducts.sku), // null = not matched
     method: text("method"), // manual | mpn | barcode | null
     problems: text("problems").notNull().default(""), // "|"-joined problem codes (worker/matching/match.ts)
     computedAt: integer("computed_at", { mode: "timestamp_ms" })
@@ -318,10 +379,12 @@ export const productLinks = sqliteTable(
   (t) => [index("product_links_ram_sku_idx").on(t.ramSku)],
 );
 
-/** Staff's manual choices; they beat MPN and barcode and survive every sync. History: audit_log. */
+/** Staff's manual choices; they beat MPN and barcode and survive every sync. History: product_history. */
 export const manualLinks = sqliteTable("manual_links", {
-  variantId: text("variant_id").primaryKey(),
-  ramSku: text("ram_sku"), // null = staff confirmed "no RAM match"
+  variantId: text("variant_id")
+    .primaryKey()
+    .references(() => shopifyVariants.variantId, { onDelete: "cascade" }),
+  ramSku: text("ram_sku").references(() => ramProducts.sku), // null = staff confirmed "no RAM match"
   reason: text("reason"),
   createdBy: text("created_by").notNull(),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
@@ -372,10 +435,43 @@ export const pinsHides = sqliteTable(
   (t) => [index("pins_hides_kit_idx").on(t.kitSku)],
 );
 
+/**
+ * One row per event in a product's life, for the History timeline on the
+ * Products screen. Linked to the RAM part (ram_sku) and/or the GPS City
+ * variant (variant_id), and to the RAM update or product read that caused it.
+ * Written by the app (P.2); never edited. Staff ids are Shopify staff user ids.
+ */
+export const productHistory = sqliteTable(
+  "product_history",
+  {
+    id: text("id").primaryKey(),
+    at: integer("at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    // ram_added | ram_changed | ram_removed | ram_back | shopify_added | shopify_changed | shopify_deleted |
+    // link_changed | manual_link | manual_link_removed | correction_added | correction_undone |
+    // hidden | unhidden | pinned | unpinned
+    kind: text("kind").notNull(),
+    ramSku: text("ram_sku").references(() => ramProducts.sku),
+    variantId: text("variant_id").references(() => shopifyVariants.variantId, { onDelete: "cascade" }),
+    importId: text("import_id").references(() => feedImports.id, { onDelete: "set null" }),
+    syncId: text("sync_id").references(() => productSyncs.id, { onDelete: "set null" }),
+    actor: text("actor").notNull(), // staff user id, or "schedule" / "system" / "webhook"
+    summary: text("summary").notNull(), // plain English, e.g. "RAM changed the title"
+    detailsJson: text("details_json"),
+  },
+  (t) => [
+    index("product_history_ram_sku_idx").on(t.ramSku, t.at),
+    index("product_history_variant_idx").on(t.variantId, t.at),
+    index("product_history_at_idx").on(t.at),
+  ],
+);
+
 export const schema = {
   shops,
   webhookEvents,
   feedImports,
+  ramProducts,
   ramProductVersions,
   importProducts,
   ramVersionParts,
@@ -386,10 +482,12 @@ export const schema = {
   settings,
   auditLog,
   shopifyProducts,
+  shopifyVariants,
   productLinks,
   manualLinks,
   productSyncs,
   pinsHides,
+  productHistory,
 };
 export type ShopRow = typeof shops.$inferSelect;
 export type NewShopRow = typeof shops.$inferInsert;
@@ -397,4 +495,5 @@ export type FeedImportRow = typeof feedImports.$inferSelect;
 export type RamProductVersionRow = typeof ramProductVersions.$inferSelect;
 export type CorrectionRow = typeof corrections.$inferSelect;
 export type ShopifyProductRow = typeof shopifyProducts.$inferSelect;
+export type ShopifyVariantRow = typeof shopifyVariants.$inferSelect;
 export type ProductLinkRow = typeof productLinks.$inferSelect;

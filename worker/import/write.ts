@@ -161,8 +161,11 @@ export async function startImport(db: D1Database, opts: StartImportOptions): Pro
     const locationRows: unknown[][] = [];
     const importRows: unknown[][] = [];
 
+    const now = Date.now();
+    const skuRows: unknown[][] = [];
     batch.forEach((p, i) => {
       const hash = hashes[i];
+      skuRows.push([p.sku, now]);
       importRows.push([importId, p.sku, hash]);
       if (existing.has(hash)) return;
       existing.add(hash); // same version twice in one batch: write once
@@ -175,6 +178,9 @@ export async function startImport(db: D1Database, opts: StartImportOptions): Pro
     });
 
     stmts.push(
+      // Every RAM SKU gets its permanent row first: import_products (and staff
+      // edits, links, history) are linked to it.
+      ...insertMany(db, "ram_products", ["sku", "first_seen_at"], skuRows, "OR IGNORE"),
       ...insertMany(
         db,
         "ram_product_versions",

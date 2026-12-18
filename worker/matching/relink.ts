@@ -1,7 +1,8 @@
 // Works out and saves the RAM ↔ GPS City links (R2).
 //
 // Inputs: RAM's LIVE import (SKU + barcode of each product), GPS City's
-// products from shopify_products (not deleted) and staff's manual links.
+// variants from shopify_variants + shopify_products (not deleted) and staff's
+// manual links.
 // Output: one product_links row per GPS City RAM variant, replaced in ONE D1
 // batch (all-or-nothing), plus a summary in settings ("matching_summary") for
 // the Overview screen.
@@ -51,8 +52,10 @@ export async function relinkAll(db: D1Database): Promise<MatchingSummary> {
   const gps = (
     await db
       .prepare(
-        `SELECT variant_id AS variantId, product_id AS productId, handle, title, vendor, sku, barcode, mpn, availability, status
-         FROM shopify_products WHERE deleted = 0`,
+        // ORDER BY v.rowid keeps the order rows were first saved in, as before the products/variants split.
+        `SELECT v.variant_id AS variantId, v.product_id AS productId, p.handle AS handle, p.title AS title, p.vendor AS vendor,
+                v.sku AS sku, v.barcode AS barcode, p.mpn AS mpn, p.availability AS availability, p.status AS status
+         FROM shopify_variants v JOIN shopify_products p ON p.id = v.product_id WHERE v.deleted = 0 ORDER BY v.rowid`,
       )
       .all<GpsVariant>()
   ).results;

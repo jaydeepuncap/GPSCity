@@ -88,21 +88,21 @@ export function createMatchingRoutes(deps: MatchingRouteDeps = defaultDeps) {
     const page = Math.max(1, Math.min(10_000, Number.parseInt(c.req.query("page") ?? "1", 10) || 1));
     const search = (c.req.query("search") ?? "").trim().slice(0, 100);
 
-    const where: string[] = ["p.deleted = 0"];
+    const where: string[] = ["v.deleted = 0"];
     const binds: unknown[] = [];
     if (view === "matched") where.push("l.ram_sku IS NOT NULL");
     if (view === "unmatched") where.push("l.ram_sku IS NULL");
     if (view === "problems") where.push("l.problems <> ''");
     if (search) {
       const like = `%${search.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
-      where.push("(p.handle LIKE ? ESCAPE '\\' OR p.title LIKE ? ESCAPE '\\' OR p.sku LIKE ? ESCAPE '\\' OR p.mpn LIKE ? ESCAPE '\\' OR p.barcode LIKE ? ESCAPE '\\' OR l.ram_sku LIKE ? ESCAPE '\\')");
+      where.push("(p.handle LIKE ? ESCAPE '\\' OR p.title LIKE ? ESCAPE '\\' OR v.sku LIKE ? ESCAPE '\\' OR p.mpn LIKE ? ESCAPE '\\' OR v.barcode LIKE ? ESCAPE '\\' OR l.ram_sku LIKE ? ESCAPE '\\')");
       binds.push(like, like, like, like, like, like);
     }
-    const from = `FROM product_links l JOIN shopify_products p ON p.variant_id = l.variant_id LEFT JOIN manual_links m ON m.variant_id = l.variant_id WHERE ${where.join(" AND ")}`;
+    const from = `FROM product_links l JOIN shopify_variants v ON v.variant_id = l.variant_id JOIN shopify_products p ON p.id = v.product_id LEFT JOIN manual_links m ON m.variant_id = l.variant_id WHERE ${where.join(" AND ")}`;
 
     const total = await c.env.DB.prepare(`SELECT count(*) AS n ${from}`).bind(...binds).first<{ n: number }>();
     const rows = await c.env.DB.prepare(
-      `SELECT p.variant_id, p.product_id, p.handle, p.title, p.sku, p.mpn, p.barcode, p.availability, p.status,
+      `SELECT v.variant_id, v.product_id, p.handle, p.title, v.sku, p.mpn, v.barcode, p.availability, p.status,
               l.ram_sku, l.method, l.problems, m.reason AS manual_reason, m.created_by AS manual_by, m.created_at AS manual_at
        ${from} ORDER BY (l.ram_sku IS NULL) DESC, p.handle LIMIT ? OFFSET ?`,
     )
@@ -147,7 +147,7 @@ export function createMatchingRoutes(deps: MatchingRouteDeps = defaultDeps) {
     if (!reason) return c.json({ error: "bad_request", message: "Please give a short reason." }, 400);
 
     const db = c.env.DB;
-    const known = await db.prepare("SELECT 1 AS x FROM shopify_products WHERE variant_id = ? AND deleted = 0").bind(variantId).first();
+    const known = await db.prepare("SELECT 1 AS x FROM shopify_variants WHERE variant_id = ? AND deleted = 0").bind(variantId).first();
     if (!known) return c.json({ error: "not_found", message: "That GPS City product isn't known (or was deleted)." }, 404);
 
     if (ramSku !== null) {

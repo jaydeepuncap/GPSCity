@@ -89,12 +89,12 @@ describe("runBuilder on the local database (made-up data)", () => {
   });
 
   test("a deleted Shopify product is no longer sold", async () => {
-    await local.db.prepare("UPDATE shopify_products SET deleted = 1 WHERE variant_id = 'gid://shopify/ProductVariant/1'").run();
+    await local.db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE variant_id = 'gid://shopify/ProductVariant/1'").run();
     await relinkAll(local.db);
     const r = await runBuilder(local.db, ask, "tester");
     // KIT-A is no longer sold as a kit, but all its parts are: it comes back as "sold as parts".
     expect(r.ranked.find((c) => c.sku === "KIT-A")?.source).toBe("sold_as_parts");
-    await local.db.prepare("UPDATE shopify_products SET deleted = 0").run();
+    await local.db.prepare("UPDATE shopify_variants SET deleted = 0").run();
     await relinkAll(local.db);
   });
 
@@ -148,7 +148,7 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
       if (n.ok) products.push(n.product);
     });
     const links = await local.db
-      .prepare("SELECT l.ram_sku AS ram_sku, l.variant_id AS v, p.availability AS a FROM product_links l JOIN shopify_products p ON p.variant_id = l.variant_id WHERE l.ram_sku IS NOT NULL ORDER BY l.variant_id")
+      .prepare("SELECT l.ram_sku AS ram_sku, l.variant_id AS v, p.availability AS a FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id JOIN shopify_products p ON p.id = sv.product_id WHERE l.ram_sku IS NOT NULL ORDER BY l.variant_id")
       .all<{ ram_sku: string; v: string; a: string | null }>();
     const sales = new Map<string, SaleInfo>();
     for (const l of links.results) {

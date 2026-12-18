@@ -140,10 +140,10 @@ const toPrice = (v: string | null) => {
 async function loadSales(db: D1Database): Promise<Map<string, SaleInfo>> {
   const rows = await db
     .prepare(
-      `SELECT l.ram_sku AS ram_sku, p.variant_id AS variant_id, p.availability AS availability, p.available_for_sale AS afs,
-              p.price_us AS price_us, p.price_ca AS price_ca
-       FROM product_links l JOIN shopify_products p ON p.variant_id = l.variant_id
-       WHERE l.ram_sku IS NOT NULL AND p.deleted = 0 ORDER BY p.variant_id`,
+      `SELECT l.ram_sku AS ram_sku, v.variant_id AS variant_id, p.availability AS availability, v.available_for_sale AS afs,
+              v.price_us AS price_us, v.price_ca AS price_ca
+       FROM product_links l JOIN shopify_variants v ON v.variant_id = l.variant_id JOIN shopify_products p ON p.id = v.product_id
+       WHERE l.ram_sku IS NOT NULL AND v.deleted = 0 ORDER BY v.variant_id`,
     )
     .all<{ ram_sku: string; variant_id: string; availability: string | null; afs: number | null; price_us: string | null; price_ca: string | null }>();
   const sales = new Map<string, SaleInfo>();

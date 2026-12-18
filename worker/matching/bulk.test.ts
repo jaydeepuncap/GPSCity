@@ -76,7 +76,7 @@ function fakeShopify(script: { runErrors?: string[]; runErrorsOnlyWithPrices?: b
 
 const fetchReturning = (body: string, status = 200) => (async () => new Response(body, { status })) as unknown as typeof fetch;
 const rows = async () =>
-  (await local.db.prepare("SELECT variant_id, product_id, handle, mpn, barcode, availability, available_for_sale, price_us, price_ca, deleted FROM shopify_products ORDER BY variant_id").all()).results;
+  (await local.db.prepare("SELECT v.variant_id, v.product_id, p.handle, p.mpn, v.barcode, p.availability, v.available_for_sale, v.price_us, v.price_ca, v.deleted FROM shopify_variants v JOIN shopify_products p ON p.id = v.product_id ORDER BY v.variant_id").all()).results;
 
 describe("query building", () => {
   test("vendor search is quoted and strips quote characters", () => {

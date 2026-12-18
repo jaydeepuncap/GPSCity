@@ -33,8 +33,8 @@ console.log(`Read ${variants.length.toLocaleString("en-US")} products from the f
 
 const proxy = await getPlatformProxy<{ DB: D1Database }>();
 try {
-  const table = await proxy.env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'shopify_products'").first();
-  if (!table) fail("Your local database has no product tables yet. Run: npm run db:migrate:local");
+  const table = await proxy.env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'shopify_variants'").first();
+  if (!table) fail("Your local database is missing the latest product tables. Run: npm run db:migrate:local");
 
   const syncedAt = Date.now();
   const rows = variants.map((v) => [

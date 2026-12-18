@@ -66,7 +66,7 @@ describe("relinkAll (local D1, made-up data)", () => {
   });
 
   test("a deleted Shopify product is no longer linked; relinking replaces old results", async () => {
-    await local.db.prepare("UPDATE shopify_products SET deleted = 1 WHERE variant_id = 'gid://shopify/ProductVariant/3'").run();
+    await local.db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE variant_id = 'gid://shopify/ProductVariant/3'").run();
     const s = await relinkAll(local.db);
     expect(s.gpsRamProducts).toBe(3);
     expect((await links(local.db)).map((l) => l.variant_id)).not.toContain("gid://shopify/ProductVariant/3");

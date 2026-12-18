@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Env } from "../env";
 import type { Db } from "./db";
-import { manualLinks, pinsHides, productLinks, productSyncs, shopifyProducts, shops, type ShopRow } from "./schema";
+import { manualLinks, pinsHides, productHistory, productLinks, productSyncs, shopifyProducts, shopifyVariants, shops, type ShopRow } from "./schema";
 import { REVOKED } from "./token-crypto";
 import { makeAdminGql } from "../matching/bulk";
 import { handleBulkFinishWebhook, handleProductWebhook, relinkSafely } from "../matching/product-webhooks";
@@ -27,7 +27,7 @@ export interface WebhookContext {
  *    GPS City's product data and links (RAM's own feed data is not the shop's
  *    data and stays)
  *    (https://shopify.dev/docs/apps/build/compliance/privacy-law-compliance)
- *  - PRODUCTS_CREATE / PRODUCTS_UPDATE / PRODUCTS_DELETE → keep shopify_products
+ *  - PRODUCTS_CREATE / PRODUCTS_UPDATE / PRODUCTS_DELETE → keep shopify_products/_variants
  *    current; the product is re-read from Shopify inline (so a failure makes
  *    Shopify retry), links are recomputed afterwards via waitUntil only when a
  *    matching field changed (the nightly re-check catches anything missed)
@@ -64,10 +64,14 @@ export async function handleWebhook(db: Db, topic: string, shop: ShopRow | undef
       // Sent 48 hours after uninstall. GPS City's product data and links are
       // the shop's data: delete them. webhook_events cascades from shops(id).
       // This is a single-store app, so these tables aren't split per shop.
+      // Children before parents (the database checks the links); the product
+      // history holds staff ids and GPS City product events, so it goes too.
+      await db.delete(productHistory);
       await db.delete(productLinks);
       await db.delete(manualLinks);
-      await db.delete(productSyncs);
+      await db.delete(shopifyVariants);
       await db.delete(shopifyProducts);
+      await db.delete(productSyncs);
       await db.delete(pinsHides);
       await db.delete(shops).where(eq(shops.id, shop.id));
       return;

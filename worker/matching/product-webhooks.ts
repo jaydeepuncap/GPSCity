@@ -13,7 +13,7 @@
 // (https://shopify.dev/docs/apps/build/webhooks/delivery-structure), so the
 // payload only tells us WHICH product changed.
 
-import { DEFAULT_RAM_VENDORS, UPSERT_COLUMNS, checkProductExport, upsertVariantRows, type AdminGql } from "./bulk";
+import { DEFAULT_RAM_VENDORS, UPSERT_COLUMNS, checkProductExport, refreshProductDeleted, upsertVariantRows, type AdminGql } from "./bulk";
 import { relinkSafely, RAM_VENDORS_KEY } from "./relink";
 
 const PRODUCT_QUERY = `query ProductForMatching($id: ID!) {
@@ -92,14 +92,21 @@ async function ramVendors(db: D1Database): Promise<string[]> {
 /** Fields that matter for matching, per variant, as one comparable string. */
 async function matchingSnapshot(db: D1Database, productId: string): Promise<string> {
   const rows = await db
-    .prepare("SELECT variant_id, vendor, status, mpn, barcode, deleted FROM shopify_products WHERE product_id = ? ORDER BY variant_id")
+    .prepare(
+      `SELECT v.variant_id, p.vendor, p.status, p.mpn, v.barcode, v.deleted
+       FROM shopify_variants v JOIN shopify_products p ON p.id = v.product_id WHERE v.product_id = ? ORDER BY v.variant_id`,
+    )
     .bind(productId)
     .all<Record<string, unknown>>();
   return JSON.stringify(rows.results);
 }
 
 async function markProductDeleted(db: D1Database, productId: string): Promise<number> {
-  const r = await db.prepare("UPDATE shopify_products SET deleted = 1, synced_at = ? WHERE product_id = ? AND deleted = 0").bind(Date.now(), productId).run();
+  const now = Date.now();
+  const [r] = await db.batch([
+    db.prepare("UPDATE shopify_variants SET deleted = 1, synced_at = ? WHERE product_id = ? AND deleted = 0").bind(now, productId),
+    db.prepare("UPDATE shopify_products SET deleted = 1, synced_at = ? WHERE id = ? AND deleted = 0").bind(now, productId),
+  ]);
   return r.meta.changes ?? 0;
 }
 
@@ -122,7 +129,7 @@ export async function handleProductWebhook(
     return { action: "deleted", productId, relinkNeeded: changed > 0 };
   }
 
-  const known = await db.prepare("SELECT 1 AS x FROM shopify_products WHERE product_id = ? LIMIT 1").bind(productId).first();
+  const known = await db.prepare("SELECT 1 AS x FROM shopify_products WHERE id = ?").bind(productId).first();
   const vendors = (await ramVendors(db)).map((v) => v.toLowerCase());
   const isRam = typeof body.vendor === "string" && vendors.includes(body.vendor.trim().toLowerCase());
   if (!known && !isRam) return { action: "ignored", reason: "not a RAM product" };
@@ -155,9 +162,10 @@ export async function handleProductWebhook(
   await upsertVariantRows(db, rows, syncedAt);
   // Variants removed from the product in Shopify: mark deleted.
   await db
-    .prepare("UPDATE shopify_products SET deleted = 1 WHERE product_id = ? AND synced_at < ? AND deleted = 0")
+    .prepare("UPDATE shopify_variants SET deleted = 1 WHERE product_id = ? AND synced_at < ? AND deleted = 0")
     .bind(productId, syncedAt)
     .run();
+  await refreshProductDeleted(db, productId);
 
   const after = await matchingSnapshot(db, productId);
   return { action: "saved", productId, relinkNeeded: before !== after };
