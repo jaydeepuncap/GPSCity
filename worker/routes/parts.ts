@@ -34,7 +34,8 @@ async function audit(db: D1Database, actor: string, action: string, target: stri
     .run();
 }
 
-async function loadProducts(db: D1Database, importId: string, skus: string[]): Promise<Map<string, CleanProduct>> {
+/** Clean records of these SKUs from one import (50 per query). */
+export async function loadProducts(db: D1Database, importId: string, skus: string[]): Promise<Map<string, CleanProduct>> {
   const out = new Map<string, CleanProduct>();
   for (let i = 0; i < skus.length; i += 50) {
     const chunk = skus.slice(i, i + 50);

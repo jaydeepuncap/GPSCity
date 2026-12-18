@@ -1,0 +1,173 @@
+// Products screen (P.3): everything about ONE product, for the details panel.
+//
+//  - A RAM product: the Part data detail (RAM's value beside the value in use,
+//    staff edits, parts, kits that use it), plus how many kits use it, the
+//    linked GPS City product(s), pins/hides and the first page of history.
+//  - A GPS City-only product: its Shopify data, why it has no match, and its
+//    history.
+// History for a RAM product = its own lines + the lines of the GPS City
+// product(s) linked to it NOW, newest first, 50 at a time ("show more" passes
+// the cursor of the last line shown).
+
+import { getLiveImportId } from "../import/write";
+import { partDetail } from "../routes/parts";
+
+export const HISTORY_PAGE = 50;
+
+export interface HistoryLine {
+  id: string;
+  at: number;
+  kind: string;
+  actor: string;
+  summary: string;
+  ramSku: string | null;
+  variantId: string | null;
+  importId: string | null;
+  details: unknown;
+}
+
+export interface HistoryPage {
+  lines: HistoryLine[];
+  /** Pass as `before` to get the next (older) page; null when there is no more. */
+  next: string | null;
+}
+
+interface LinkedDetail {
+  variantId: string;
+  productId: string;
+  numericId: string | null;
+  handle: string;
+  title: string | null;
+  vendor: string | null;
+  status: string | null;
+  gpsSku: string | null;
+  mpn: string | null;
+  barcode: string | null;
+  availability: string | null;
+  availableForSale: boolean | null;
+  method: string | null;
+  problems: string[];
+  manual: { ramSku: string | null; reason: string | null; by: string; at: number } | null;
+  readAt: number;
+}
+
+/** Cursor = "<at>:<rowid>" of the last line shown. */
+function parseCursor(before: string | null | undefined): { at: number; rowid: number } | null {
+  const m = /^(\d{1,15}):(\d{1,15})$/.exec(before ?? "");
+  return m ? { at: Number(m[1]), rowid: Number(m[2]) } : null;
+}
+
+export async function historyFor(
+  db: D1Database,
+  who: { ramSku: string } | { variantId: string },
+  before?: string | null,
+  limit = HISTORY_PAGE,
+): Promise<HistoryPage> {
+  const cursor = parseCursor(before);
+  const where =
+    "ramSku" in who
+      ? "(h.ram_sku = ?1 OR h.variant_id IN (SELECT variant_id FROM product_links WHERE ram_sku = ?1))"
+      : "h.variant_id = ?1";
+  const key = "ramSku" in who ? who.ramSku : who.variantId;
+  const rows = (
+    await db
+      .prepare(
+        `SELECT h.rowid AS rowid, h.id, h.at, h.kind, h.actor, h.summary, h.ram_sku, h.variant_id, h.import_id, h.details_json
+         FROM product_history h WHERE ${where} AND (?2 IS NULL OR h.at < ?2 OR (h.at = ?2 AND h.rowid < ?3))
+         ORDER BY h.at DESC, h.rowid DESC LIMIT ?4`,
+      )
+      .bind(key, cursor?.at ?? null, cursor?.rowid ?? 0, limit + 1)
+      .all<{ rowid: number; id: string; at: number; kind: string; actor: string; summary: string; ram_sku: string | null; variant_id: string | null; import_id: string | null; details_json: string | null }>()
+  ).results;
+  const more = rows.length > limit;
+  const shown = rows.slice(0, limit);
+  const last = shown[shown.length - 1];
+  return {
+    lines: shown.map((r) => ({
+      id: r.id,
+      at: r.at,
+      kind: r.kind,
+      actor: r.actor,
+      summary: r.summary,
+      ramSku: r.ram_sku,
+      variantId: r.variant_id,
+      importId: r.import_id,
+      details: r.details_json ? JSON.parse(r.details_json) : null,
+    })),
+    next: more && last ? `${last.at}:${last.rowid}` : null,
+  };
+}
+
+async function linkedDetails(db: D1Database, where: string, key: string): Promise<LinkedDetail[]> {
+  const rows = await db
+    .prepare(
+      `SELECT sv.variant_id, sv.product_id, p.numeric_id, p.handle, p.title, p.vendor, p.status, sv.sku, p.mpn, sv.barcode, p.availability,
+              sv.available_for_sale, sv.synced_at, l.method, l.problems,
+              m.ram_sku AS m_ram_sku, m.reason AS m_reason, m.created_by AS m_by, m.created_at AS m_at
+       FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0
+       JOIN shopify_products p ON p.id = sv.product_id
+       LEFT JOIN manual_links m ON m.variant_id = l.variant_id
+       WHERE ${where} ORDER BY sv.variant_id`,
+    )
+    .bind(key)
+    .all<Record<string, string | number | null>>();
+  return rows.results.map((r) => ({
+    variantId: String(r.variant_id),
+    productId: String(r.product_id),
+    numericId: (r.numeric_id as string | null) ?? null,
+    handle: String(r.handle),
+    title: (r.title as string | null) ?? null,
+    vendor: (r.vendor as string | null) ?? null,
+    status: (r.status as string | null) ?? null,
+    gpsSku: (r.sku as string | null) ?? null,
+    mpn: (r.mpn as string | null) ?? null,
+    barcode: (r.barcode as string | null) ?? null,
+    availability: (r.availability as string | null) ?? null,
+    availableForSale: r.available_for_sale === null ? null : r.available_for_sale === 1,
+    method: (r.method as string | null) ?? null,
+    problems: r.problems ? String(r.problems).split("|") : [],
+    manual: r.m_by ? { ramSku: (r.m_ram_sku as string | null) ?? null, reason: (r.m_reason as string | null) ?? null, by: String(r.m_by), at: Number(r.m_at) } : null,
+    readAt: Number(r.synced_at),
+  }));
+}
+
+/** Everything about one RAM product, or null if it isn't in RAM's live data. */
+export async function ramProductDetail(db: D1Database, sku: string) {
+  const part = await partDetail(db, sku);
+  if (!part) return null;
+  const importId = await getLiveImportId(db, "shopify");
+  const usedInCount = await db
+    .prepare("SELECT count(DISTINCT i.sku) AS n FROM import_products i JOIN ram_version_parts p ON p.hash = i.hash WHERE i.import_id = ? AND p.part_sku = ?")
+    .bind(importId, sku)
+    .first<{ n: number }>();
+  const pinsHides = (
+    await db
+      .prepare("SELECT id, action, device_make, device_model, position, reason, created_by, created_at FROM pins_hides WHERE kit_sku = ? ORDER BY created_at, rowid")
+      .bind(sku)
+      .all<Record<string, string | number | null>>()
+  ).results.map((r) => ({
+    id: String(r.id),
+    action: String(r.action),
+    device: r.device_make ? { make: String(r.device_make), model: String(r.device_model) } : null,
+    position: (r.position as number | null) ?? null,
+    reason: (r.reason as string | null) ?? null,
+    by: String(r.created_by),
+    at: Number(r.created_at),
+  }));
+  const { history: corrections, ...rest } = part;
+  return {
+    ...rest,
+    corrections, // staff edits for this SKU, newest first (the Part data list)
+    usedInCount: usedInCount?.n ?? 0,
+    gpsCity: await linkedDetails(db, "l.ram_sku = ?", sku),
+    pinsHides,
+    history: await historyFor(db, { ramSku: sku }),
+  };
+}
+
+/** Everything about one GPS City-only product (no RAM match), or null if unknown / deleted / linked. */
+export async function gpsProductDetail(db: D1Database, variantId: string) {
+  const [product] = await linkedDetails(db, "l.variant_id = ? AND l.ram_sku IS NULL", variantId);
+  if (!product) return null;
+  return { product, history: await historyFor(db, { variantId }) };
+}

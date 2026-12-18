@@ -9,6 +9,7 @@ import { webhookRoutes } from "./routes/webhooks";
 import { importRoutes } from "./routes/imports";
 import { matchingRoutes } from "./routes/matching";
 import { overviewRoutes } from "./routes/overview";
+import { productRoutes } from "./routes/products";
 import { partRoutes } from "./routes/parts";
 import { rulesRoutes } from "./routes/rules";
 import { settingsRoutes } from "./routes/settings";
@@ -103,6 +104,9 @@ app.route("/api/tester", testerRoutes);
 
 // Part data: search, RAM's values vs values in use, staff corrections. Session-token protected.
 app.route("/api/parts", partRoutes);
+
+// Products screen: one list (RAM + GPS City-only), search, filter counts, details, history. Session-token protected.
+app.route("/api/products", productRoutes);
 
 // Rules and ranking: connection rules, ranking order, pins/hides, preview. Session-token protected.
 app.route("/api/rules", rulesRoutes);
