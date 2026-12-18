@@ -6,6 +6,8 @@
 //   GET  /api/imports                              latest imports
 //   GET  /api/imports/files                        RAM files in storage, newest first
 //   GET  /api/imports/:id                          one import: counts, problems, warnings
+//   GET  /api/imports/:id/changes                  SKUs added / changed / removed vs the import before it
+//   POST /api/imports/:id/rollback                 make an earlier live import live again
 //
 // Never returns raw product data, file contents or secrets.
 
@@ -13,6 +15,8 @@ import { Hono } from "hono";
 import type { HonoEnv } from "../env";
 import { runImport } from "../import/run";
 import { getLiveImportId } from "../import/write";
+import { rollBack } from "../import/switch";
+import { relinkSafely } from "../matching/relink";
 
 export const FEED_TYPES = ["shopify", "sellable", "discontinued"] as const;
 export type FeedType = (typeof FEED_TYPES)[number];
@@ -172,4 +176,71 @@ importRoutes.get("/:id", async (c) => {
       warnings: parseJson<{ warnings?: string[] }>(audit?.details_json, {}).warnings ?? [],
     },
   });
+});
+
+const IMPORT_ID = /^[A-Za-z0-9-]{1,64}$/;
+const CHANGE_LIMIT = 500;
+
+// What changed compared with the previous import of the same feed that was
+// live at some point (rejected/failed attempts are skipped).
+importRoutes.get("/:id/changes", async (c) => {
+  const id = c.req.param("id");
+  if (!IMPORT_ID.test(id)) return c.json({ error: "not_found" }, 404);
+  const db = c.env.DB;
+  const imp = await db.prepare("SELECT id, feed_type, started_at FROM feed_imports WHERE id = ?").bind(id).first<{ id: string; feed_type: string; started_at: number }>();
+  if (!imp) return c.json({ error: "not_found" }, 404);
+  const prev = await db
+    .prepare(
+      `SELECT id, started_at FROM feed_imports WHERE feed_type = ? AND id <> ? AND status IN ('live', 'archived', 'rolled_back')
+         AND (started_at < ? OR (started_at = ? AND rowid < (SELECT rowid FROM feed_imports WHERE id = ?)))
+       ORDER BY started_at DESC, rowid DESC LIMIT 1`,
+    )
+    .bind(imp.feed_type, id, imp.started_at, imp.started_at, id)
+    .first<{ id: string; started_at: number }>();
+
+  const list = async (sql: string, ...binds: unknown[]) =>
+    (await db.prepare(sql).bind(...binds).all<{ sku: string; title: string }>()).results;
+  const count = async (sql: string, ...binds: unknown[]) => (await db.prepare(sql).bind(...binds).first<{ n: number }>())?.n ?? 0;
+
+  if (!prev) {
+    const n = await count("SELECT count(*) AS n FROM import_products WHERE import_id = ?", id);
+    return c.json({ comparedWith: null, counts: { added: n, changed: 0, removed: 0 }, added: [], changed: [], removed: [], note: "This is the first import, so everything in it is new." });
+  }
+
+  const addedWhere = `FROM import_products n JOIN ram_product_versions v ON v.hash = n.hash
+    WHERE n.import_id = ?1 AND NOT EXISTS (SELECT 1 FROM import_products o WHERE o.import_id = ?2 AND o.sku = n.sku)`;
+  const changedWhere = `FROM import_products n JOIN import_products o ON o.sku = n.sku AND o.import_id = ?2 JOIN ram_product_versions v ON v.hash = n.hash
+    WHERE n.import_id = ?1 AND o.hash <> n.hash`;
+  const removedWhere = `FROM import_products o JOIN ram_product_versions v ON v.hash = o.hash
+    WHERE o.import_id = ?2 AND NOT EXISTS (SELECT 1 FROM import_products n WHERE n.import_id = ?1 AND n.sku = o.sku)`;
+
+  return c.json({
+    comparedWith: prev.id,
+    counts: {
+      added: await count(`SELECT count(*) AS n ${addedWhere}`, id, prev.id),
+      changed: await count(`SELECT count(*) AS n ${changedWhere}`, id, prev.id),
+      removed: await count(`SELECT count(*) AS n ${removedWhere}`, id, prev.id),
+    },
+    added: await list(`SELECT n.sku AS sku, v.title AS title ${addedWhere} ORDER BY n.sku LIMIT ${CHANGE_LIMIT}`, id, prev.id),
+    changed: await list(`SELECT n.sku AS sku, v.title AS title ${changedWhere} ORDER BY n.sku LIMIT ${CHANGE_LIMIT}`, id, prev.id),
+    removed: await list(`SELECT o.sku AS sku, v.title AS title ${removedWhere} ORDER BY o.sku LIMIT ${CHANGE_LIMIT}`, id, prev.id),
+    note: null,
+  });
+});
+
+// Roll back: make an earlier live import live again (one all-or-nothing step,
+// audited). Staff corrections are untouched. Links are recalculated afterwards.
+importRoutes.post("/:id/rollback", async (c) => {
+  const id = c.req.param("id");
+  if (!IMPORT_ID.test(id)) return c.json({ error: "not_found" }, 404);
+  try {
+    await rollBack(c.env.DB, id, c.get("staffUserId") ?? "staff");
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/not found/.test(message)) return c.json({ error: "not_found", message: "That import doesn't exist (it may have been tidied away)." }, 404);
+    if (/only an earlier live import/.test(message)) return c.json({ error: "bad_request", message: "Only an import that was live before can be restored." }, 400);
+    throw err;
+  }
+  const matching = await relinkSafely(c.env.DB, c.get("staffUserId") ?? "staff");
+  return c.json({ liveImportId: id, matching });
 });
