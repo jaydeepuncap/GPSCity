@@ -38,6 +38,7 @@ declare global {
       "s-table-cell": Props;
       "s-select": Props & { label?: string; value?: string };
       "s-option": Props & { value?: string; selected?: boolean };
+      "s-search-field": Props & { label?: string; value?: string; placeholder?: string };
       "s-text-field": Props & { label?: string; value?: string; placeholder?: string; error?: string; details?: string };
       "s-checkbox": Props & { label?: string; checked?: boolean; details?: string; disabled?: boolean };
     }

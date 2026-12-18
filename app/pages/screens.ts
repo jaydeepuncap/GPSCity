@@ -10,6 +10,7 @@ export interface Screen {
 
 export const SCREENS: Screen[] = [
   { path: "/", label: "Overview", title: "Overview", step: 5 },
+  { path: "/products", label: "Products", title: "Products", step: 6 },
   { path: "/imports", label: "Imports", title: "RAM imports", step: 6 },
   { path: "/matching", label: "Product matching", title: "Product matching", step: 6 },
   { path: "/parts", label: "Part data", title: "Part data", step: 6 },

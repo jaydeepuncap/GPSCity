@@ -3,6 +3,7 @@ import { Imports } from "./pages/Imports";
 import { Matching } from "./pages/Matching";
 import { Overview } from "./pages/Overview";
 import { Parts } from "./pages/Parts";
+import { Products } from "./pages/Products";
 import { Rules } from "./pages/Rules";
 import { Settings } from "./pages/Settings";
 import { SCREENS } from "./pages/screens";
@@ -35,6 +36,7 @@ export function App() {
         <Route path="/tester" element={<Tester />} />
         <Route path="/imports" element={<Imports />} />
         <Route path="/matching" element={<Matching />} />
+        <Route path="/products" element={<Products />} />
         <Route path="/parts" element={<Parts />} />
         <Route path="/rules" element={<Rules />} />
         <Route path="/settings" element={<Settings />} />
