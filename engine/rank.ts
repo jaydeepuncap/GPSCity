@@ -78,16 +78,20 @@ export function rankCandidates(candidates: Candidate[], criteria: RankCriterion[
   return [...candidates].sort(cmp);
 }
 
+const stockScore = (c: Candidate) => (c.facts.inStock === true ? 0 : c.facts.inStock === null ? 1 : 2);
+const isMediumArm = (c: Candidate) => (c.facts.armLength ?? "").trim().toLowerCase() === "medium";
+
 /**
  * Remove near-duplicates from a ranked list: the same parts, or (setting) the
- * same parts except the arm. The higher-ranked one is kept and its reasons
- * mention the alternative.
+ * same parts except the arm. One option is kept per group, at the place of the
+ * group's best-ranked member, and its reasons name the alternatives.
+ *
+ * Which member is kept (Nil's decision, 18 Dec 2026): for arm-only variants,
+ * the STANDARD (medium) arm is preferred, but never if that would swap a
+ * better-stocked option for a worse-stocked one. Otherwise the best-ranked
+ * member is kept.
  */
 export function removeNearDuplicates(ranked: Candidate[], byArm: boolean): { kept: Candidate[]; duplicates: NearDuplicate[] } {
-  const kept: Candidate[] = [];
-  const duplicates: NearDuplicate[] = [];
-  const bySignature = new Map<string, Candidate>();
-
   const sig = (c: Candidate, withoutArm: boolean) =>
     c.parts
       .filter((p) => !withoutArm || !p.roles.includes("arm"))
@@ -95,27 +99,55 @@ export function removeNearDuplicates(ranked: Candidate[], byArm: boolean): { kep
       .sort()
       .join("+");
 
+  // 1. Group in rank order. A candidate joins the first group sharing its exact
+  //    parts, or (byArm) its parts other than the arm.
+  interface Group {
+    members: Candidate[];
+    keys: Set<string>;
+  }
+  const groups: Group[] = [];
+  const groupByKey = new Map<string, Group>();
   for (const c of ranked) {
     const full = `all:${sig(c, false)}`;
     const hasArm = c.parts.some((p) => p.roles.includes("arm"));
     const armless = byArm && hasArm ? `noarm:${sig(c, true)}` : null;
-    const keeper = bySignature.get(full) ?? (armless ? bySignature.get(armless) : undefined);
-    if (keeper) {
-      const sameParts = bySignature.get(full) === keeper;
-      const why = sameParts ? `Same parts as ${keeper.sku}.` : `Same parts as ${keeper.sku} except the arm.`;
-      duplicates.push({ sku: c.sku, title: c.title, duplicateOf: keeper.sku, why });
-      if (!sameParts) {
-        const otherArm = c.parts.find((p) => p.roles.includes("arm"));
-        keeper.reasons = [
-          ...keeper.reasons,
-          { rule: "alternative", text: `Also available with a different arm: ${c.sku}${otherArm ? ` (arm ${otherArm.sku})` : ""}.` },
-        ];
-      }
+    const g = groupByKey.get(full) ?? (armless ? groupByKey.get(armless) : undefined);
+    if (g) {
+      g.members.push(c);
       continue;
     }
-    bySignature.set(full, c);
-    if (armless) bySignature.set(armless, c);
-    kept.push(c);
+    const ng: Group = { members: [c], keys: new Set([full, ...(armless ? [armless] : [])]) };
+    groups.push(ng);
+    for (const k of ng.keys) groupByKey.set(k, ng);
+  }
+
+  // 2. Choose one per group.
+  const kept: Candidate[] = [];
+  const duplicates: NearDuplicate[] = [];
+  for (const g of groups) {
+    const top = g.members[0];
+    const medium = g.members.find((m) => isMediumArm(m) && stockScore(m) <= stockScore(top));
+    const keeper = medium && !isMediumArm(top) ? medium : top;
+    const notes: string[] = [];
+    for (const m of g.members) {
+      if (m === keeper) continue;
+      const sameParts = sig(m, false) === sig(keeper, false);
+      duplicates.push({
+        sku: m.sku,
+        title: m.title,
+        duplicateOf: keeper.sku,
+        why: sameParts ? `Same parts as ${keeper.sku}.` : `Same parts as ${keeper.sku} except the arm.`,
+      });
+      if (!sameParts) {
+        const len = m.facts.armLength ? `a ${m.facts.armLength.toLowerCase()} arm` : "a different arm";
+        const otherArm = m.parts.find((p) => p.roles.includes("arm"));
+        notes.push(`Also available with ${len}: ${m.sku}${otherArm ? ` (arm ${otherArm.sku})` : ""}.`);
+      }
+    }
+    const reasons = [...keeper.reasons];
+    if (keeper !== top) reasons.push({ rule: "standard_arm", text: `Shown with the standard (medium) arm instead of ${top.sku}.` });
+    for (const n of notes) reasons.push({ rule: "alternative", text: n });
+    kept.push({ ...keeper, reasons });
   }
   return { kept, duplicates };
 }

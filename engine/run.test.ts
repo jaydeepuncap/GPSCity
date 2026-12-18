@@ -100,6 +100,32 @@ describe("ranking and the final answer (made-up data)", () => {
     expect(o.duplicates).toContainEqual({ sku: "K-TWIN", title: "K-TWIN", duplicateOf: "K-KIT", why: "Same parts as K-KIT." });
   });
 
+  test("arm-only variants: the standard (medium) arm is shown first (Nil, 18 Dec 2026), and the long one is named", () => {
+    const cat = buildCatalog([
+      ...parts,
+      kit("MOUNT-LONG", ["BASE-1", "ARM-L", "HOLDER-1"], false, { armLength: "Long" }),
+      kit("MOUNT-MED", ["BASE-1", "ARM-S", "HOLDER-1"], false, { armLength: "Medium" }),
+    ]);
+    const s = new Map([["MOUNT-LONG", sale("v1")], ["MOUNT-MED", sale("v2")]]);
+    const o = runEngine({ catalog: cat, sales: s, answers: ask, audience: "shopper" });
+    expect(o.options.map((x) => x.sku)).toEqual(["MOUNT-MED"]);
+    expect(o.options[0].reasons.slice(-2).map((r) => r.text)).toEqual([
+      "Shown with the standard (medium) arm instead of MOUNT-LONG.",
+      "Also available with a long arm: MOUNT-LONG (arm ARM-L).",
+    ]);
+    expect(o.duplicates).toEqual([{ sku: "MOUNT-LONG", title: "MOUNT-LONG", duplicateOf: "MOUNT-MED", why: "Same parts as MOUNT-MED except the arm." }]);
+  });
+
+  test("…but never swaps an in-stock option for an out-of-stock medium one", () => {
+    const cat = buildCatalog([
+      ...parts,
+      kit("MOUNT-LONG", ["BASE-1", "ARM-L", "HOLDER-1"], false, { armLength: "Long" }),
+      kit("MOUNT-MED", ["BASE-1", "ARM-S", "HOLDER-1"], false, { armLength: "Medium" }),
+    ]);
+    const s = new Map([["MOUNT-LONG", sale("v1")], ["MOUNT-MED", sale("v2", { availableForSale: false })]]);
+    expect(runEngine({ catalog: cat, sales: s, answers: ask, audience: "shopper" }).options.map((x) => x.sku)).toEqual(["MOUNT-LONG"]);
+  });
+
   test("no match: a clear reason, never a guess", () => {
     const none = runEngine({ catalog, sales, answers: { ...ask, device: { make: "Acme", model: "Radio 9" } }, audience: "tester" });
     expect(none.options).toEqual([]);
@@ -145,7 +171,8 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
     return a;
   }
 
-  test("A in the final answer: RAM-B-166-UN10U is in the Kit tester's full list (ranked, or folded in as a near-duplicate)", () => {
+  // Nil (18 Dec 2026): prefer the standard medium arm, so test A's own kit is now the one shown.
+  test("A in the final answer: RAM-B-166-UN10U (medium arm) is shown; its long-arm version is folded in", () => {
     const o = runEngine({
       catalog: buildCatalog(products),
       sales,
@@ -155,7 +182,9 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
     const ranked = o.ranked.some((c) => c.sku === "RAM-B-166-UN10U");
     const dup = o.duplicates.find((d) => d.sku === "RAM-B-166-UN10U");
     console.log(`[A final] top 3: ${o.options.map((x) => x.sku).join(", ")}; RAM-B-166-UN10U ${ranked ? "ranked" : `near-duplicate of ${dup?.duplicateOf}`}`);
-    expect(ranked || !!dup).toBe(true);
+    expect(ranked).toBe(true);
+    expect(dup).toBeUndefined();
+    expect(o.duplicates.find((d) => d.sku === "RAM-B-166-C-UN10U")?.duplicateOf).toBe("RAM-B-166-UN10U");
   });
 
   test("K: the same answers always give the same order (data shuffled 5 times), and every option shows its reasons", () => {

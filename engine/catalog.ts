@@ -109,6 +109,7 @@ function basePart(p: CleanProduct): EnginePart {
     vehicles: p.vehicles,
     components: p.components,
     partVariations: p.partVariations,
+    armLength: p.armLength,
     ramBestTag: p.ramBestTag,
     threeMonth: p.threeMonth,
     threeYear: p.threeYear,

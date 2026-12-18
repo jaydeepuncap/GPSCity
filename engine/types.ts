@@ -53,6 +53,8 @@ export interface EnginePart {
   components: string[];
   partVariations: CleanProduct["partVariations"];
   // Stored, NOT used for ranking until RAM confirms their meaning.
+  /** "Short" | "Medium" | "Long" when RAM gives it (field ball_and_arm.socket_arm_length) */
+  armLength: string | null;
   ramBestTag: boolean;
   threeMonth: number | null;
   threeYear: number | null;
@@ -160,6 +162,8 @@ export interface Candidate {
     ramBestFit: boolean;
     price: number | null;
     isPoleKit: boolean;
+    /** Arm length of the option ("Medium" = standard), when known */
+    armLength: string | null;
   };
 }
 

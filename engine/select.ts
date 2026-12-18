@@ -281,6 +281,7 @@ export function selectCandidates(
         ramBestFit: bestFit,
         price: prices.includes(null) ? null : prices.reduce<number>((t, p) => t + (p ?? 0), 0),
         isPoleKit: kit.isPoleKit,
+        armLength: kit.armLength ?? kit.leaves.map((s) => catalog.parts.get(s)).find((p) => p?.roles.includes("arm"))?.armLength ?? null,
       },
     });
   }

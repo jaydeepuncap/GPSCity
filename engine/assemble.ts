@@ -143,6 +143,7 @@ export function assembleKits(
               ramBestFit: !!holder.devices.value.find((d) => answers.device && same(d.make, answers.device.make) && same(d.model, answers.device.model))?.best,
               price: prices.includes(null) ? null : prices.reduce<number>((t, p) => t + (p ?? 0), 0),
               isPoleKit: false,
+              armLength: arm.armLength,
             },
           });
         }
