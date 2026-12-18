@@ -34,16 +34,34 @@ const REQUEST_TIMEOUT_MS = 20_000;
 
 /** GET /api{path} as JSON. Retries once with a fresh token after a 401. */
 export async function apiGet<T>(path: string): Promise<T> {
+  return apiRequest<T>("GET", path);
+}
+
+/**
+ * POST / PUT / DELETE /api{path} with a JSON body. Long jobs (e.g. "Run import
+ * now") pass a longer timeout.
+ */
+export async function apiSend<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
+  return apiRequest<T>(method, path, body, timeoutMs);
+}
+
+async function apiRequest<T>(method: string, path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const token = await getSessionToken();
     const res = await fetch(`/api${path}`, {
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (res.status === 401 && attempt === 0) continue; // session token expired: get a new one
-    const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
-    if (!res.ok) throw new ApiError(body.message ?? `Request failed (${res.status})`, res.status, body.error);
-    return body as T;
+    const json = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+    if (!res.ok) throw new ApiError(json.message ?? `Request failed (${res.status})`, res.status, json.error);
+    return json as T;
   }
 }
 

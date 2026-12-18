@@ -1,0 +1,45 @@
+// Polaris web components (s-*) and App Bridge elements are custom elements
+// loaded from Shopify's CDN (see index.html). React's JSX types don't know
+// them, so the ones this app uses are declared here.
+// Reference: https://shopify.dev/docs/api/app-home/latest/web-components
+
+import type { DetailedHTMLProps, HTMLAttributes } from "react";
+
+type Base = DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLElement>;
+/** Polaris attributes are plain strings/booleans on the element. */
+type Props = Base & Record<string, unknown>;
+
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace JSX {
+    interface IntrinsicElements {
+      "s-app-nav": Props;
+      "s-link": Props & { href?: string; rel?: string };
+      "s-page": Props & { heading?: string };
+      "s-section": Props & { heading?: string };
+      "s-box": Props;
+      "s-stack": Props;
+      "s-grid": Props;
+      "s-heading": Props;
+      "s-paragraph": Props;
+      "s-text": Props;
+      "s-banner": Props & { tone?: "info" | "success" | "warning" | "critical"; heading?: string };
+      "s-badge": Props & { tone?: string };
+      "s-button": Props & { variant?: string; disabled?: boolean; loading?: boolean };
+      "s-spinner": Props;
+      "s-divider": Props;
+      "s-unordered-list": Props;
+      "s-list-item": Props;
+      "s-table": Props;
+      "s-table-header-row": Props;
+      "s-table-header": Props;
+      "s-table-body": Props;
+      "s-table-row": Props;
+      "s-table-cell": Props;
+      "s-select": Props & { label?: string; value?: string };
+      "s-option": Props & { value?: string };
+      "s-text-field": Props & { label?: string; value?: string };
+      "s-checkbox": Props & { label?: string; checked?: boolean };
+    }
+  }
+}
