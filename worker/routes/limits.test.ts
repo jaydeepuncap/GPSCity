@@ -4,7 +4,8 @@
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Env, HonoEnv } from "../env";
-import worker, { API_MAX_BYTES, apiBodyLimit, embeddedFrameAncestors, safeLogger } from "../index";
+import worker from "../index";
+import { API_MAX_BYTES, apiBodyLimit, embeddedFrameAncestors, safeLogger } from "../lib/http";
 import { allowedShopDomain } from "../lib/shopify";
 import type { AdminGql } from "../matching/bulk";
 import { handleProductWebhook } from "../matching/product-webhooks";
