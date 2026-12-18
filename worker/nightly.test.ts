@@ -34,7 +34,8 @@ let local: LocalDb;
 let env: Env;
 beforeAll(async () => {
   local = await openLocalDb();
-  env = { DB: local.db, RAM_FEEDS: local.feeds, RAM_API_KEY: KEY } as unknown as Env;
+  // 10.2: the app only serves the store in ALLOWED_SHOP_DOMAIN (the made-up dev store below).
+  env = { DB: local.db, RAM_FEEDS: local.feeds, RAM_API_KEY: KEY, ALLOWED_SHOP_DOMAIN: "gpscity-dev.myshopify.com" } as unknown as Env;
 }, 60_000);
 afterAll(async () => {
   await local?.close();
@@ -138,5 +139,14 @@ describe("Overview shows last night's result", () => {
       text: "Last night's RAM import: RAM rejected the API key (missing or not valid). Check the RAM_API_KEY secret. Yesterday's data is still live.",
       screen: "imports",
     });
+  });
+});
+
+describe("10.2: only GPS City's store", () => {
+  test("another installed store is never used for the product re-check", async () => {
+    const r = await runNightly({ ...env, ALLOWED_SHOP_DOMAIN: "other-store.myshopify.com" } as Env, deps(fakeRam({ name: "x", body: "", status: 304 }).fetchFn));
+    expect(r.products.status).toBe("no_shop");
+    const empty = await runNightly({ ...env, ALLOWED_SHOP_DOMAIN: "" } as Env, deps(fakeRam({ name: "x", body: "", status: 304 }).fetchFn));
+    expect(empty.products.status).toBe("no_shop");
   });
 });

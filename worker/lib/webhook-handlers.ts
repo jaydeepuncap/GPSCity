@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Env } from "../env";
 import type { Db } from "./db";
-import { manualLinks, pinsHides, productHistory, productLinks, productSyncs, shopifyProducts, shopifyVariants, shops, type ShopRow } from "./schema";
+import { manualLinks, pinsHides, productHistory, productLinks, productSyncs, shopifyProducts, shopifyVariants, shops, webhookEvents, type ShopRow } from "./schema";
 import { REVOKED } from "./token-crypto";
 import { makeAdminGql } from "../matching/bulk";
 import { handleBulkFinishWebhook, handleProductWebhook, relinkSafely } from "../matching/product-webhooks";
@@ -24,8 +24,9 @@ export interface WebhookContext {
  *  - CUSTOMERS_DATA_REQUEST → GPS City stores no customer data: acknowledge
  *  - CUSTOMERS_REDACT       → GPS City stores no customer data: acknowledge
  *  - SHOP_REDACT            → delete everything stored for the shop, including
- *    GPS City's product data and links (RAM's own feed data is not the shop's
- *    data and stays)
+ *    GPS City's product data and links, and remove staff IDs everywhere (RAM's
+ *    own feed data, staff corrections to it and their reasons are not the
+ *    shop's data and stay; see the SHOP_REDACT case for the full list)
  *    (https://shopify.dev/docs/apps/build/compliance/privacy-law-compliance)
  *  - PRODUCTS_CREATE / PRODUCTS_UPDATE / PRODUCTS_DELETE → keep shopify_products/_variants
  *    current; the product is re-read from Shopify inline (so a failure makes
@@ -73,6 +74,27 @@ export async function handleWebhook(db: Db, topic: string, shop: ShopRow | undef
       await db.delete(shopifyProducts);
       await db.delete(productSyncs);
       await db.delete(pinsHides);
+      // 10.2 (review S3): the rest of the shop's records.
+      //  - Settings: the alert email and the status notes (last nightly run,
+      //    matching summary) go; Builder settings stay, without staff IDs.
+      //  - Activity log: entries holding the shop's data (GPS City products and
+      //    links, the alert email, nightly status) go; entries about RAM's data
+      //    stay, with staff IDs replaced and no picked GPS City product.
+      //  - Staff corrections to RAM's data and their reasons STAY (Nil's choice:
+      //    they explain why RAM's data was corrected and the Builder uses them),
+      //    with staff IDs replaced; the same for who started a RAM update.
+      //  - Leftover webhook records go.
+      const ANON = "removed";
+      const ROBOT = "('schedule', 'system', 'webhook')"; // automatic actors, not people
+      await db.run(sql`DELETE FROM settings WHERE key IN ('alert_email', 'nightly_last', 'matching_summary')`);
+      await db.run(sql.raw(`UPDATE settings SET updated_by = '${ANON}' WHERE updated_by IS NOT NULL AND updated_by NOT IN ${ROBOT}`));
+      await db.run(sql`DELETE FROM audit_log WHERE action LIKE 'matching.%' OR action IN ('settings.save', 'nightly.run')`);
+      await db.run(sql`UPDATE audit_log SET details_json = json_remove(details_json, '$.request.link') WHERE action = 'products.update' AND json_valid(details_json)`);
+      await db.run(sql.raw(`UPDATE audit_log SET actor = '${ANON}' WHERE actor NOT IN ${ROBOT}`));
+      await db.run(sql.raw(`UPDATE corrections SET created_by = '${ANON}', undone_by = CASE WHEN undone_by IS NULL THEN NULL ELSE '${ANON}' END`));
+      await db.run(sql.raw(`UPDATE feed_imports SET started_by = '${ANON}' WHERE started_by IS NOT NULL AND started_by NOT IN ${ROBOT}`));
+      await db.delete(webhookEvents);
+      // The shop row last: if any step above fails, Shopify retries and this runs again.
       await db.delete(shops).where(eq(shops.id, shop.id));
       return;
 

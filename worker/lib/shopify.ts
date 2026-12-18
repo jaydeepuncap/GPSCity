@@ -9,6 +9,22 @@ export function isValidShopDomain(shop: string): boolean {
   return /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(shop);
 }
 
+/**
+ * The one store this app serves (GPS City's; the dev store for the Preview),
+ * from the ALLOWED_SHOP_DOMAIN setting. Empty or malformed → null, and then
+ * every store is refused (fails closed).
+ */
+export function allowedShopDomain(env: Pick<Env, "ALLOWED_SHOP_DOMAIN">): string | null {
+  const d = (env.ALLOWED_SHOP_DOMAIN ?? "").trim().toLowerCase();
+  return d && isValidShopDomain(d) ? d : null;
+}
+
+/** Is this the store the app is for? False for every store when the setting is empty. */
+export function isAllowedShop(env: Pick<Env, "ALLOWED_SHOP_DOMAIN">, shopDomain: string | null | undefined): boolean {
+  const allowed = allowedShopDomain(env);
+  return !!allowed && !!shopDomain && shopDomain.toLowerCase() === allowed;
+}
+
 type ShopifyEnv = Pick<
   Env,
   "SHOPIFY_API_KEY" | "SHOPIFY_API_SECRET" | "SHOPIFY_APP_URL" | "SHOPIFY_SCOPES" | "SHOPIFY_API_VERSION"

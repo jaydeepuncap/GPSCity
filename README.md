@@ -112,6 +112,19 @@ Pattern follows Uncap Quotes (read-only reference), on Shopify API `2026-10`.
   signature first (invalid → 401), skips duplicates (`webhook_events`), then runs
   `worker/lib/webhook-handlers.ts`.
 - `GET /api/shop` returns the shop profile and token health — never a token.
+- **One store only (10.2).** `ALLOWED_SHOP_DOMAIN` (wrangler.toml, not a secret)
+  names the one store the app serves: the dev store for the Preview, GPS City's
+  store for production. Sign-in from any other store gets **"This app is only for
+  GPS City's store."** (403) and nothing is stored for it; its webhooks are
+  acknowledged and ignored; the nightly job only uses that store. **Empty = every
+  store is refused**, so set it before testing (`worker/lib/shopify.ts`).
+- **"Erase my data" (`shop/redact`, 48 h after uninstall)** deletes GPS City's
+  products, links, hides, pins, product history, the alert email, the status notes
+  in Settings, activity-log entries holding the shop's data and leftover webhook
+  records. Staff IDs everywhere else become `removed`. **Kept** (not the shop's
+  data): RAM's feed data, and staff corrections to it **with their reasons** (Nil's
+  choice: they explain why RAM's data was corrected, and the Builder uses them)
+  ([privacy compliance](https://shopify.dev/docs/apps/build/compliance/privacy-law-compliance)).
 
 Generate a key per environment and keep it in the password manager (a lost key
 only means merchants must reopen the app to get a new token):
@@ -156,7 +169,10 @@ matching (step 3) can run there. Never use GPS City's live store for testing.
    ([IP allowlist](https://shopify.dev/docs/apps/build/dev-dashboard/ip-allowlist)).
 6. **Finish the dev-store test from the token work**: fill in the D1 database IDs,
    set the Preview secrets (`SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`,
-   `TOKEN_ENC_KEY`), run the D1 migrations, `npm run deploy:development`, open the
+   `TOKEN_ENC_KEY`), set `ALLOWED_SHOP_DOMAIN` under `[previews.vars]` to the dev
+   store's `….myshopify.com` address (production's, under `[vars]`, is set to GPS
+   City's store only at launch; without it the app says "This app is only for GPS
+   City's store."), run the D1 migrations, `npm run deploy:development`, open the
    app (it should say "Connected to …"), then uninstall and check the token shows
    as revoked.
 

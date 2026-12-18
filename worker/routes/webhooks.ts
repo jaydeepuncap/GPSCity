@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import type { HonoEnv } from "../env";
-import { getShopify } from "../lib/shopify";
+import { getShopify, isAllowedShop } from "../lib/shopify";
 import { getDb } from "../lib/db";
 import { shops, webhookEvents } from "../lib/schema";
 import { handleWebhook } from "../lib/webhook-handlers";
@@ -15,8 +15,11 @@ export const webhookRoutes = new Hono<HonoEnv>();
  * 1. Verify the HMAC over the RAW body with the client secret
  *    (https://shopify.dev/docs/apps/build/webhooks/verify-deliveries).
  *    Invalid → 401, nothing else runs. Never skipped.
- * 2. De-duplicate on X-Shopify-Webhook-Id (and topic + X-Shopify-Event-Id).
- * 3. Run the idempotent handler. On failure the dedupe record is removed and
+ * 2. A store other than ALLOWED_SHOP_DOMAIN → acknowledged (200, so Shopify
+ *    stops resending) and ignored: nothing is stored or changed. This stops
+ *    another store's "erase my data" from touching GPS City's records.
+ * 3. De-duplicate on X-Shopify-Webhook-Id (and topic + X-Shopify-Event-Id).
+ * 4. Run the idempotent handler. On failure the dedupe record is removed and
  *    we answer 500 so Shopify retries the delivery.
  */
 webhookRoutes.post("/", async (c) => {
@@ -28,6 +31,10 @@ webhookRoutes.post("/", async (c) => {
   }
 
   const { topic, domain, webhookId } = result;
+  if (!isAllowedShop(c.env, domain)) {
+    console.warn("[webhooks] ignored: not the store this app is for", { topic });
+    return c.text("OK", 200);
+  }
   const eventId = c.req.header("X-Shopify-Event-Id") ?? null;
   const db = getDb(c.env);
   const shop = await db.query.shops.findFirst({ where: eq(shops.domain, domain) });

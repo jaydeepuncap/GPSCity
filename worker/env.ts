@@ -18,6 +18,10 @@ export interface Env {
   SHOPIFY_SCOPES: string;
   SHOPIFY_API_VERSION: string;
   ENVIRONMENT?: string;
+  // The one store this app serves, e.g. "gpscity.myshopify.com" (production) or
+  // the dev store's address (Preview). Not a secret. Empty → every store is
+  // refused ("This app is only for GPS City's store."). See lib/shopify.ts.
+  ALLOWED_SHOP_DOMAIN?: string;
 
   // Secrets — set with `wrangler secret put`, locally via .dev.vars. Never commit values.
   SHOPIFY_API_KEY: string;

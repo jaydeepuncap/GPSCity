@@ -9,6 +9,7 @@ Tick each box. If something fails, write what you saw (a screenshot helps).
 
 ## Before you start (Jaydeep)
 
+- [ ] `ALLOWED_SHOP_DOMAIN` under `[previews.vars]` in `wrangler.toml` set to the dev store's `….myshopify.com` address. If the app says **"This app is only for GPS City's store."**, this is missing or mistyped.
 - [ ] Database changes (migrations 0001–0004) applied to the dev store's database **before** the new code.
 - [ ] Branch `claude/nice-johnson-75o1lz` deployed to the dev store (the menu shows **Products** and **RAM updates**, not "Part data" / "Product matching").
 - [ ] A RAM update has run (RAM updates → Run RAM update) and products have been read from Shopify (Products → Read products from Shopify).
@@ -71,13 +72,19 @@ Tick each box. If something fails, write what you saw (a screenshot helps).
 If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 (a one-time download link) is **OUT OF SCOPE – needs Nil's approval**.
 
-## 7. Speed (as staff will feel it)
+## 7. Only GPS City's store (10.2)
+
+| # | Do this | You should see | Pass / Fail |
+|---|---|---|---|
+| 7.1 | Open the app on a **different** test store (if one is available) | "This app is only for GPS City's store." and nothing else | |
+
+## 8. Speed (as staff will feel it)
 
 | # | Do this | Expected | Pass / Fail |
 |---|---|---|---|
-| 7.1 | List, filters, paging | About a second or less | |
-| 7.2 | Open a product / save an edit | About a second or less | |
-| 7.3 | Link or unlink a GPS City product | 2–3 seconds (every link is checked again) | |
-| 7.4 | Export everything | A few seconds | |
+| 8.1 | List, filters, paging | About a second or less | |
+| 8.2 | Open a product / save an edit | About a second or less | |
+| 8.3 | Link or unlink a GPS City product | 2–3 seconds (every link is checked again) | |
+| 8.4 | Export everything | A few seconds | |
 
 Checked by: ____________  Date: ____________

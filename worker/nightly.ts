@@ -14,9 +14,10 @@
 //     one (this also keeps Shopify's bulk-operations access in use).
 // The result is saved for the Overview screen and the audit log.
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Env } from "./env";
 import { getDb } from "./lib/db";
+import { allowedShopDomain } from "./lib/shopify";
 import { shops, type ShopRow } from "./lib/schema";
 import { TokenExpiredError } from "./lib/tokens";
 import { runImport } from "./import/run";
@@ -133,7 +134,9 @@ async function nightlyRam(env: Env, deps: NightlyDeps): Promise<NightlyResult["r
 }
 
 async function nightlyProducts(env: Env, deps: NightlyDeps): Promise<NightlyResult["products"]> {
-  const shop = (await getDb(env).query.shops.findFirst({ where: eq(shops.isActive, true) })) as ShopRow | undefined;
+  // Only the store this app is for (ALLOWED_SHOP_DOMAIN), never another installed store.
+  const domain = allowedShopDomain(env);
+  const shop = domain ? ((await getDb(env).query.shops.findFirst({ where: and(eq(shops.isActive, true), eq(shops.domain, domain)) })) as ShopRow | undefined) : undefined;
   if (!shop) return { status: "no_shop", message: "The app isn't installed on a store yet, so products weren't re-checked." };
   try {
     const gql = deps.gqlFor ? deps.gqlFor(shop) : makeAdminGql(env, shop);
