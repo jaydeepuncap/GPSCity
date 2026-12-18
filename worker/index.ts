@@ -9,6 +9,7 @@ import { webhookRoutes } from "./routes/webhooks";
 import { importRoutes } from "./routes/imports";
 import { matchingRoutes } from "./routes/matching";
 import { overviewRoutes } from "./routes/overview";
+import { partRoutes } from "./routes/parts";
 import { testerRoutes } from "./routes/tester";
 
 /**
@@ -96,6 +97,9 @@ app.route("/api/matching", matchingRoutes);
 // Overview screen and Kit tester. Session-token protected.
 app.route("/api/overview", overviewRoutes);
 app.route("/api/tester", testerRoutes);
+
+// Part data: search, RAM's values vs values in use, staff corrections. Session-token protected.
+app.route("/api/parts", partRoutes);
 
 // Unknown API paths: JSON 404 (never fall through to the SPA HTML).
 app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));
