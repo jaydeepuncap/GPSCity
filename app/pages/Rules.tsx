@@ -94,14 +94,20 @@ export function Rules() {
             {ranking.map((id, i) => (
               <s-list-item key={id}>
                 {i + 1}. {label(id)}{" "}
-                <s-button variant="tertiary" disabled={i === 0 || undefined} onClick={() => move(i, -1)}>
-                  Move up: {label(id)}
+                <s-button variant="tertiary" accessibilityLabel={`Move up: ${label(id)}`} disabled={i === 0 || undefined} onClick={() => move(i, -1)}>
+                  Move up
                 </s-button>
-                <s-button variant="tertiary" disabled={i === ranking.length - 1 || undefined} onClick={() => move(i, 1)}>
-                  Move down: {label(id)}
+                <s-button variant="tertiary" accessibilityLabel={`Move down: ${label(id)}`} disabled={i === ranking.length - 1 || undefined} onClick={() => move(i, 1)}>
+                  Move down
                 </s-button>
-                <s-button variant="tertiary" tone="critical" disabled={ranking.length === 1 || undefined} onClick={() => setRanking(ranking.filter((x) => x !== id))}>
-                  Remove: {label(id)}
+                <s-button
+                  variant="tertiary"
+                  tone="critical"
+                  accessibilityLabel={`Remove: ${label(id)}`}
+                  disabled={ranking.length === 1 || undefined}
+                  onClick={() => setRanking(ranking.filter((x) => x !== id))}
+                >
+                  Remove
                 </s-button>
               </s-list-item>
             ))}

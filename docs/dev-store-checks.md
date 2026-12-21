@@ -104,6 +104,7 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 | 8.16 | Open **RAM-B-138-GDS-DOCK-V1CPU** (or any kit with vehicles) | Right after "Devices it fits": **Vehicles it fits** with "N vehicles from N brands", "Cars & trucks", brands A–Z, lines like "F-650 · 2000–2025", green **Best fit** badges; nothing can be edited | |
 | 8.17 | In its search box type **2020 F-150** | "F-150 · 2015–2027" shows (2020 is inside the years) | |
 | 8.18 | Open a product with no vehicles (e.g. **RAM-101U-2461**) | "RAM lists no vehicles for this product…" | |
+| 8.19 | **Rules and ranking** → Ranking order | Each step shows short **Move up**, **Move down** and **Remove** buttons (red for Remove); greyed out where they can't be used. With VoiceOver on (Cmd+F5), Tab to them: it says e.g. "Move up: In stock first, button". Don't press **Save** | |
 
 ## 9. Speed (as staff will feel it)
 
