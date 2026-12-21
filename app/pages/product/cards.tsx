@@ -10,6 +10,7 @@ import { useApi } from "../../lib/useApi";
 import { roleText, show, type FieldName } from "../parts/types";
 import type { HideImpact, RamProductDetail } from "../products/types";
 import { ChipField } from "./ChipField";
+import { DevicePicker } from "./DevicePicker";
 import type { ProductForm } from "./useProductForm";
 
 /** How many devices to show as chips before searching. */
@@ -230,13 +231,10 @@ export function DevicesCard({ form }: { form: ProductForm }) {
             form.set("devices", v.devices.filter((_, j) => j !== index));
           }}
         >
-          <AddPair
-            name="devices"
-            labels={["Brand", "Model"]}
-            placeholders={["e.g. Apple", "e.g. iPhone 16"]}
-            required={[true, true]}
-            onAdd={(make, model) =>
-              !v.devices.some((d) => `${d.make}|${d.model}`.toLowerCase() === `${make}|${model}`.toLowerCase()) && form.set("devices", [...v.devices, { make, model, types: [] }])
+          <DevicePicker
+            onList={v.devices}
+            onAdd={(d) =>
+              !v.devices.some((x) => `${x.make}|${x.model}`.toLowerCase() === `${d.make}|${d.model}`.toLowerCase()) && form.set("devices", [...v.devices, d])
             }
           />
           <RamSays form={form} field="devices" />
