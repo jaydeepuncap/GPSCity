@@ -23,7 +23,7 @@ The set-up steps that come before this list are in [`handover-developer.md`](han
 | 1.1 | Open **Products** | Shopify-style page: buttons at the top right, search box, "Add filter", a table, and a grey bar at the bottom: "N items" on the left, "Page 1/N", arrows and "Go to [ ] Page" on the right | |
 | 1.2 | Press **Add filter** | A small pop-over with three groups (Type, GPS City, Attention) and counts | |
 | 1.3 | Pick a filter | A removable chip under the search box; the list and counts change | |
-| 1.4 | Open any product | Cards in this order: Basic information, Connects, Mounting, Devices it fits, Kit parts (kits only), Reason for this update, GPS City product, Builder, History | |
+| 1.4 | Open any product | Cards in this order: Basic information, Connects, Mounting, Devices it fits, Vehicles it fits, Kit parts (kits only), Reason for this update, GPS City product, Builder, History | |
 | 1.5 | Look at a row's icons | Eye (View), pencil (Edit) and a red hide icon (Hide); a hidden product shows a **Show** button instead | |
 
 ## 2. Moving around
@@ -101,6 +101,9 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 | 8.13 | Open a product with more than 10 devices | A count line, a search box and the device chips; searching narrows them | |
 | 8.14 | Undo 8.11: remove the chip (×), reason, **Update** | The note from 8.10 is back | |
 | 8.15 | On a Mac, switch on VoiceOver (**Cmd+F5**) and press **Tab** through the Products page bar | It says "Previous page, button", "Next page, button" and "Go to page" for the box. Switch VoiceOver off with Cmd+F5 again | |
+| 8.16 | Open **RAM-B-138-GDS-DOCK-V1CPU** (or any kit with vehicles) | Right after "Devices it fits": **Vehicles it fits** with "N vehicles from N brands", "Cars & trucks", brands A–Z, lines like "F-650 · 2000–2025", green **Best fit** badges; nothing can be edited | |
+| 8.17 | In its search box type **2020 F-150** | "F-150 · 2015–2027" shows (2020 is inside the years) | |
+| 8.18 | Open a product with no vehicles (e.g. **RAM-101U-2461**) | "RAM lists no vehicles for this product…" | |
 
 ## 9. Speed (as staff will feel it)
 

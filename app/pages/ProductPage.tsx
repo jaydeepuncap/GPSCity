@@ -17,6 +17,7 @@ import { useApi } from "../lib/useApi";
 import { roleText } from "./parts/types";
 import { BasicCard, BuilderCard, ConnectsCard, DevicesCard, MountingCard, PartsCard } from "./product/cards";
 import { GpsProductCard } from "./product/GpsProductCard";
+import { VehiclesCard } from "./product/VehiclesCard";
 import { hiddenEverywhere, useProductForm } from "./product/useProductForm";
 import { HistoryList } from "./products/HistoryList";
 import { linkWarnings } from "./products/labels";
@@ -166,6 +167,7 @@ function ProductEditor({ p, onSaved }: { p: RamProductDetail; onSaved: () => voi
               <ConnectsCard p={p} form={form} />
               <MountingCard p={p} form={form} />
               <DevicesCard form={form} />
+              <VehiclesCard p={p} />
               <PartsCard p={p} />
               <s-section heading="Reason for this update">
                 <s-stack gap="base" ref={reasonRef}>
