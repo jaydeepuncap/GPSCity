@@ -1,0 +1,67 @@
+{
+  "formatVersion": 1,
+  "settings": { "stopAtKits": 3, "showCounts": false },
+  "paths": [
+    {
+      "id": "device",
+      "label": { "en": "Device" },
+      "questions": [
+        { "id": "device_type", "uses": "device.type", "shown": true, "title": { "en": "Select Device Type" }, "autoSelect": true, "notSure": false,
+          "answers": { "sort": "pinned_then_count", "pinned": [], "hidden": [], "labels": {}, "sameAs": { "Fishfinder": "Fish Finder" },
+                       "noValueOption": { "en": "Other devices (type not given by RAM)" } } },
+        { "id": "make", "uses": "device.make", "shown": true, "title": { "en": "Select Make" }, "autoSelect": true, "notSure": false,
+          "answers": { "sort": "az", "pinned": [], "hidden": [], "labels": {} } },
+        { "id": "model", "uses": "device.model", "shown": true, "title": { "en": "Select Make and Model of Your Device" }, "autoSelect": true, "notSure": false,
+          "answers": { "sort": "az", "pinned": [], "hidden": [], "labels": {} } },
+        { "id": "case", "uses": "device.withCase", "shown": true, "title": { "en": "With case or without?" }, "autoSelect": true, "notSure": false,
+          "answers": { "sort": "pinned_then_count", "pinned": [], "hidden": [], "labels": {} } },
+        { "id": "where", "uses": "location.area", "shown": true, "title": { "en": "Where will you mount it?" }, "autoSelect": true,
+          "notSure": true, "notSureLabel": { "en": "Not sure / show all" },
+          "answers": { "sort": "pinned_then_count", "pinned": [], "hidden": [], "labels": {} } },
+        { "id": "spot", "uses": "location.spot", "shown": true, "title": { "en": "Select Exact Spot" }, "autoSelect": true,
+          "notSure": true, "notSureLabel": { "en": "Not sure / show all" },
+          "answers": { "sort": "pinned_then_count", "pinned": [], "hidden": [], "labels": {} } },
+        { "id": "drilling", "uses": "drilling", "shown": true, "title": { "en": "Is drilling OK?" }, "autoSelect": true, "notSure": false,
+          "answers": { "sort": "pinned_then_count", "pinned": [], "hidden": [], "labels": {} } }
+      ]
+    },
+    {
+      "id": "vehicle",
+      "label": { "en": "Vehicle" },
+      "questions": [
+        { "id": "year", "uses": "vehicle.year", "shown": true, "title": { "en": "Select Year" }, "autoSelect": true, "notSure": false,
+          "answers": { "sort": "newest_year", "pinned": [], "hidden": [], "labels": {} } },
+        { "id": "make", "uses": "vehicle.make", "shown": true, "title": { "en": "Select Make" }, "autoSelect": true, "notSure": false,
+          "answers": { "sort": "az", "pinned": [], "hidden": [], "labels": {} } },
+        { "id": "model", "uses": "vehicle.model", "shown": true, "title": { "en": "Select Model" }, "autoSelect": true, "notSure": false,
+          "answers": { "sort": "az", "pinned": [], "hidden": [], "labels": {} } },
+        { "id": "device_type", "uses": "device.type", "shown": true, "title": { "en": "Select Device Type" }, "autoSelect": true, "notSure": false,
+          "answers": { "sort": "pinned_then_count", "pinned": [], "hidden": [], "labels": {}, "sameAs": { "Fishfinder": "Fish Finder" },
+                       "noValueOption": { "en": "Other devices (type not given by RAM)" } } },
+        { "id": "spot", "uses": "location.spot", "shown": true, "title": { "en": "Select Exact Spot" }, "autoSelect": true,
+          "notSure": true, "notSureLabel": { "en": "Not sure / show all" },
+          "answers": { "sort": "pinned_then_count", "pinned": [], "hidden": [], "labels": {} } },
+        { "id": "drilling", "uses": "drilling", "shown": true, "title": { "en": "Is drilling OK?" }, "autoSelect": true, "notSure": false,
+          "answers": { "sort": "pinned_then_count", "pinned": [], "hidden": [], "labels": {} } }
+      ]
+    },
+    {
+      "id": "component",
+      "label": { "en": "Component" },
+      "questions": [
+        { "id": "component_type", "uses": "component.group", "shown": true, "title": { "en": "Select Component Type" }, "autoSelect": true, "notSure": false,
+          "answers": { "sort": "pinned_then_count", "pinned": [], "hidden": [], "labels": {} } },
+        { "id": "size", "uses": "component.size", "shown": true, "title": { "en": "Select Size" }, "autoSelect": true, "notSure": false,
+          "answers": { "sort": "pinned_then_az", "pinned": [], "hidden": [], "labels": {} } },
+        { "id": "length", "uses": "component.length", "shown": true, "title": { "en": "Select Length" }, "autoSelect": true, "notSure": false,
+          "answers": { "sort": "pinned_then_az", "pinned": [], "hidden": [], "labels": {} } }
+      ]
+    }
+  ],
+  "componentGroups": [
+    { "id": "socket_arm", "name": { "en": "Socket Arm" }, "ramLabels": ["Socket Arm"] },
+    { "id": "base", "name": { "en": "Base" }, "ramLabels": ["Base"] },
+    { "id": "ball", "name": { "en": "Ball" }, "ramLabels": ["Ball"] },
+    { "id": "adapter_plate", "name": { "en": "Adapter Plate" }, "ramLabels": ["Adapter Plate"] }
+  ]
+}
