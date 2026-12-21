@@ -237,8 +237,8 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
 - **Product page (R.3):** `/products/ram/<SKU>` (one page per RAM product) and
   `/products/gps/<variant id>` (a GPS City product with no RAM match, with the
   "Link to a RAM product" form). Old `?view=ram:…` / `?view=gps:…` links open them.
-  Cards: Basic information, Connects, Mounting, Devices it fits (add by brand +
-  model, remove with ×), Kit parts, GPS City product (Shopify's product picker,
+  Cards: Basic information, Connects, Mounting, Devices it fits (add by Brand and
+  Model drop-downs from RAM's device list, remove with ×; a note when the list is empty), Kit parts, GPS City product (Shopify's product picker,
   RAM vendors only; or remove the link), Builder (show/hide switch; hiding a part
   warns how many kits it also hides) and History. Edits are not saved until
   **Update**, with one reason for all of them (R.1's update address). While there are

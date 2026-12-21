@@ -1,4 +1,4 @@
-# Dev-store checks: Products redesign (R.1–R.4)
+# Dev-store checks: Products redesign (R.1–R.4, T.1–T.2)
 
 Everything below was checked automatically outside Shopify (on a copy of the
 real data, with the Shopify parts stood in). These items can **only** be checked
@@ -20,7 +20,7 @@ The set-up steps that come before this list are in [`handover-developer.md`](han
 
 | # | Do this | You should see | Pass / Fail |
 |---|---|---|---|
-| 1.1 | Open **Products** | Shopify-style page: buttons at the top right, search box, "Add filter", a table, "Page 1 of N" at the bottom | |
+| 1.1 | Open **Products** | Shopify-style page: buttons at the top right, search box, "Add filter", a table, and a grey bar at the bottom: "N items" on the left, "Page 1/N", arrows and "Go to [ ] Page" on the right | |
 | 1.2 | Press **Add filter** | A small pop-over with three groups (Type, GPS City, Attention) and counts | |
 | 1.3 | Pick a filter | A removable chip under the search box; the list and counts change | |
 | 1.4 | Open any product | Cards in this order: Basic information, Connects, Mounting, Devices it fits, Kit parts (kits only), Reason for this update, GPS City product, Builder, History | |
@@ -82,13 +82,40 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 | 7.2 | **The next day** (the app's access to Shopify lasts about an hour), open **Settings** | "Store access is working and renews automatically" | |
 | 7.3 | Same day, open **Overview** | Last night's product re-check finished without "Shopify access has expired" | |
 
-## 8. Speed (as staff will feel it)
+## 8. Wide tables, page bar and devices (T.1–T.2)
+
+| # | Do this | You should see | Pass / Fail |
+|---|---|---|---|
+| 8.1 | Open **Products** on a normal laptop screen | **No sideways scrollbar** under the table; 8 columns: Product, Type, Connects & mounting, Where it mounts, Fits, GPS City product, Availability, Actions | |
+| 8.2 | Look at a product with a long description | The text wraps onto 2–4 lines under the SKU; places show as chips, one under another when there's no room | |
+| 8.3 | Open **RAM updates**, **Rules and ranking**, **Kit tester** | Their tables use the full width of the page | |
+| 8.4 | Make the window narrow (or open on a phone) | The Products table turns into a list; each item starts with the SKU and description | |
+| 8.5 | Look at the Products page bar | 10 products a page; the back arrow is off on page 1; the right arrow goes to page 2 | |
+| 8.6 | Type **3** in "Go to" and wait a second | Page 3 opens. **If typing does nothing, note it**: the fix is inside the shared page bar and needs Nil's approval | |
+| 8.7 | Type a very big number in "Go to" | The last page opens; the right arrow is off there | |
+| 8.8 | Look at the "Go to" box | A small box, not stretched across the bar | |
+| 8.9 | Open and close each pop-up: **Run RAM update**, **Read products from Shopify**, a row's **Hide** and **Show** | Each closes with ×, Esc and Cancel; nothing stays stuck on screen | |
+| 8.10 | Open **RAM-101U-2461** (or any product with no devices) → "Devices it fits" | A blue note "No devices on the list"; "Add a device" with **Brand** and **Model** drop-downs; Model is off until a brand is chosen; Add is off until both are chosen | |
+| 8.11 | Choose a brand and model, **Add**, write a reason, **Update** | The device shows as a chip; History has the reason; it's still there after reloading | |
+| 8.12 | In **Kit tester**, choose that device | The product can now show for it (unless something else blocks it, such as a hidden part or not sold) | |
+| 8.13 | Open a product with more than 10 devices | A count line, a search box and the device chips; searching narrows them | |
+| 8.14 | Undo 8.11: remove the chip (×), reason, **Update** | The note from 8.10 is back | |
+
+## 9. Speed (as staff will feel it)
 
 | # | Do this | Expected | Pass / Fail |
 |---|---|---|---|
-| 8.1 | List, filters, paging | About a second or less | |
-| 8.2 | Open a product / save an edit | About a second or less | |
-| 8.3 | Link or unlink a GPS City product | 2–3 seconds (every link is checked again) | |
-| 8.4 | Export everything | A few seconds | |
+| 9.1 | List, filters, paging | About a second or less | |
+| 9.2 | Open a product / save an edit | About a second or less | |
+| 9.3 | Link or unlink a GPS City product | 2–3 seconds (every link is checked again) | |
+| 9.4 | Export everything | A few seconds | |
+
+## Known open items (not failures)
+
+- The page bar's two arrow buttons have no hidden names, and the "Go to" box has
+  no label, so screen readers can't say what they are. They're inside the shared
+  page bar (`app/components/Common/Pagination.jsx`); fixing them needs Nil's approval.
+- Shopify's real styling couldn't be loaded in the automatic checks, so the look
+  of every screen is only confirmed here.
 
 Checked by: ____________  Date: ____________
