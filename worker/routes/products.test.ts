@@ -64,8 +64,8 @@ describe("Products list", () => {
     // P.6 (approved by Nil): the "Link problems" count was added; 0 in this made-up data.
     expect(r.json.counts).toEqual({ all: 67, kits: 2, parts: 64, sold: 3, not_sold: 63, gps_only: 1, problems: 0, corrected: 0, hidden: 0 });
     expect(r.json.totals).toEqual({ ramProducts: 66, gpsOnly: 1 });
-    expect(r.json).toMatchObject({ total: 67, page: 1, pageSize: 50, filter: "all", search: "" });
-    expect(r.json.rows).toHaveLength(50);
+    expect(r.json).toMatchObject({ total: 67, page: 1, pageSize: 10, filter: "all", search: "" });
+    expect(r.json.rows).toHaveLength(10);
     expect(skus(r.json).slice(0, 3)).toEqual(["ARM-1", "BASE-1", "BULK-000"]);
     expect(r.json.ramDataFrom).toMatchObject({ fileGeneratedAt: "2026-12-18T02:00:00-08:00" });
     const p2 = await get("/api/products?page=2");

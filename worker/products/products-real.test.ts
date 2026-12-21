@@ -52,9 +52,9 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
     expect(r.counts.gps_only).toBe(571);
     expect(r.counts.sold + r.counts.not_sold).toBe(5117);
     expect(r.totals).toEqual({ ramProducts: 5117, gpsOnly: 571 });
-    expect(r.rows).toHaveLength(50);
-    const last = await timed("last page", () => listProducts(local.db, { page: Math.ceil(5688 / 50) }));
-    expect(last.rows.length).toBe(5688 - 50 * (Math.ceil(5688 / 50) - 1));
+    expect(r.rows).toHaveLength(10);
+    const last = await timed("last page", () => listProducts(local.db, { page: Math.ceil(5688 / 10) }));
+    expect(last.rows.length).toBe(5688 - 10 * (Math.ceil(5688 / 10) - 1));
     expect(last.rows.every((x) => x.kind === "gps")).toBe(true);
   }, 120_000);
 

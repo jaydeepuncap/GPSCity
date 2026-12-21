@@ -23,7 +23,7 @@ import type { CleanProduct } from "../import/normalise";
 
 export const FILTERS = ["all", "kits", "parts", "sold", "not_sold", "gps_only", "problems", "corrected", "hidden"] as const;
 export type Filter = (typeof FILTERS)[number];
-export const PAGE_SIZE = 50;
+export const PAGE_SIZE = 10;
 
 /**
  * Combined filters (R.1, approved by Nil): three groups of choices. Choices in
