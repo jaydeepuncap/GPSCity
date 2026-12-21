@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { TextField } from "../components/TextField";
 import { ErrorState, OutsideAdmin } from "../components/states";
-import { Modal } from "../components/ui";
+import Modal from "../components/ui/modal";
 import { apiGet, apiSend, inShopifyAdmin, toast } from "../lib/api";
 import { num, when } from "../lib/format";
 import { ReadProducts } from "./overview/ReadProducts";
