@@ -1,22 +1,32 @@
 // One table row per product on the Products screen (approved design, P.4).
-// Columns: RAM SKU · Description · Type · Connects · Mounting · Where it mounts ·
-// Fits · GPS City product · Availability · Actions (R.2: View / Edit / Hide icons;
-// R.3: View and Edit open the product's own page; they are real links).
+// Columns (T.2, 8 so the table fits the page): Product (RAM SKU, description,
+// badges) · Type · Connects & mounting · Where it mounts · Fits · GPS City product ·
+// Availability · Actions (R.2: View / Edit / Hide icons; R.3: View and Edit open
+// the product's own page; they are real links).
 
+import type { ReactNode } from "react";
 import { AVAILABILITY, HOW_LINKED, ballText, hiddenText, linkWarnings, locationText, plural, shorten } from "./labels";
 import type { ProductRow } from "./types";
 
 /** How many "where it mounts" places to show before "+ N more". */
 const MAX_PLACES = 3;
 
+/**
+ * Lets long text in a cell wrap onto more lines, between a narrowest and widest
+ * width, so the table fits the page instead of scrolling sideways. Shopify's
+ * components can't be styled inside, but app-owned wrappers around them can
+ * (shopify.dev, "Migrate from Polaris React to Polaris web components").
+ */
+function Wrap({ min, max, children }: { min: string; max: string; children: ReactNode }) {
+  return <div style={{ whiteSpace: "normal", overflowWrap: "anywhere", minInlineSize: min, maxInlineSize: max }}>{children}</div>;
+}
+
 export function ProductTableHeader() {
   return (
     <s-table-header-row>
-      <s-table-header listSlot="primary">RAM SKU</s-table-header>
-      <s-table-header listSlot="secondary">Description</s-table-header>
+      <s-table-header listSlot="primary">Product</s-table-header>
       <s-table-header listSlot="labeled">Type</s-table-header>
-      <s-table-header listSlot="labeled">Connects</s-table-header>
-      <s-table-header listSlot="labeled">Mounting</s-table-header>
+      <s-table-header listSlot="labeled">Connects &amp; mounting</s-table-header>
       <s-table-header listSlot="labeled">Where it mounts</s-table-header>
       <s-table-header listSlot="labeled" format="numeric">
         Fits
@@ -42,50 +52,48 @@ export function ProductTableRow({ row, actions }: { row: ProductRow; actions: Ro
   const problem = linkWarnings(row.linked).length > 0;
   const name = ram ? row.sku! : row.title ?? "this GPS City product";
   return (
-    <s-table-row>
+    <s-table-row accessibilityLabel={name}>
       <s-table-cell>
-        <s-stack gap="small-300">
-          {ram ? (
-            <s-link href={actions.href} data-sku={row.sku}>
-              {row.sku}
-            </s-link>
-          ) : (
-            <s-text type="strong">—</s-text>
-          )}
-          {(row.corrected || hidden || row.isLegacy || !ram || problem) && (
-            <s-stack direction="inline" gap="small-300">
-              {!ram && <s-badge tone="info">GPS City only</s-badge>}
-              {problem && <s-badge tone="critical">Link problem</s-badge>}
-              {row.corrected && <s-badge tone="info">Corrected</s-badge>}
-              {hidden && <s-badge tone="neutral">{hidden}</s-badge>}
-              {row.isLegacy && <s-badge tone="neutral">Legacy</s-badge>}
-            </s-stack>
-          )}
-        </s-stack>
+        <Wrap min="120px" max="300px">
+          <s-stack gap="small-300">
+            {ram ? (
+              <s-link href={actions.href} data-sku={row.sku}>
+                {row.sku}
+              </s-link>
+            ) : (
+              <s-text type="strong">—</s-text>
+            )}
+            <s-text data-cell="description">{shorten(row.title)}</s-text>
+            {(row.corrected || hidden || row.isLegacy || !ram || problem) && (
+              <s-stack direction="inline" gap="small-300">
+                {!ram && <s-badge tone="info">GPS City only</s-badge>}
+                {problem && <s-badge tone="critical">Link problem</s-badge>}
+                {row.corrected && <s-badge tone="info">Corrected</s-badge>}
+                {hidden && <s-badge tone="neutral">{hidden}</s-badge>}
+                {row.isLegacy && <s-badge tone="neutral">Legacy</s-badge>}
+              </s-stack>
+            )}
+          </s-stack>
+        </Wrap>
       </s-table-cell>
-      <s-table-cell>{shorten(row.title)}</s-table-cell>
       <s-table-cell>{row.typeLabel}</s-table-cell>
       <s-table-cell>
-        {ram ? (
-          <s-stack gap="small-300">
-            <s-text>{ballText(row.ballSize)}</s-text>
-            {row.holePatterns.length > 0 && <s-text color="subdued">{row.holePatterns.join(", ")}</s-text>}
-          </s-stack>
-        ) : (
-          "—"
-        )}
+        <Wrap min="100px" max="220px">
+          <ConnectsMounting row={row} />
+        </Wrap>
       </s-table-cell>
       <s-table-cell>
-        <Mounting row={row} />
-      </s-table-cell>
-      <s-table-cell>
-        <Places row={row} />
+        <Wrap min="100px" max="240px">
+          <Places row={row} />
+        </Wrap>
       </s-table-cell>
       <s-table-cell>
         <Fits row={row} />
       </s-table-cell>
       <s-table-cell>
-        <GpsProduct row={row} />
+        <Wrap min="110px" max="260px">
+          <GpsProduct row={row} />
+        </Wrap>
       </s-table-cell>
       <s-table-cell>
         <s-badge tone={avail.tone}>{avail.label}</s-badge>
@@ -108,11 +116,20 @@ export function ProductTableRow({ row, actions }: { row: ProductRow; actions: Ro
   );
 }
 
-function Mounting({ row }: { row: ProductRow }) {
+/** Ball size and hole patterns (how it connects), then how it mounts. */
+function ConnectsMounting({ row }: { row: ProductRow }) {
   if (row.kind !== "ram") return <>—</>;
   return (
     <s-stack gap="small-300">
-      {row.mountMethods.length > 0 ? <s-text>{row.mountMethods.join(", ")}</s-text> : <s-text color="subdued">Not given</s-text>}
+      <s-text data-cell="connects">{ballText(row.ballSize)}</s-text>
+      {row.holePatterns.length > 0 && <s-text color="subdued">{row.holePatterns.join(", ")}</s-text>}
+      {row.mountMethods.length > 0 ? (
+        <s-text data-cell="mounting">{row.mountMethods.join(", ")}</s-text>
+      ) : (
+        <s-text color="subdued" data-cell="mounting">
+          Mounting not given
+        </s-text>
+      )}
       {row.drilling === "required" && <s-badge tone="caution">Drilling needed</s-badge>}
     </s-stack>
   );
