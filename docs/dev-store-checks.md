@@ -118,6 +118,11 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 | 8.30 | Choose **A specific device**, brand **Cobra** | Models read e.g. "25 LTD — no complete kits, 1 part" and "ESD 7570 — 2 complete kits" (no "(0 kits)") | |
 | 8.31 | Switch to **Only a device type**, choose **Phone**, press **Test** | Brand and model disappear; results are for any phone. Press Test with no type chosen: "Choose a device type first." | |
 | 8.32 | Choose **Their vehicle** | Brand, model, year and an optional **Device type** ("Any device"); no "How does the shopper choose…" box | |
+| 8.33 | Open **RAM-B-138-GDS-DOCK-V1CPU** → Devices it fits | First line: **Device type [Phone]** "From RAM. Used when a shopper picks only a device type…"; then the devices under **Phone · 4** | |
+| 8.34 | In "Add a device" choose brand **Apple** | Models show their type, e.g. "iPad (10th Gen) — Tablet", "iPhone 15 — Phone". Add an iPad: it appears under a new **Tablet · 1** group. Then press **Discard** in the save bar | |
+| 8.35 | Open **RAM-107BU** (a device type but no device list) | Device type [Fish Finder/Chartplotter]; a blue box "No specific devices listed … still shows when a shopper picks only a device type" | |
+| 8.36 | Open **RAP-SB-178-300U** (a kit without its own type) | Device type [GPS] "Taken from its holder RAP-300U…" | |
+| 8.37 | Open **RAM-101B2-TAB20U** and search **tablet** | "35 of 67 devices match." and only the **Tablet** group | |
 
 ## 9. Speed (as staff will feel it)
 

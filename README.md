@@ -244,8 +244,11 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
 - **Product page (R.3):** `/products/ram/<SKU>` (one page per RAM product) and
   `/products/gps/<variant id>` (a GPS City product with no RAM match, with the
   "Link to a RAM product" form). Old `?view=ram:…` / `?view=gps:…` links open them.
-  Cards: Basic information, Connects, Mounting, Devices it fits (add by Brand and
-  Model drop-downs from RAM's device list, remove with ×; a note when the list is empty), Vehicles it fits (RAM's list,
+  Cards: Basic information, Connects, Mounting, Devices it fits (first the product's
+  read-only **Device type**: RAM's own, its holder's for a kit without one, or "Not given";
+  then the devices grouped by their own type, e.g. "Phone · 4", search also finds a type;
+  add by Brand and Model drop-downs from RAM's device list, models show their type, e.g.
+  "iPad (10th Gen) — Tablet"; remove with ×; a note when the list is empty), Vehicles it fits (RAM's list,
   read-only: one line per model with its years and a Best fit badge; search
   understands years), Kit parts, GPS City product (Shopify's product picker,
   RAM vendors only; or remove the link), Builder (show/hide switch; hiding a part

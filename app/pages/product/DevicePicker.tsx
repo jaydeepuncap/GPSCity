@@ -66,7 +66,8 @@ export function DevicePicker({ onList, onAdd }: { onList: Array<{ make: string; 
           onChange={setModel}
           options={[
             { value: NONE, label: !make ? "Choose a brand first" : models.length === 0 ? "All this brand's models are on the list" : "Choose a model…" },
-            ...models.map((d) => ({ value: d.model, label: d.model })),
+            // The device's own type from RAM, so an iPad can't be mistaken for an iPhone.
+            ...models.map((d) => ({ value: d.model, label: d.types?.length ? `${d.model} — ${d.types.join(", ")}` : d.model })),
           ]}
         />
         <s-button onClick={add} disabled={!chosen || undefined} data-action="add-device">

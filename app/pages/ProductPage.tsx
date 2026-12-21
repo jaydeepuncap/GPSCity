@@ -166,7 +166,7 @@ function ProductEditor({ p, onSaved }: { p: RamProductDetail; onSaved: () => voi
               <BasicCard p={p} />
               <ConnectsCard p={p} form={form} />
               <MountingCard p={p} form={form} />
-              <DevicesCard form={form} />
+              <DevicesCard p={p} form={form} />
               <VehiclesCard p={p} />
               <PartsCard p={p} />
               <s-section heading="Reason for this update">

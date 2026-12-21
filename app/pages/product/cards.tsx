@@ -205,24 +205,68 @@ export function MountingCard({ p, form }: { p: RamProductDetail; form: ProductFo
   );
 }
 
-export function DevicesCard({ form }: { form: ProductForm }) {
+/** Group name for a device: its own type(s) from RAM, e.g. "Phone" or "GPS / Phone". */
+const NO_TYPE = "Type not given";
+const deviceGroup = (types: string[]) => (types.length ? [...types].sort((a, b) => a.localeCompare(b)).join(" / ") : NO_TYPE);
+
+/** The product's device type (read-only): RAM's own, its holders', or none. */
+function DeviceTypeLine({ t }: { t: RamProductDetail["deviceTypes"] }) {
+  const example = t.value[0] ?? "Phone";
+  const note =
+    t.source === "ram"
+      ? `From RAM. Used when a shopper picks only a device type (e.g. "${example}") without a model.`
+      : t.source === "inherited"
+        ? `Taken from its holder ${t.from.join(", ")} (RAM gives this kit no type of its own). Used when a shopper picks only a device type (e.g. "${example}").`
+        : `RAM gives no device type, so this won't show when a shopper picks only a device type (e.g. "Phone") without a model.`;
+  return (
+    <s-stack gap="small-300" data-device-type={t.source}>
+      <s-stack direction="inline" gap="small-200" alignItems="center">
+        <s-text type="strong">Device type</s-text>
+        {t.value.length ? t.value.map((x) => <s-badge key={x}>{x}</s-badge>) : <s-badge tone="warning">Not given</s-badge>}
+      </s-stack>
+      <s-text color="subdued">{note} It can't be changed here.</s-text>
+    </s-stack>
+  );
+}
+
+export function DevicesCard({ p, form }: { p: RamProductDetail; form: ProductForm }) {
   const v = form.values;
   const [search, setSearch] = useState("");
   const onSearch = useCallback((x: string) => setSearch(x), []);
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = v.devices.map((d, i) => ({ d, i })).filter(({ d }) => words.every((w) => `${d.make} ${d.model}`.toLowerCase().includes(w)));
+  // Search matches the brand, the model and the device's type (e.g. "tablet").
+  const matches = v.devices
+    .map((d, i) => ({ d, i }))
+    .filter(({ d }) => words.every((w) => `${d.make} ${d.model} ${(d.types ?? []).join(" ")}`.toLowerCase().includes(w)));
   const shown = matches.slice(0, SHOW_DEVICES);
+  // Grouped by each device's own type, A–Z, "Type not given" last; counts are for all matches.
+  const groupCount = new Map<string, number>();
+  for (const { d } of matches) groupCount.set(deviceGroup(d.types ?? []), (groupCount.get(deviceGroup(d.types ?? [])) ?? 0) + 1);
+  const groups = [...new Set(shown.map(({ d }) => deviceGroup(d.types ?? [])))].sort((a, b) =>
+    a === NO_TYPE ? 1 : b === NO_TYPE ? -1 : a.localeCompare(b),
+  );
   const changed = form.fieldChanges.devices !== undefined && form.fieldChanges.devices !== null;
   const total = v.devices.length;
   // The search box only helps on a long list (kept while a search is typed, so it's never a hidden filter).
   const searchable = total > SEARCH_FROM || search.trim() !== "";
+  const types = p.deviceTypes.value;
   return (
     <s-section heading="Devices it fits">
       <s-stack gap="base">
+        <DeviceTypeLine t={p.deviceTypes} />
+        <s-divider />
         {total === 0 ? (
-          <s-banner tone="info" heading="No devices on the list" data-no-devices>
-            <s-paragraph>This product won't show when a shopper picks a specific device. It can still show when they search by vehicle or don't pick a device.</s-paragraph>
-          </s-banner>
+          types.length ? (
+            <s-banner tone="info" heading="No specific devices listed" data-no-devices>
+              <s-paragraph>
+                It still shows when a shopper picks only a device type ({types.join(" or ")}). It won't show when they pick a specific device (brand and model).
+              </s-paragraph>
+            </s-banner>
+          ) : (
+            <s-banner tone="info" heading="No devices on the list" data-no-devices>
+              <s-paragraph>This product won't show when a shopper picks a specific device. It can still show when they search by vehicle or don't pick a device.</s-paragraph>
+            </s-banner>
+          )
         ) : (
           <s-stack gap="small-200">
             <s-text color="subdued" data-devices-count>
@@ -232,11 +276,22 @@ export function DevicesCard({ form }: { form: ProductForm }) {
                   ? `Showing ${num(SHOW_DEVICES)} of ${plural(total, "device")}. Search to find the rest.`
                   : `${plural(total, "device")}.`}
             </s-text>
-            {searchable && <TextField label="Search the devices" value={search} onChange={onSearch} placeholder="e.g. iPhone 15" />}
-            <s-stack direction="inline" gap="small-200" data-field="devices">
+            {searchable && <TextField label="Search the devices" value={search} onChange={onSearch} placeholder="e.g. iPhone 15 or tablet" />}
+            <s-stack gap="base" data-field="devices">
               {shown.length === 0 && <s-text color="subdued">No device matches.</s-text>}
-              {shown.map(({ d, i }) => (
-                <RemovableChip key={`${d.make}|${d.model}|${i}`} label={`${d.make} ${d.model}`} onRemove={() => form.set("devices", v.devices.filter((_, j) => j !== i))} />
+              {groups.map((g) => (
+                <s-stack key={g} gap="small-200" data-device-group={g}>
+                  <s-text type="strong">
+                    {g} · {num(groupCount.get(g) ?? 0)}
+                  </s-text>
+                  <s-stack direction="inline" gap="small-200">
+                    {shown
+                      .filter(({ d }) => deviceGroup(d.types ?? []) === g)
+                      .map(({ d, i }) => (
+                        <RemovableChip key={`${d.make}|${d.model}|${i}`} label={`${d.make} ${d.model}`} onRemove={() => form.set("devices", v.devices.filter((_, j) => j !== i))} />
+                      ))}
+                  </s-stack>
+                </s-stack>
               ))}
             </s-stack>
           </s-stack>
