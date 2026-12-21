@@ -80,9 +80,9 @@ export function TesterResults({ r }: { r: RunResult }) {
           <s-table>
             <s-table-header-row>
               <s-table-header listSlot="primary">Kit</s-table-header>
-              <s-table-header>How it's sold</s-table-header>
-              <s-table-header>Stock</s-table-header>
-              <s-table-header>RAM best fit</s-table-header>
+              <s-table-header listSlot="secondary">How it's sold</s-table-header>
+              <s-table-header listSlot="labeled">Stock</s-table-header>
+              <s-table-header listSlot="labeled">RAM best fit</s-table-header>
             </s-table-header-row>
             <s-table-body>
               {r.ranked.map((c, i) => (
@@ -117,7 +117,7 @@ export function TesterResults({ r }: { r: RunResult }) {
           <s-table>
             <s-table-header-row>
               <s-table-header listSlot="primary">Kit</s-table-header>
-              <s-table-header>Why not</s-table-header>
+              <s-table-header listSlot="inline">Why not</s-table-header>
             </s-table-header-row>
             <s-table-body>
               {r.rejected.slice(0, MAX_REJECTED).map((x) => (

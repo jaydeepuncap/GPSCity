@@ -59,11 +59,11 @@ export function PinsSection({ pins, onChanged }: { pins: RulesResponse["pins"]; 
           <s-table>
             <s-table-header-row>
               <s-table-header listSlot="primary">Kit or part</s-table-header>
-              <s-table-header>What</s-table-header>
-              <s-table-header>Where</s-table-header>
-              <s-table-header>Why</s-table-header>
-              <s-table-header>By</s-table-header>
-              <s-table-header />
+              <s-table-header listSlot="secondary">What</s-table-header>
+              <s-table-header listSlot="labeled">Where</s-table-header>
+              <s-table-header listSlot="labeled">Why</s-table-header>
+              <s-table-header listSlot="labeled">By</s-table-header>
+              <s-table-header listSlot="inline" />
             </s-table-header-row>
             <s-table-body>
               {pins.map((p) => (

@@ -30,15 +30,15 @@ export function Rules() {
     setRanking(data.data.ranking.map((r) => r.id));
   }, [data.status === "ready" ? data.data : null]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (data.status === "outside") return <s-page heading="Rules and ranking"><OutsideAdmin /></s-page>;
+  if (data.status === "outside") return <s-page inlineSize="large" heading="Rules and ranking"><OutsideAdmin /></s-page>;
   if (data.status === "loading" || !rules || !ranking) {
     return (
-      <s-page heading="Rules and ranking">
+      <s-page inlineSize="large" heading="Rules and ranking">
         {data.status === "error" ? <ErrorState message={data.message} onRetry={data.reload} /> : <Loading what="Loading rules and ranking…" />}
       </s-page>
     );
   }
-  if (data.status === "error") return <s-page heading="Rules and ranking"><ErrorState message={data.message} onRetry={data.reload} /></s-page>;
+  if (data.status === "error") return <s-page inlineSize="large" heading="Rules and ranking"><ErrorState message={data.message} onRetry={data.reload} /></s-page>;
 
   const d = data.data;
   const label = (id: string) => d.rankingSteps.find((s) => s.id === id)?.label ?? id;
@@ -71,7 +71,7 @@ export function Rules() {
   };
 
   return (
-    <s-page heading="Rules and ranking">
+    <s-page inlineSize="large" heading="Rules and ranking">
       {message && (
         <s-banner tone="success">
           <s-paragraph>{message}</s-paragraph>

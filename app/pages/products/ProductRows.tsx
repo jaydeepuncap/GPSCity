@@ -23,7 +23,7 @@ export function ProductTableHeader() {
       </s-table-header>
       <s-table-header listSlot="labeled">GPS City product</s-table-header>
       <s-table-header listSlot="inline">Availability</s-table-header>
-      <s-table-header>Actions</s-table-header>
+      <s-table-header listSlot="inline">Actions</s-table-header>
     </s-table-header-row>
   );
 }

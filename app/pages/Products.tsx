@@ -165,7 +165,7 @@ export function Products() {
 
   if (!inShopifyAdmin()) {
     return (
-      <s-page heading="Products">
+      <s-page inlineSize="large" heading="Products">
         <OutsideAdmin />
       </s-page>
     );
@@ -175,7 +175,7 @@ export function Products() {
   const anyFilter = GROUP_ORDER.some((g) => groups[g].length > 0);
 
   return (
-    <s-page heading="Products">
+    <s-page inlineSize="large" heading="Products">
       <s-button slot="primary-action" icon="import" onClick={() => openDialog({ kind: "shopify" })} data-action="shopify">
         Read products from Shopify
       </s-button>

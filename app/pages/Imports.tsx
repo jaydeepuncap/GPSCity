@@ -12,7 +12,7 @@ export function Imports() {
   const [selected, setSelected] = useState<string | null>(null);
 
   return (
-    <s-page heading="RAM updates">
+    <s-page inlineSize="large" heading="RAM updates">
       {list.status === "outside" && <OutsideAdmin />}
       <s-section heading="Run an import now">
         <RunImport onDone={list.reload} />
@@ -26,12 +26,12 @@ export function Imports() {
           <s-table>
             <s-table-header-row>
               <s-table-header listSlot="primary">Started</s-table-header>
-              <s-table-header>Result</s-table-header>
-              <s-table-header>File</s-table-header>
-              <s-table-header>Products</s-table-header>
-              <s-table-header>Added / changed / removed</s-table-header>
-              <s-table-header>By</s-table-header>
-              <s-table-header />
+              <s-table-header listSlot="secondary">Result</s-table-header>
+              <s-table-header listSlot="labeled">File</s-table-header>
+              <s-table-header listSlot="labeled" format="numeric">Products</s-table-header>
+              <s-table-header listSlot="labeled">Added / changed / removed</s-table-header>
+              <s-table-header listSlot="labeled">By</s-table-header>
+              <s-table-header listSlot="inline" />
             </s-table-header-row>
             <s-table-body>
               {list.data.imports.map((i) => {

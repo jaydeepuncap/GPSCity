@@ -19,7 +19,7 @@ export function Tester() {
   };
 
   return (
-    <s-page heading="Kit tester">
+    <s-page inlineSize="large" heading="Kit tester">
       {choices.status === "outside" && <OutsideAdmin />}
       {choices.status === "loading" && <Loading what="Loading RAM's devices, vehicles and locations…" />}
       {choices.status === "error" && <ErrorState message={choices.message} onRetry={choices.reload} />}
