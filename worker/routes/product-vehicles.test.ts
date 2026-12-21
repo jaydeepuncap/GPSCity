@@ -57,3 +57,11 @@ test("a product with no vehicles gets an empty list", async () => {
   expect(r.status).toBe(200);
   expect(r.json.product.vehicles).toEqual([]);
 });
+
+test("the Products list counts one per vehicle model, not RAM's rows", async () => {
+  // KIT-V has 5 rows (Truck A twice for a gap in years, once more as best fit) but 3 vehicles.
+  const r = await get("/api/products?search=KIT-V");
+  expect(r.status).toBe(200);
+  expect(r.json.rows.find((x: any) => x.sku === "KIT-V")).toMatchObject({ vehicleCount: 3 });
+  expect((await get("/api/products?search=PART-NONE")).json.rows.find((x: any) => x.sku === "PART-NONE")).toMatchObject({ vehicleCount: 0 });
+});

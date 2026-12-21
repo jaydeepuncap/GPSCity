@@ -26,6 +26,16 @@ export type Filter = (typeof FILTERS)[number];
 export const PAGE_SIZE = 10;
 
 /**
+ * How many vehicles a product fits: one per vehicle model (brand + model, cars
+ * and motorcycles apart). RAM's data has a second row for a "best fit" vehicle
+ * and one row per year range, so counting rows would count some vehicles twice.
+ * Same rule as the product page's Vehicles card.
+ */
+export function countVehicles(vehicles: Array<{ make: string; model: string; kind: string }>): number {
+  return new Set(vehicles.map((v) => `${v.kind}|${v.make}|${v.model}`)).size;
+}
+
+/**
  * Combined filters (R.1, approved by Nil): three groups of choices. Choices in
  * the SAME group are "any of these" (OR); different groups must ALL match (AND).
  * The SQL fragments are fixed here; the request only picks keys from this list.
@@ -450,7 +460,7 @@ export function toRow(r: KeyRow, ctx: RowContext): ProductRow {
     drilling: part?.drilling.value ?? null,
     locations: (part?.locations.value ?? []).map((l) => ({ area: l.area, spot: l.spot })),
     deviceCount: part?.devices.value.length ?? 0,
-    vehicleCount: part?.vehicles.length ?? 0,
+    vehicleCount: countVehicles(part?.vehicles ?? []),
     linked,
     availability: availabilityOf(linked),
     corrected: r.corrected === 1,
