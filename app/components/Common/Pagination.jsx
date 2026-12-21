@@ -54,6 +54,7 @@ const Pagination = ({ currentPage, onPageChange, paginationState, disabled, bord
         {
             label: '',
             icon: 'arrow-left',
+            accessibilityLabel: 'Previous page',
             onClick: () => onUpdatePage('PREV'),
             disabled: disabled || !hasPrevious,
             variant: 'secondary',
@@ -62,6 +63,7 @@ const Pagination = ({ currentPage, onPageChange, paginationState, disabled, bord
         {
             label: '',
             icon: 'arrow-right',
+            accessibilityLabel: 'Next page',
             onClick: () => onUpdatePage('NEXT'),
             disabled: disabled || !hasNext,
             variant: 'secondary',
@@ -76,7 +78,7 @@ const Pagination = ({ currentPage, onPageChange, paginationState, disabled, bord
                 <Stack direction="inline" gap="small-300" justifyContent="center" alignItems="center" alignContent="center">
                     <Text type='strong'>Page {currentPage}/{paginationState?.totalPages}</Text>
                     {(PAGINATION_BUTTONS || []).map((button, index) => (
-                        <Button key={`${index}_${button.name}`} onClick={button.onClick} disabled={button.disabled} icon={button.icon} variant={'secondary'} name={button.name}>
+                        <Button key={`${index}_${button.name}`} accessibilityLabel={button.accessibilityLabel} onClick={button.onClick} disabled={button.disabled} icon={button.icon} variant={'secondary'} name={button.name}>
                             {button.label ? button.label : ''}
                         </Button>
                     ))}
@@ -86,6 +88,8 @@ const Pagination = ({ currentPage, onPageChange, paginationState, disabled, bord
                     <Text>Go to</Text>
                     <div className='PaginationGoTOPage'>
                         <NumberField
+                            label="Go to page"
+                            labelAccessibilityVisibility="exclusive"
                             autoComplete="off"
                             value={String(tempPage || '')}
                             onChange={(e) => setTempPage(e?.target?.value)}

@@ -100,6 +100,7 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 | 8.12 | In **Kit tester**, choose that device | The product can now show for it (unless something else blocks it, such as a hidden part or not sold) | |
 | 8.13 | Open a product with more than 10 devices | A count line, a search box and the device chips; searching narrows them | |
 | 8.14 | Undo 8.11: remove the chip (×), reason, **Update** | The note from 8.10 is back | |
+| 8.15 | On a Mac, switch on VoiceOver (**Cmd+F5**) and press **Tab** through the Products page bar | It says "Previous page, button", "Next page, button" and "Go to page" for the box. Switch VoiceOver off with Cmd+F5 again | |
 
 ## 9. Speed (as staff will feel it)
 
@@ -112,9 +113,6 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 
 ## Known open items (not failures)
 
-- The page bar's two arrow buttons have no hidden names, and the "Go to" box has
-  no label, so screen readers can't say what they are. They're inside the shared
-  page bar (`app/components/Common/Pagination.jsx`); fixing them needs Nil's approval.
 - Shopify's real styling couldn't be loaded in the automatic checks, so the look
   of every screen is only confirmed here.
 
