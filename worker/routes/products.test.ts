@@ -68,9 +68,12 @@ describe("Products list", () => {
     expect(r.json.rows).toHaveLength(10);
     expect(skus(r.json).slice(0, 3)).toEqual(["ARM-1", "BASE-1", "BULK-000"]);
     expect(r.json.ramDataFrom).toMatchObject({ fileGeneratedAt: "2026-12-18T02:00:00-08:00" });
+    // 10 a page (approved change): 67 made-up products make 7 pages.
     const p2 = await get("/api/products?page=2");
-    expect(skus(p2.json)).toEqual([...Array.from({ length: 12 }, (_, i) => `BULK-${String(48 + i).padStart(3, "0")}`), "HOLDER-1", "KIT-1", "KIT-2", "PLATE-1", V(3)]);
-    expect((await get("/api/products?page=3")).json.rows).toEqual([]);
+    expect(skus(p2.json)).toEqual(Array.from({ length: 10 }, (_, i) => `BULK-${String(8 + i).padStart(3, "0")}`));
+    const p7 = await get("/api/products?page=7");
+    expect(skus(p7.json)).toEqual(["BULK-058", "BULK-059", "HOLDER-1", "KIT-1", "KIT-2", "PLATE-1", V(3)]);
+    expect((await get("/api/products?page=8")).json.rows).toEqual([]);
   });
 
   test("each row shows the values in use and the GPS City product, with the right badge", async () => {
