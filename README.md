@@ -288,10 +288,12 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   The older single-change addresses still work: `/api/parts/:sku/corrections`,
   `/api/matching/manual-link`, `/api/rules/pins`.
 
-**Deploy order:** run the database migrations **0001–0004 before** deploying this
+**Deploy order:** run the database migrations **0001–0005 before** deploying this
 code (`npm run db:migrate:development:remote`, then `npm run deploy:development`).
 Migration 0004 moves the old `shopify_products` rows into products + variants and
-backfills history; the code expects the new tables.
+backfills history; the code expects the new tables. Migration 0005 adds two empty
+tables for the question flow (published versions and the staff draft); the
+approved default steps are saved as version 1 the first time the Builder needs them.
 
 **Testing locally with real files** (never committed; see "Client data" above):
 

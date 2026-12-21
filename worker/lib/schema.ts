@@ -467,6 +467,39 @@ export const productHistory = sqliteTable(
   ],
 );
 
+/**
+ * Question flow (R4a, R14): each PUBLISHED version of the Builder's question
+ * list (engine/questions/flow.ts). Never edited or deleted, so any version can
+ * be restored. The highest version number is the one shoppers get; Restore
+ * makes a draft, and publishing it adds a new version.
+ */
+export const questionFlowVersions = sqliteTable("question_flow_versions", {
+  version: integer("version").primaryKey(), // 1, 2, 3...
+  flowJson: text("flow_json").notNull(),
+  summary: text("summary").notNull(), // plain English: what changed
+  publishedBy: text("published_by").notNull(), // Shopify staff user id (ID token "sub"), or "system"
+  publishedAt: integer("published_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+  restoredFrom: integer("restored_from"), // version it was restored from, if any
+});
+
+/**
+ * The one draft of the question list staff are editing (row id 1). Shoppers
+ * never see it. `revision` goes up by one on every save, so two people can't
+ * overwrite each other's changes without noticing.
+ */
+export const questionFlowDraft = sqliteTable("question_flow_draft", {
+  id: integer("id").primaryKey(), // always 1
+  flowJson: text("flow_json").notNull(),
+  basedOnVersion: integer("based_on_version").notNull(),
+  revision: integer("revision").notNull().default(1),
+  updatedBy: text("updated_by").notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+});
+
 export const schema = {
   shops,
   webhookEvents,
@@ -488,6 +521,8 @@ export const schema = {
   productSyncs,
   pinsHides,
   productHistory,
+  questionFlowVersions,
+  questionFlowDraft,
 };
 export type ShopRow = typeof shops.$inferSelect;
 export type NewShopRow = typeof shops.$inferInsert;

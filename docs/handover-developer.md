@@ -79,9 +79,9 @@ store." This is on purpose: the app fails closed. Leave production's value (unde
 
 ### 5. Database changes, then the code
 
-The database changes (migrations `0001`–`0004` in `migrations/`) must be applied
+The database changes (migrations `0001`–`0005` in `migrations/`) must be applied
 **before** the new code is deployed: migration `0004` moves product rows into
-new tables that the code expects.
+new tables that the code expects; `0005` adds the question flow tables (empty).
 
 ```bash
 npm run db:migrate:development:remote
