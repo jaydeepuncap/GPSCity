@@ -256,6 +256,20 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   the list with the same search and filters. Code: `app/pages/ProductPage.tsx`,
   `app/pages/product/`, `app/pages/GpsProductPage.tsx`. A link change takes 2–3 s
   on real data (every link is checked again).
+- **Rules and ranking:** `/rules`. A "How this page works" box, then numbered
+  sections: 1. How parts connect (the 3 connection rules), 2. Ranking order (a
+  table: each step, what it does, Move up / Move down / Remove; RAM SKU is always
+  last), 3. Check before saving (the 20 devices with the most kits) and 3b. one
+  shopper's question. Each check's result shows under its button as "Now (saved
+  settings)" beside "With your changes" (1st/2nd/3rd, SKU, product name, badges
+  New in top 3 / Was 2nd / Drops out; "Out of date" after a later change).
+  Changes wait for Shopify's save bar (Save / Discard); pins and hides at the
+  bottom are saved straight away and keep any unsaved rule or ranking changes.
+  The shopper questions (shared with the Kit tester) ask for a specific device
+  (brand and model) or only a device type, never both; lists say "N complete
+  kits" or "no complete kits, N parts". Code: `app/pages/Rules.tsx`,
+  `app/pages/rules/`, `app/pages/tester/TesterForm.tsx`; preview address
+  `POST /api/rules/preview` (`{ rules?, ranking?, answers?, sample?: false }`).
 - **Final checks (R.4):** on a copy of the real data the Export matched the list
   for 10 filter mixes (5,688 rows for everything), with no cell able to run as a
   formula; list ~0.3 s, product page ~0.1 s, an edit ~0.2 s, a link change ~1.3 s,
