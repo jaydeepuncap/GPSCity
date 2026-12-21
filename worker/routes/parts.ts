@@ -52,6 +52,65 @@ export async function loadProducts(db: D1Database, importId: string, skus: strin
   return out;
 }
 
+/** Every SKU inside these products, opening kits inside kits level by level
+ *  (at most 10 levels), so a kit's parts are the same ones the Builder sees. */
+async function loadNested(db: D1Database, importId: string, start: Map<string, CleanProduct>): Promise<Map<string, CleanProduct>> {
+  const all = new Map(start);
+  const asked = new Set(start.keys());
+  let next = [...start.values()].flatMap((p) => p.components);
+  for (let level = 0; level < 10; level++) {
+    const todo = [...new Set(next)].filter((s) => !asked.has(s));
+    if (!todo.length) break;
+    todo.forEach((s) => asked.add(s));
+    const found = await loadProducts(db, importId, todo);
+    for (const [k, v] of found) all.set(k, v);
+    next = [...found.values()].flatMap((p) => p.components);
+  }
+  return all;
+}
+
+/** Staff corrections in use for these SKUs, oldest first (as the Builder applies them). */
+async function activeCorrections(db: D1Database, skus: string[]): Promise<CorrectionInput[]> {
+  const out: CorrectionInput[] = [];
+  for (let i = 0; i < skus.length; i += 50) {
+    const chunk = skus.slice(i, i + 50);
+    const rows = await db
+      .prepare(`SELECT id, sku, field, value_json FROM corrections WHERE undone_at IS NULL AND sku IN (${chunk.map(() => "?").join(",")}) ORDER BY created_at, rowid`)
+      .bind(...chunk)
+      .all<{ id: string; sku: string; field: string; value_json: string }>();
+    for (const r of rows.results) {
+      try {
+        out.push({ id: r.id, sku: r.sku, field: r.field as CorrectableField, value: JSON.parse(r.value_json) });
+      } catch {
+        /* unreadable value: skipped, as the Builder does */
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The device type(s) the Builder uses when a shopper picks only a type (e.g.
+ * "Phone"): RAM's "device" field; for a kit without one, its holders' types
+ * (the same rule as deviceCheck in engine/select.ts). Never guessed: no type
+ * anywhere gives "none".
+ */
+async function deviceTypesInUse(
+  db: D1Database,
+  importId: string,
+  ram: CleanProduct,
+): Promise<{ value: string[]; source: "ram" | "inherited" | "none"; from: string[] }> {
+  if (ram.deviceTypes.length) return { value: ram.deviceTypes, source: "ram", from: [] };
+  if (!ram.components.length) return { value: [], source: "none", from: [] };
+  const all = await loadNested(db, importId, new Map([[ram.sku, ram]]));
+  const catalog = buildCatalog([...all.values()], await activeCorrections(db, [...all.keys()]));
+  const kit = catalog.kits.get(ram.sku);
+  if (!kit) return { value: [], source: "none", from: [] };
+  const holders = kit.leaves.filter((s) => catalog.parts.get(s)?.roles.includes("holder") && catalog.parts.get(s)!.deviceTypes.length);
+  const value = [...new Set(holders.flatMap((s) => catalog.parts.get(s)!.deviceTypes))];
+  return value.length ? { value, source: "inherited", from: holders } : { value: [], source: "none", from: [] };
+}
+
 interface CorrectionRowDb {
   id: string;
   field: string;
@@ -122,6 +181,8 @@ export async function partDetail(db: D1Database, sku: string) {
     vehicles: [...ram.vehicles]
       .sort((a, b) => a.kind.localeCompare(b.kind) || a.make.localeCompare(b.make) || a.model.localeCompare(b.model) || (a.yearFrom ?? 0) - (b.yearFrom ?? 0) || Number(a.best) - Number(b.best))
       .map((v) => ({ make: v.make, model: v.model, yearFrom: v.yearFrom, yearTo: v.yearTo, kind: v.kind, best: v.best })),
+    // What kind of device it's made for (read-only): RAM's own, or its holders'.
+    deviceTypes: await deviceTypesInUse(db, importId, ram),
     soldByGpsCity: (sold?.n ?? 0) > 0,
     fields: [
       field("partTypes", ram.partTypes, part.partTypes),
