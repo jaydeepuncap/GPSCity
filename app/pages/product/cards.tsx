@@ -6,15 +6,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Select } from "../../components/Select";
 import { TextField } from "../../components/TextField";
 import { num, when, who } from "../../lib/format";
+import { plural } from "../products/labels";
 import { useApi } from "../../lib/useApi";
 import { roleText, show, type FieldName } from "../parts/types";
 import type { HideImpact, RamProductDetail } from "../products/types";
-import { ChipField } from "./ChipField";
+import { ChipField, RemovableChip } from "./ChipField";
 import { DevicePicker } from "./DevicePicker";
 import type { ProductForm } from "./useProductForm";
 
 /** How many devices to show as chips before searching. */
 const SHOW_DEVICES = 50;
+/** Show the device search box only when the list is longer than this. */
+const SEARCH_FROM = 10;
 /** How many "listed as a part of" products to list by name. */
 const LIST_USED_IN = 20;
 
@@ -210,35 +213,44 @@ export function DevicesCard({ form }: { form: ProductForm }) {
   const matches = v.devices.map((d, i) => ({ d, i })).filter(({ d }) => words.every((w) => `${d.make} ${d.model}`.toLowerCase().includes(w)));
   const shown = matches.slice(0, SHOW_DEVICES);
   const changed = form.fieldChanges.devices !== undefined && form.fieldChanges.devices !== null;
+  const total = v.devices.length;
+  // The search box only helps on a long list (kept while a search is typed, so it's never a hidden filter).
+  const searchable = total > SEARCH_FROM || search.trim() !== "";
   return (
     <s-section heading="Devices it fits">
       <s-stack gap="base">
-        <TextField label="Search the devices" value={search} onChange={onSearch} placeholder="e.g. iPhone 15" />
-        <s-text color="subdued" data-devices-count>
-          {search.trim()
-            ? `${num(matches.length)} of ${num(v.devices.length)} device${v.devices.length === 1 ? "" : "s"} match.`
-            : v.devices.length > SHOW_DEVICES
-              ? `Showing ${num(SHOW_DEVICES)} of ${num(v.devices.length)} devices. Search to find the rest.`
-              : `${num(v.devices.length)} device${v.devices.length === 1 ? "" : "s"}.`}
-        </s-text>
-        <ChipField
-          label="Devices"
-          name="devices"
-          chips={shown.map(({ d }) => `${d.make} ${d.model}`)}
-          empty={search.trim() ? "No device matches." : "No devices."}
-          onRemove={(k) => {
-            const index = shown[k].i;
-            form.set("devices", v.devices.filter((_, j) => j !== index));
-          }}
-        >
+        {total === 0 ? (
+          <s-banner tone="info" heading="No devices on the list" data-no-devices>
+            <s-paragraph>This product won't show when a shopper picks a specific device. It can still show when they search by vehicle or don't pick a device.</s-paragraph>
+          </s-banner>
+        ) : (
+          <s-stack gap="small-200">
+            <s-text color="subdued" data-devices-count>
+              {search.trim()
+                ? `${num(matches.length)} of ${plural(total, "device")} match.`
+                : total > SHOW_DEVICES
+                  ? `Showing ${num(SHOW_DEVICES)} of ${plural(total, "device")}. Search to find the rest.`
+                  : `${plural(total, "device")}.`}
+            </s-text>
+            {searchable && <TextField label="Search the devices" value={search} onChange={onSearch} placeholder="e.g. iPhone 15" />}
+            <s-stack direction="inline" gap="small-200" data-field="devices">
+              {shown.length === 0 && <s-text color="subdued">No device matches.</s-text>}
+              {shown.map(({ d, i }) => (
+                <RemovableChip key={`${d.make}|${d.model}|${i}`} label={`${d.make} ${d.model}`} onRemove={() => form.set("devices", v.devices.filter((_, j) => j !== i))} />
+              ))}
+            </s-stack>
+          </s-stack>
+        )}
+        <RamSays form={form} field="devices" />
+        <s-stack gap="small-200">
+          <s-text type="strong">Add a device</s-text>
           <DevicePicker
             onList={v.devices}
             onAdd={(d) =>
               !v.devices.some((x) => `${x.make}|${x.model}`.toLowerCase() === `${d.make}|${d.model}`.toLowerCase()) && form.set("devices", [...v.devices, d])
             }
           />
-          <RamSays form={form} field="devices" />
-        </ChipField>
+        </s-stack>
         {changed && (
           <s-banner tone="warning">
             <s-paragraph>Saving replaces RAM's device list for this product. RAM's future changes to it won't show until you use RAM's value again.</s-paragraph>
