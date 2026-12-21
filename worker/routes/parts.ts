@@ -117,6 +117,11 @@ export async function partDetail(db: D1Database, sku: string) {
     roles: part.roles,
     mountMethods: ram.mountMethods,
     armLength: ram.armLength,
+    // RAM's vehicle list, read-only (staff can't correct vehicles). A "best fit"
+    // vehicle comes as its own row; the product page merges them for display.
+    vehicles: [...ram.vehicles]
+      .sort((a, b) => a.kind.localeCompare(b.kind) || a.make.localeCompare(b.make) || a.model.localeCompare(b.model) || (a.yearFrom ?? 0) - (b.yearFrom ?? 0) || Number(a.best) - Number(b.best))
+      .map((v) => ({ make: v.make, model: v.model, yearFrom: v.yearFrom, yearTo: v.yearTo, kind: v.kind, best: v.best })),
     soldByGpsCity: (sold?.n ?? 0) > 0,
     fields: [
       field("partTypes", ram.partTypes, part.partTypes),
