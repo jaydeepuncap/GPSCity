@@ -114,6 +114,10 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 | 8.26 | Change something else (e.g. untick a rule) | An **Out of date** warning above the result; tick it back and the warning goes | |
 | 8.27 | In **3b**, choose a device brand and model, press **Check these answers** | A new section **Result for these answers** appears right under the form: one row with the question in words (e.g. "Apple iPhone 15 Pro · US") and the before/after top 3 | |
 | 8.28 | With unsaved changes still showing, add or remove a **pin or hide** at the bottom | The pin/hide is saved (message at the top), your unsaved ranking stays as it was and the save bar is still there. Then press **Discard** in the bar | |
+| 8.29 | **Kit tester** (and **Rules and ranking** → 3b): look at the questions | "How does the shopper choose their device?" with **A specific device (brand and model)** or **Only a device type, no model**. Only one set of boxes shows at a time | |
+| 8.30 | Choose **A specific device**, brand **Cobra** | Models read e.g. "25 LTD — no complete kits, 1 part" and "ESD 7570 — 2 complete kits" (no "(0 kits)") | |
+| 8.31 | Switch to **Only a device type**, choose **Phone**, press **Test** | Brand and model disappear; results are for any phone. Press Test with no type chosen: "Choose a device type first." | |
+| 8.32 | Choose **Their vehicle** | Brand, model, year and an optional **Device type** ("Any device"); no "How does the shopper choose…" box | |
 
 ## 9. Speed (as staff will feel it)
 

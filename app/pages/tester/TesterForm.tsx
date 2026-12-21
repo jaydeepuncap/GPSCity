@@ -5,6 +5,13 @@ import type { Answers, Choices } from "./types";
 
 const ANY = "";
 
+/** "3 complete kits", or "no complete kits, 5 parts" when only loose parts list it. */
+export function kitText(kits: number, products: number): string {
+  if (kits > 0) return `${num(kits)} complete kit${kits === 1 ? "" : "s"}`;
+  const parts = Math.max(0, products - kits);
+  return parts > 0 ? `no complete kits, ${num(parts)} part${parts === 1 ? "" : "s"}` : "no complete kits";
+}
+
 /** The Kit tester's questions. Only choices that exist in RAM's live data are offered. */
 export function TesterForm({
   choices,
@@ -20,6 +27,9 @@ export function TesterForm({
   heading?: string;
 }) {
   const [path, setPath] = useState<"device" | "vehicle">("device");
+  // For "their device": a specific model OR only a device type, never both (the Builder
+  // would use the model and ignore the type).
+  const [pick, setPick] = useState<"model" | "type">("model");
   const [market, setMarket] = useState<"US" | "CA">("US");
   const [make, setMake] = useState(ANY);
   const [model, setModel] = useState(ANY);
@@ -44,9 +54,13 @@ export function TesterForm({
   const submit = () => {
     const a: Answers = { path, market };
     if (path === "device") {
-      if (make && model) a.device = { make, model };
-      if (deviceType) a.deviceType = deviceType;
-      if (!a.device && !a.deviceType) return setProblem("Choose a device (brand and model) or a device type first.");
+      if (pick === "model") {
+        if (!make || !model) return setProblem("Choose the device's brand and model first.");
+        a.device = { make, model };
+      } else {
+        if (!deviceType) return setProblem("Choose a device type first.");
+        a.deviceType = deviceType;
+      }
     } else {
       if (!vMake || !vModel || !year) return setProblem("Choose the vehicle's brand, model and year first.");
       a.vehicle = { year: Number(year), make: vMake, model: vModel };
@@ -65,7 +79,11 @@ export function TesterForm({
           <Select
             label="What is the shopper mounting by?"
             value={path}
-            onChange={(v) => setPath(v === "vehicle" ? "vehicle" : "device")}
+            onChange={(v) => {
+              setPath(v === "vehicle" ? "vehicle" : "device");
+              setDeviceType(ANY);
+              setProblem(null);
+            }}
             options={[
               { value: "device", label: "Their device" },
               { value: "vehicle", label: "Their vehicle" },
@@ -75,24 +93,53 @@ export function TesterForm({
         </s-grid>
 
         {path === "device" ? (
-          <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+          <s-stack gap="base" data-device-pick={pick}>
             <Select
-              label="Device brand"
-              value={make}
+              label="How does the shopper choose their device?"
+              value={pick}
               onChange={(v) => {
-                setMake(v);
+                setPick(v === "type" ? "type" : "model");
+                setMake(ANY);
                 setModel(ANY);
+                setDeviceType(ANY);
+                setProblem(null);
               }}
-              options={[{ value: ANY, label: "Choose a brand…" }, ...brands.map((b) => ({ value: b, label: b }))]}
+              options={[
+                { value: "model", label: "A specific device (brand and model)" },
+                { value: "type", label: "Only a device type, no model (e.g. any laptop)" },
+              ]}
             />
-            <Select
-              label="Device model"
-              value={model}
-              disabled={!make}
-              onChange={setModel}
-              options={[{ value: ANY, label: make ? "Choose a model…" : "Choose a brand first" }, ...models.map((m) => ({ value: m.model, label: `${m.model} (${num(m.kits)} kits)` }))]}
-            />
-          </s-grid>
+            {pick === "model" ? (
+              <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+                <Select
+                  label="Device brand"
+                  value={make}
+                  onChange={(v) => {
+                    setMake(v);
+                    setModel(ANY);
+                  }}
+                  options={[{ value: ANY, label: "Choose a brand…" }, ...brands.map((b) => ({ value: b, label: b }))]}
+                />
+                <Select
+                  label="Device model"
+                  value={model}
+                  disabled={!make}
+                  onChange={setModel}
+                  options={[
+                    { value: ANY, label: make ? "Choose a model…" : "Choose a brand first" },
+                    ...models.map((m) => ({ value: m.model, label: `${m.model} — ${kitText(m.kits, m.products)}` })),
+                  ]}
+                />
+              </s-grid>
+            ) : (
+              <Select
+                label="Device type"
+                value={deviceType}
+                onChange={setDeviceType}
+                options={[{ value: ANY, label: "Choose a type…" }, ...choices.deviceTypes.map((t) => ({ value: t.type, label: `${t.type} — ${kitText(t.kits, t.products)}` }))]}
+              />
+            )}
+          </s-stack>
         ) : (
           <s-grid gridTemplateColumns="1fr 1fr 1fr" gap="base">
             <Select
@@ -119,12 +166,14 @@ export function TesterForm({
           </s-grid>
         )}
 
-        <Select
-          label={path === "device" ? "Or a device type (when there's no model list, e.g. Laptop)" : "Device type (optional, e.g. Laptop)"}
-          value={deviceType}
-          onChange={setDeviceType}
-          options={[{ value: ANY, label: "None" }, ...choices.deviceTypes.map((t) => ({ value: t.type, label: `${t.type} (${num(t.kits)} kits)` }))]}
-        />
+        {path === "vehicle" && (
+          <Select
+            label="Device type (optional, e.g. Laptop)"
+            value={deviceType}
+            onChange={setDeviceType}
+            options={[{ value: ANY, label: "Any device" }, ...choices.deviceTypes.map((t) => ({ value: t.type, label: `${t.type} — ${kitText(t.kits, t.products)}` }))]}
+          />
+        )}
 
         <s-grid gridTemplateColumns="1fr 1fr 1fr" gap="base">
           <Select
@@ -136,7 +185,7 @@ export function TesterForm({
             }}
             options={[{ value: ANY, label: "Not asked" }, ...areas.map((a) => ({ value: a, label: a }))]}
           />
-          <Select label="Spot" value={spot} disabled={!area} onChange={setSpot} options={[{ value: ANY, label: area ? "Anywhere in this area" : "Choose an area first" }, ...spots.map((s) => ({ value: s.spot!, label: `${s.spot} (${num(s.kits)} kits)` }))]} />
+          <Select label="Spot" value={spot} disabled={!area} onChange={setSpot} options={[{ value: ANY, label: area ? "Anywhere in this area" : "Choose an area first" }, ...spots.map((s) => ({ value: s.spot!, label: `${s.spot} — ${kitText(s.kits, s.products)}` }))]} />
           <Select
             label="Is drilling OK?"
             value={drilling}
