@@ -137,17 +137,18 @@ export function Products() {
 
   // Pop-up windows (hide, show again, RAM update, Shopify read) and short messages.
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  // The SKU shown in the Hide / Show window's heading (kept while the window closes).
+  const [rowSku, setRowSku] = useState("");
   const closeDialog = useCallback(() => setDialog(null), []);
-  // "Run RAM update" window: opened by its id, the way Shopify documents it
+  // Each window has an id and is opened by it, the way Shopify documents it
   // (App Home v2.0 Modal API: shopify.modal.show(id)), never from an effect.
+  const openDialog = useCallback((d: Dialog) => {
+    if (d.kind === "hide" || d.kind === "show") setRowSku(d.sku);
+    setDialog(d);
+    showModal(MODAL_IDS[d.kind]);
+  }, []);
   const openRam = useCallback(() => setDialog({ kind: "ram" }), []);
-  const showRamModal = useCallback(() => {
-    openRam();
-    const byId = () => (document.getElementById(RAM_MODAL_ID) as (HTMLElement & { showOverlay?: () => void }) | null)?.showOverlay?.();
-    const modalApi = (window.shopify as { modal?: { show?: (id: string) => Promise<void> } } | undefined)?.modal;
-    if (typeof modalApi?.show === "function") void modalApi.show(RAM_MODAL_ID).catch(byId);
-    else byId();
-  }, [openRam]);
+  const openShopify = useCallback(() => setDialog({ kind: "shopify" }), []);
   const [notice, setNotice] = useState<{ text: string; isError: boolean } | null>(null);
   const notify = useCallback((message: string, isError = false) => {
     toast(message, isError);
@@ -175,11 +176,11 @@ export function Products() {
 
   return (
     <s-page heading="Products">
-      <s-button slot="primary-action" icon="import" onClick={() => setDialog({ kind: "shopify" })} data-action="shopify">
+      <s-button slot="primary-action" icon="import" onClick={() => openDialog({ kind: "shopify" })} data-action="shopify">
         Read products from Shopify
       </s-button>
       <ExportButton slot="secondary-actions" query={filterQuery} onMessage={notify} />
-      <s-button slot="secondary-actions" icon="refresh" onClick={showRamModal} data-action="ram">
+      <s-button slot="secondary-actions" icon="refresh" onClick={() => openDialog({ kind: "ram" })} data-action="ram">
         Run RAM update
       </s-button>
       <s-stack gap="base">
@@ -227,8 +228,8 @@ export function Products() {
                     row={r}
                     actions={{
                       href,
-                      onHide: () => r.sku && setDialog({ kind: "hide", sku: r.sku }),
-                      onShow: () => r.sku && setDialog({ kind: "show", sku: r.sku }),
+                      onHide: () => r.sku && openDialog({ kind: "hide", sku: r.sku }),
+                      onShow: () => r.sku && openDialog({ kind: "show", sku: r.sku }),
                     }}
                   />
                 );
@@ -252,52 +253,65 @@ export function Products() {
         </s-section>
       </s-stack>
 
-      {dialog?.kind === "hide" && (
-        <AppModal heading={`Hide ${dialog.sku} from the Builder`} onClose={() => setDialog(null)}>
-          {(close) => (
-            <HideForm
-              sku={dialog.sku}
-              onCancel={close}
-              onDone={(m) => {
-                close();
-                changed(m);
-              }}
-            />
-          )}
-        </AppModal>
-      )}
-      {dialog?.kind === "show" && (
-        <AppModal heading={`Show ${dialog.sku} in the Builder`} onClose={() => setDialog(null)}>
-          {(close) => (
-            <ShowForm
-              sku={dialog.sku}
-              onCancel={close}
-              onDone={(m) => {
-                close();
-                changed(m);
-              }}
-            />
-          )}
-        </AppModal>
-      )}
-      {/* Shared Modal (components/ui), always on the page with an id. Opened by id
-          (showRamModal); `onShow` / `onHide` keep the page in step however it opens or
-          closes (X, Esc, outside click). The form is created on each opening, so the
-          file list reloads. */}
-      <Modal id={RAM_MODAL_ID} heading="Run RAM update" onShow={openRam} onHide={closeDialog} data-dialog="Run RAM update">
+      {/* Pop-up windows: Shopify's s-modal through the shared Modal (components/ui), always
+          on the page with an id and opened by it (openDialog). `onHide` keeps the page in step
+          however a window closes (X, Esc, outside click, Cancel, after saving). Each form is
+          created when its window opens, so it starts fresh every time. */}
+      <Modal id={MODAL_IDS.hide} heading={`Hide ${rowSku} from the Builder`} onHide={closeDialog} data-dialog="Hide">
+        {dialog?.kind === "hide" && (
+          <HideForm
+            sku={dialog.sku}
+            onCancel={() => hideModal(MODAL_IDS.hide)}
+            onDone={(m) => {
+              hideModal(MODAL_IDS.hide);
+              changed(m);
+            }}
+          />
+        )}
+      </Modal>
+      <Modal id={MODAL_IDS.show} heading={`Show ${rowSku} in the Builder`} onHide={closeDialog} data-dialog="Show">
+        {dialog?.kind === "show" && (
+          <ShowForm
+            sku={dialog.sku}
+            onCancel={() => hideModal(MODAL_IDS.show)}
+            onDone={(m) => {
+              hideModal(MODAL_IDS.show);
+              changed(m);
+            }}
+          />
+        )}
+      </Modal>
+      <Modal id={MODAL_IDS.ram} heading="Run RAM update" onShow={openRam} onHide={closeDialog} data-dialog="Run RAM update">
         {dialog?.kind === "ram" && <RunImport onDone={retry} />}
       </Modal>
-      {dialog?.kind === "shopify" && (
-        <AppModal heading="Read products from Shopify" onClose={() => setDialog(null)}>
-          {() => <ReadProducts onDone={retry} />}
-        </AppModal>
-      )}
+      <Modal id={MODAL_IDS.shopify} heading="Read products from Shopify" onShow={openShopify} onHide={closeDialog} data-dialog="Read products from Shopify">
+        {dialog?.kind === "shopify" && <ReadProducts onDone={retry} />}
+      </Modal>
     </s-page>
   );
 }
 
-/** The id of the "Run RAM update" window (s-modal). */
-const RAM_MODAL_ID = "run-ram-update";
+/** The id of each pop-up window (s-modal). */
+const MODAL_IDS = { ram: "run-ram-update", shopify: "read-products", hide: "hide-product", show: "show-product" } as const;
+
+type OverlayElement = HTMLElement & { showOverlay?: () => void; hideOverlay?: () => void };
+type ModalApi = { show?: (id: string) => Promise<void>; hide?: (id: string) => Promise<void> };
+const modalApi = () => (window.shopify as { modal?: ModalApi } | undefined)?.modal;
+const overlay = (id: string) => document.getElementById(id) as OverlayElement | null;
+
+/** Open a pop-up window by its id: Shopify's Modal API (App Home v2.0), or the window's own method outside the admin. */
+function showModal(id: string) {
+  const api = modalApi();
+  if (typeof api?.show === "function") void api.show(id).catch(() => overlay(id)?.showOverlay?.());
+  else overlay(id)?.showOverlay?.();
+}
+
+/** Close a pop-up window by its id (same rules as showModal). */
+function hideModal(id: string) {
+  const api = modalApi();
+  if (typeof api?.hide === "function") void api.hide(id).catch(() => overlay(id)?.hideOverlay?.());
+  else overlay(id)?.hideOverlay?.();
+}
 
 /** "RAM data from … · GPS City products read …", and the matching summary (from the old Product matching screen). */
 function DataDates({ data }: { data: ProductList }) {
@@ -361,34 +375,6 @@ function ProductTable({ loading, filters, children }: { loading: boolean; filter
       <ProductTableHeader />
       <s-table-body>{children}</s-table-body>
     </s-table>
-  );
-}
-
-/**
- * Shopify's pop-up window (s-modal). It opens when shown and calls onClose
- * once it has closed (by its own close button, Esc, or close() from inside).
- */
-function AppModal({ heading, onClose, children }: { heading: string; onClose: () => void; children: (close: () => void) => ReactNode }) {
-  const ref = useRef<HTMLElement & { showOverlay?: () => void; hideOverlay?: () => void }>(null);
-  const latest = useRef(onClose);
-  latest.current = onClose;
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const closed = () => latest.current();
-    el.addEventListener("afterhide", closed);
-    el.showOverlay?.();
-    return () => el.removeEventListener("afterhide", closed);
-  }, []);
-  const close = useCallback(() => {
-    const el = ref.current;
-    if (el?.hideOverlay) el.hideOverlay();
-    else latest.current();
-  }, []);
-  return (
-    <s-modal ref={ref} heading={heading} data-dialog={heading}>
-      {children(close)}
-    </s-modal>
   );
 }
 
