@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 
-import { Button, Heading, NumberField, Stack, Text } from '../ui';
+import Button from '../ui/button';
+import Heading from '../ui/heading';
+import NumberField from '../ui/numberField';
+import Stack from '../ui/stack';
+import Text from '../ui/text';
 
 const Pagination = ({ currentPage, onPageChange, paginationState, disabled, borderRadius = 'none', border = 'none', borderWidth = 'none' }) => {
     const [tempPage, setTempPage] = useState(String(currentPage || ''));

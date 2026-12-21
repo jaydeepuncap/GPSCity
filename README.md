@@ -230,7 +230,7 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   parts that RAM lists as built with it (e.g. RAM-103U for RAM-202U) are **not**
   hidden; the warning names them. Parts can be hidden, not pinned.
 - **List page (R.2):** search, "Add filter" (the three groups, with counts and
-  removable chips), 50 rows a page with Page X of Y and Go to page, View / Edit / Hide
+  removable chips), 50 rows a page with the shared page bar (N items, Page X/Y, arrows, Go to), View / Edit / Hide
   on each row, and Export / Run RAM update / Read products from Shopify at the top.
   The address keeps it all (`?q=&type=&gps=&attention=&page=`); old `?filter=`
   links are turned into the new filters.

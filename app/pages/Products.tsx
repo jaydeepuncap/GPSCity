@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { TextField } from "../components/TextField";
 import { ErrorState, OutsideAdmin } from "../components/states";
+import Pagination from "../components/Common/Pagination";
 import Modal from "../components/ui/modal";
 import { apiGet, apiSend, inShopifyAdmin, toast } from "../lib/api";
 import { num, when } from "../lib/format";
@@ -11,7 +12,6 @@ import { ExportButton } from "./products/ExportButton";
 import { FilterButton, FilterChips } from "./products/FilterPopover";
 import { HideForm } from "./products/HideForm";
 import { GROUP_ORDER, LEGACY_FILTER, NO_GROUPS } from "./products/labels";
-import { PageFooter } from "./products/PageFooter";
 import { LIST_ADDRESS_KEY } from "./ProductPage";
 import { productHref } from "./product/cards";
 import { ProductTableHeader, ProductTableRow } from "./products/ProductRows";
@@ -249,7 +249,14 @@ export function Products() {
               </s-stack>
             </s-box>
           )}
-          {data && !error && data.total > 0 && <PageFooter total={data.total} page={data.page} pages={pages} loading={loading} onPage={(p) => go({ page: p })} />}
+          {data && !error && data.total > 0 && (
+            <Pagination
+              currentPage={data.page}
+              onPageChange={(p: number) => go({ page: p })}
+              paginationState={{ total: data.total, totalPages: pages, nextPage: data.page < pages }}
+              disabled={loading}
+            />
+          )}
         </s-section>
       </s-stack>
 
