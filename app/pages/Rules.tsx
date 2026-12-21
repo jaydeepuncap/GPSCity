@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Checkbox } from "../components/Checkbox";
 import { Select } from "../components/Select";
 import { ErrorState, Loading, OutsideAdmin } from "../components/states";
@@ -6,6 +6,7 @@ import { apiSend, showSaveBar } from "../lib/api";
 import { num } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { PinsSection } from "./rules/PinsSection";
+import { PreviewTable } from "./rules/PreviewResult";
 import type { PreviewResponse, RulesResponse } from "./rules/types";
 import { TesterForm } from "./tester/TesterForm";
 import type { Answers, Choices } from "./tester/types";
@@ -30,7 +31,17 @@ export function Rules() {
   const [rules, setRules] = useState<RuleState | null>(null);
   const [ranking, setRanking] = useState<string[] | null>(null);
   const [addStep, setAddStep] = useState("");
-  const [preview, setPreview] = useState<{ kind: "idle" } | { kind: "running" } | { kind: "done"; r: PreviewResponse } | { kind: "error"; message: string }>({ kind: "idle" });
+  // A check's result, kept with what it checked: "quick" (20 devices) shows in section 3,
+  // "single" (one shopper's answers) under section 3b. `checked` = the settings it compared.
+  const [preview, setPreview] = useState<
+    | { kind: "idle" }
+    | { kind: "running"; source: CheckSource }
+    | { kind: "done"; source: CheckSource; r: PreviewResponse; checked: string; asked: string }
+    | { kind: "error"; source: CheckSource; message: string }
+  >({ kind: "idle" });
+  // Reset the form to the saved values on the next load (first load, after Save).
+  // Not after a pin or hide: unsaved rule/ranking changes are kept then.
+  const resetOnLoad = useRef(true);
   const [saveState, setSaveState] = useState<{ kind: "idle" } | { kind: "saving" } | { kind: "error"; message: string }>({ kind: "idle" });
   const [message, setMessage] = useState<string | null>(null);
 
@@ -49,9 +60,10 @@ export function Rules() {
   }, [dirty]);
   useEffect(() => () => void showSaveBar(SAVE_BAR_ID, false), []);
 
-  // Start from the saved values whenever they (re)load.
+  // Start from the saved values on the first load and after Save.
   useEffect(() => {
-    if (data.status !== "ready") return;
+    if (data.status !== "ready" || !resetOnLoad.current) return;
+    resetOnLoad.current = false;
     setRules(Object.fromEntries(data.data.rules.map((r) => [r.id, r.on])) as RuleState);
     setRanking(data.data.ranking.map((r) => r.id));
   }, [data.status === "ready" ? data.data : null]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -75,12 +87,16 @@ export function Rules() {
     [next[i], next[i + by]] = [next[i + by], next[i]];
     setRanking(next);
   };
-  const runPreview = (answers?: Answers) => {
-    setPreview({ kind: "running" });
-    apiSend<PreviewResponse>("POST", "/rules/preview", { rules, ranking, ...(answers ? { answers } : {}) }, 120_000)
-      .then((r) => setPreview({ kind: "done", r }))
-      .catch((e: Error) => setPreview({ kind: "error", message: e.message }));
+  const current = JSON.stringify({ rules, ranking });
+  const runPreview = (source: CheckSource, answers?: Answers) => {
+    setPreview({ kind: "running", source });
+    const body = { rules, ranking, ...(answers ? { answers, sample: false } : {}) };
+    apiSend<PreviewResponse>("POST", "/rules/preview", body, 120_000)
+      .then((r) => setPreview({ kind: "done", source, r, checked: current, asked: answers ? describeAnswers(answers) : "" }))
+      .catch((e: Error) => setPreview({ kind: "error", source, message: e.message }));
   };
+  const running = preview.kind === "running";
+  const result = (source: CheckSource) => (preview.kind !== "idle" && preview.source === source ? preview : null);
   const discard = () => {
     setRules(Object.fromEntries(d.rules.map((r) => [r.id, r.on])) as RuleState);
     setRanking(d.ranking.map((r) => r.id));
@@ -96,6 +112,7 @@ export function Rules() {
         setSaveState({ kind: "idle" });
         setMessage("Saved. The Builder uses these rules and this ranking from now on.");
         setPreview({ kind: "idle" });
+        resetOnLoad.current = true;
         data.reload();
       })
       .catch((e: Error) => setSaveState({ kind: "error", message: e.message }));
@@ -232,44 +249,93 @@ export function Rules() {
               : "No unsaved changes. Change something in section 1 or 2 first, then check it here."}
           </s-paragraph>
           <s-stack direction="inline" gap="base">
-            <s-button onClick={() => runPreview()} disabled={preview.kind === "running" || undefined} data-action="preview-20">
+            <s-button onClick={() => runPreview("quick")} disabled={running || undefined} loading={(running && !!result("quick")) || undefined} data-action="preview-20">
               Quick check: the 20 devices with the most kits
             </s-button>
           </s-stack>
-          {preview.kind === "running" && <s-paragraph>Comparing results… this takes a few seconds.</s-paragraph>}
-          {preview.kind === "error" && <ErrorState message={preview.message} />}
-          {preview.kind === "done" && (
-            <s-banner tone={preview.r.sample.changed || preview.r.single?.changed ? "warning" : "info"} heading="Check result">
-              {preview.r.single && (
-                <s-paragraph>
-                  For your answers, the top 3 {preview.r.single.changed ? "would change" : "stay the same"}: {preview.r.single.before.map((x) => x.sku).join(", ") || "none"} →{" "}
-                  {preview.r.single.after.map((x) => x.sku).join(", ") || "none"}.
-                </s-paragraph>
-              )}
-              <s-paragraph>
-                Of the {num(preview.r.sample.devicesChecked)} devices with the most kits, {num(preview.r.sample.changed)} would get a different top 3.
-              </s-paragraph>
-              {preview.r.sample.changes.map((ch) => (
-                <s-paragraph key={ch.device}>
-                  {ch.device}: {ch.before.join(", ") || "none"} → {ch.after.join(", ") || "none"}
-                </s-paragraph>
-              ))}
-            </s-banner>
-          )}
+          <CheckResult result={result("quick")} current={current} />
         </s-stack>
       </s-section>
 
       {choices.status === "ready" && choices.data.liveImportId && (
-        <TesterForm choices={choices.data} running={preview.kind === "running"} onRun={runPreview} buttonLabel="Check these answers" heading="3b. Check one shopper's question (the result shows in section 3)" />
+        <TesterForm choices={choices.data} running={running} onRun={(a) => runPreview("single", a)} buttonLabel="Check these answers" heading="3b. Check one shopper's question" />
+      )}
+      {result("single") && (
+        <s-section heading="Result for these answers" data-single-result>
+          <CheckResult result={result("single")} current={current} />
+        </s-section>
       )}
 
       <PinsSection
         pins={d.pins}
         onChanged={(m) => {
+          // A pin or hide is saved straight away. Reload it, but keep any unsaved rule or
+          // ranking changes (resetOnLoad stays false); earlier check results are now out of date.
           setMessage(m);
+          setPreview({ kind: "idle" });
           data.reload();
         }}
       />
     </s-page>
+  );
+}
+
+type CheckSource = "quick" | "single";
+type CheckState =
+  | { kind: "running"; source: CheckSource }
+  | { kind: "done"; source: CheckSource; r: PreviewResponse; checked: string; asked: string }
+  | { kind: "error"; source: CheckSource; message: string };
+
+/** The shopper's answers in words, for the one-question check's table. */
+function describeAnswers(a: Answers): string {
+  const what = a.device
+    ? `${a.device.make} ${a.device.model}`
+    : a.vehicle
+      ? `${a.vehicle.year} ${a.vehicle.make} ${a.vehicle.model}${a.deviceType ? `, ${a.deviceType}` : ""}`
+      : (a.deviceType ?? "Any device");
+  const parts = [what, a.market === "CA" ? "Canada" : "US"];
+  if (a.location) parts.push(a.location.spot ? `${a.location.area} › ${a.location.spot}` : a.location.area);
+  if (a.drillingOk !== undefined) parts.push(a.drillingOk ? "drilling OK" : "no drilling");
+  return parts.join(" · ");
+}
+
+/** A check's result, right under the button that ran it. */
+function CheckResult({ result, current }: { result: CheckState | null; current: string }) {
+  if (!result) return null;
+  if (result.kind === "running") return <s-paragraph>Comparing results… this takes a few seconds.</s-paragraph>;
+  if (result.kind === "error") return <ErrorState message={result.message} />;
+  const stale = result.checked !== current && (
+    <s-banner tone="warning" heading="Out of date" data-stale>
+      <s-paragraph>You changed something after this check. Run it again to see the effect of your latest changes.</s-paragraph>
+    </s-banner>
+  );
+  const { single, sample } = result.r;
+  if (single) {
+    return (
+      <s-stack gap="base" data-result="single">
+        {stale}
+        <s-banner tone={single.changed ? "warning" : "success"} heading={single.changed ? "The top 3 would change" : "The top 3 stays the same"}>
+          <s-paragraph>{single.changed ? "Badges show what moves. Nothing is saved until you press Save." : "Your changes don't affect this question."}</s-paragraph>
+        </s-banner>
+        <PreviewTable nameHeading="Shopper's question" rows={[{ name: result.asked, before: single.before, after: single.after }]} />
+      </s-stack>
+    );
+  }
+  if (!sample) return null;
+  return (
+    <s-stack gap="base" data-result="quick">
+      {stale}
+      <s-banner
+        tone={sample.changed ? "warning" : "success"}
+        heading={sample.changed ? `${num(sample.changed)} of ${num(sample.devicesChecked)} devices would get a different top 3` : `None of the ${num(sample.devicesChecked)} devices would change`}
+      >
+        <s-paragraph>
+          {sample.changed
+            ? "Only the devices that change are listed. Badges show what moves. Nothing is saved until you press Save."
+            : "Your changes don't affect the top 3 for the devices with the most kits."}
+        </s-paragraph>
+      </s-banner>
+      {sample.changed > 0 && <PreviewTable nameHeading="Device" rows={sample.changes.map((c) => ({ name: c.device, before: c.beforeTop, after: c.afterTop }))} />}
+    </s-stack>
   );
 }

@@ -82,6 +82,19 @@ describe("Rules and ranking routes", () => {
     expect(await local.db.prepare("SELECT count(*) n FROM settings WHERE key = 'ranking'").first()).toEqual({ n: 0 });
   });
 
+  test("preview gives each option's place and product name, and can skip the 20-device check", async () => {
+    const r = await call("POST", "/api/rules/preview", { ranking: ["lower_price", "source"] });
+    expect(r.status).toBe(200);
+    const ch = r.json.sample.changes[0];
+    expect(ch.beforeTop.map((x: any) => [x.label, x.sku])).toEqual([["Best Option", "KIT-B"], ["Option 2", "KIT-A"], ["Option 3", "KIT-C"]]);
+    expect(ch.afterTop.map((x: any) => x.sku)).toEqual(["KIT-C", "KIT-B", "KIT-A"]);
+    expect(ch.beforeTop.every((x: any) => typeof x.title === "string" && x.title.length > 0)).toBe(true);
+    const one = await call("POST", "/api/rules/preview", { ranking: ["lower_price", "source"], answers: ask, sample: false });
+    expect(one.status).toBe(200);
+    expect(one.json.sample).toBeNull();
+    expect(one.json.single.after.map((x: any) => x.sku)).toEqual(["KIT-C", "KIT-B", "KIT-A"]);
+  });
+
   test("preview of a pin and of removing it", async () => {
     const r = await call("POST", "/api/rules/preview", { addPins: [{ kitSku: "KIT-C", action: "pin", position: 1 }], answers: ask });
     expect(r.json.single.after[0].sku).toBe("KIT-C");

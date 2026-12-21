@@ -2,7 +2,8 @@
 // behind the App Bridge session-token check.
 //
 //   GET    /api/rules              connection rules, ranking order, pins and hides
-//   POST   /api/rules/preview      before vs after for proposed rules/ranking/pins (nothing saved)
+//   POST   /api/rules/preview      before vs after for proposed rules/ranking/pins (nothing saved);
+//                                   { sample: false } skips the 20-device check
 //   PUT    /api/rules              save connection rules and ranking order
 //   POST   /api/rules/pins         pin (position 1–3) or hide a kit, everywhere or for one device
 //   DELETE /api/rules/pins/:id     remove a pin or hide
@@ -196,7 +197,8 @@ rulesRoutes.post("/preview", async (c) => {
   }
 
   // The devices with the most kits: how many top-3 results would change.
-  const importId = await getLiveImportId(db, "shopify");
+  // Skipped with { sample: false } (the one-shopper check on the Rules page).
+  const importId = body.sample === false ? null : await getLiveImportId(db, "shopify");
   const sample = importId
     ? (
         await db
@@ -210,15 +212,19 @@ rulesRoutes.post("/preview", async (c) => {
           .all<{ make: string; model: string; kits: number }>()
       ).results
     : [];
-  const changes: Array<{ device: string; before: string[]; after: string[] }> = [];
+  type Top = Array<{ label: string; sku: string; title: string }>;
+  const changes: Array<{ device: string; before: string[]; after: string[]; beforeTop: Top; afterTop: Top }> = [];
   for (const d of sample) {
     const a: Answers = { path: "device", device: { make: d.make, model: d.model }, market: "US" };
-    const before = (await runBuilder(db, a, "tester")).options.map((o) => o.sku);
-    const now = (await runBuilder(db, a, "tester", after)).options.map((o) => o.sku);
-    if (JSON.stringify(before) !== JSON.stringify(now)) changes.push({ device: `${d.make} ${d.model}`, before, after: now });
+    const top = (x: Awaited<ReturnType<typeof runBuilder>>): Top => x.options.map((o) => ({ label: o.label, sku: o.sku, title: o.title }));
+    const beforeTop = top(await runBuilder(db, a, "tester"));
+    const afterTop = top(await runBuilder(db, a, "tester", after));
+    const before = beforeTop.map((o) => o.sku);
+    const now = afterTop.map((o) => o.sku);
+    if (JSON.stringify(before) !== JSON.stringify(now)) changes.push({ device: `${d.make} ${d.model}`, before, after: now, beforeTop, afterTop });
   }
 
-  return c.json({ single, sample: { devicesChecked: sample.length, changed: changes.length, changes } });
+  return c.json({ single, sample: body.sample === false ? null : { devicesChecked: sample.length, changed: changes.length, changes } });
 });
 
 rulesRoutes.put("/", async (c) => {

@@ -110,6 +110,10 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 | 8.22 | Click **Products** in the app menu while the bar shows | Shopify stops you and asks to save or discard first | |
 | 8.23 | Press **Discard** in the bar | The saved order is back and the bar goes away. **Don't press Save** unless Uncap and GPS City agreed the change | |
 | 8.24 | Narrow the window (or open on a phone) | The ranking table turns into a list: number above the step name, the description and buttons below | |
+| 8.25 | Remove every step except **Lower price first** (don't save), then press **Quick check: the 20 devices with the most kits** | Right under the button: "N of 20 devices would get a different top 3", then a table: Device · **Now (saved settings)** · **With your changes**, each with 1st/2nd/3rd, SKU and product name, and badges **New in top 3**, **Was 2nd**, **Drops out** | |
+| 8.26 | Change something else (e.g. untick a rule) | An **Out of date** warning above the result; tick it back and the warning goes | |
+| 8.27 | In **3b**, choose a device brand and model, press **Check these answers** | A new section **Result for these answers** appears right under the form: one row with the question in words (e.g. "Apple iPhone 15 Pro · US") and the before/after top 3 | |
+| 8.28 | With unsaved changes still showing, add or remove a **pin or hide** at the bottom | The pin/hide is saved (message at the top), your unsaved ranking stays as it was and the save bar is still there. Then press **Discard** in the bar | |
 
 ## 9. Speed (as staff will feel it)
 

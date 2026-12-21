@@ -21,7 +21,18 @@ export interface RulesResponse {
   }>;
 }
 
+export interface TopOption {
+  label: string;
+  sku: string;
+  title: string;
+}
+
 export interface PreviewResponse {
-  single: { before: Array<{ label: string; sku: string; title: string }>; after: Array<{ label: string; sku: string; title: string }>; changed: boolean } | null;
-  sample: { devicesChecked: number; changed: number; changes: Array<{ device: string; before: string[]; after: string[] }> };
+  single: { before: TopOption[]; after: TopOption[]; changed: boolean } | null;
+  /** null when the request asked for { sample: false } */
+  sample: {
+    devicesChecked: number;
+    changed: number;
+    changes: Array<{ device: string; before: string[]; after: string[]; beforeTop: TopOption[]; afterTop: TopOption[] }>;
+  } | null;
 }
