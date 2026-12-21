@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { TextField } from "../components/TextField";
 import { ErrorState, OutsideAdmin } from "../components/states";
+import { Modal } from "../components/ui";
 import { apiGet, apiSend, inShopifyAdmin, toast } from "../lib/api";
 import { num, when } from "../lib/format";
 import { ReadProducts } from "./overview/ReadProducts";
@@ -136,6 +137,7 @@ export function Products() {
 
   // Pop-up windows (hide, show again, RAM update, Shopify read) and short messages.
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const closeDialog = useCallback(() => setDialog(null), []);
   const [notice, setNotice] = useState<{ text: string; isError: boolean } | null>(null);
   const notify = useCallback((message: string, isError = false) => {
     toast(message, isError);
@@ -268,11 +270,12 @@ export function Products() {
           )}
         </AppModal>
       )}
-      {dialog?.kind === "ram" && (
-        <AppModal heading="Run RAM update" onClose={() => setDialog(null)}>
-          {() => <RunImport onDone={retry} />}
-        </AppModal>
-      )}
+      {/* Shared Modal (components/ui): always on the page, opened by `open`, so it is
+          never told to open twice; `onHide` fires as soon as it is closed (X, Esc,
+          outside click). The form is created on each opening, so the file list reloads. */}
+      <Modal heading="Run RAM update" open={dialog?.kind === "ram"} onHide={closeDialog} data-dialog="Run RAM update">
+        {dialog?.kind === "ram" && <RunImport onDone={retry} />}
+      </Modal>
       {dialog?.kind === "shopify" && (
         <AppModal heading="Read products from Shopify" onClose={() => setDialog(null)}>
           {() => <ReadProducts onDone={retry} />}
