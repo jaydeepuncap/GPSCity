@@ -138,6 +138,16 @@ export function Products() {
   // Pop-up windows (hide, show again, RAM update, Shopify read) and short messages.
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const closeDialog = useCallback(() => setDialog(null), []);
+  // "Run RAM update" window: opened by its id, the way Shopify documents it
+  // (App Home v2.0 Modal API: shopify.modal.show(id)), never from an effect.
+  const openRam = useCallback(() => setDialog({ kind: "ram" }), []);
+  const showRamModal = useCallback(() => {
+    openRam();
+    const byId = () => (document.getElementById(RAM_MODAL_ID) as (HTMLElement & { showOverlay?: () => void }) | null)?.showOverlay?.();
+    const modalApi = (window.shopify as { modal?: { show?: (id: string) => Promise<void> } } | undefined)?.modal;
+    if (typeof modalApi?.show === "function") void modalApi.show(RAM_MODAL_ID).catch(byId);
+    else byId();
+  }, [openRam]);
   const [notice, setNotice] = useState<{ text: string; isError: boolean } | null>(null);
   const notify = useCallback((message: string, isError = false) => {
     toast(message, isError);
@@ -169,7 +179,7 @@ export function Products() {
         Read products from Shopify
       </s-button>
       <ExportButton slot="secondary-actions" query={filterQuery} onMessage={notify} />
-      <s-button slot="secondary-actions" icon="refresh" onClick={() => setDialog({ kind: "ram" })} data-action="ram">
+      <s-button slot="secondary-actions" icon="refresh" onClick={showRamModal} data-action="ram">
         Run RAM update
       </s-button>
       <s-stack gap="base">
@@ -270,10 +280,11 @@ export function Products() {
           )}
         </AppModal>
       )}
-      {/* Shared Modal (components/ui): always on the page, opened by `open`, so it is
-          never told to open twice; `onHide` fires as soon as it is closed (X, Esc,
-          outside click). The form is created on each opening, so the file list reloads. */}
-      <Modal heading="Run RAM update" open={dialog?.kind === "ram"} onHide={closeDialog} data-dialog="Run RAM update">
+      {/* Shared Modal (components/ui), always on the page with an id. Opened by id
+          (showRamModal); `onShow` / `onHide` keep the page in step however it opens or
+          closes (X, Esc, outside click). The form is created on each opening, so the
+          file list reloads. */}
+      <Modal id={RAM_MODAL_ID} heading="Run RAM update" onShow={openRam} onHide={closeDialog} data-dialog="Run RAM update">
         {dialog?.kind === "ram" && <RunImport onDone={retry} />}
       </Modal>
       {dialog?.kind === "shopify" && (
@@ -284,6 +295,9 @@ export function Products() {
     </s-page>
   );
 }
+
+/** The id of the "Run RAM update" window (s-modal). */
+const RAM_MODAL_ID = "run-ram-update";
 
 /** "RAM data from … · GPS City products read …", and the matching summary (from the old Product matching screen). */
 function DataDates({ data }: { data: ProductList }) {
