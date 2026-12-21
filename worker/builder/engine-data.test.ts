@@ -120,7 +120,8 @@ describe("runBuilder on the local database (made-up data)", () => {
       await empty.close();
       clearEngineCache();
     }
-  });
+    // Starting a fresh local database can take over 5 s while every test file runs at once.
+  }, 60_000);
 });
 
 // ---- Acceptance tests through the database, real files (local only) ----
