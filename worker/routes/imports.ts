@@ -23,13 +23,14 @@ export type FeedType = (typeof FEED_TYPES)[number];
 
 const isFeedType = (v: unknown): v is FeedType => typeof v === "string" && (FEED_TYPES as readonly string[]).includes(v);
 
-/** Only files inside feeds/<feedType>/ with plain characters; no "..". */
+/** Only .json files inside feeds/<feedType>/ with plain characters; no "..". */
 export function isAllowedFileKey(key: unknown, feedType: FeedType): key is string {
   return (
     typeof key === "string" &&
     key.length <= 300 &&
     key.startsWith(`feeds/${feedType}/`) &&
     /^[A-Za-z0-9._\-/]+$/.test(key) &&
+    /\.json$/i.test(key) &&
     !key.split("/").some((part) => part === "" || part === "." || part === "..")
   );
 }
@@ -101,7 +102,7 @@ importRoutes.post("/run", async (c) => {
     return c.json({ error: "bad_request", message: "feedType must be shopify, sellable or discontinued." }, 400);
   }
   if (!isAllowedFileKey(body?.fileKey, feedType)) {
-    return c.json({ error: "bad_request", message: `fileKey must be a file in feeds/${feedType}/.` }, 400);
+    return c.json({ error: "bad_request", message: `fileKey must be a .json file in feeds/${feedType}/.` }, 400);
   }
   const fileKey: string = body.fileKey;
 

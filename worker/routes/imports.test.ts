@@ -72,6 +72,17 @@ describe("import routes", () => {
     expect(isAllowedFileKey("feeds/shopify/manual/20261216-RAM-Shopify-Feed.json", "shopify")).toBe(true);
   });
 
+  test("refuses files that are not .json, with a clear message", async () => {
+    const res = await post({ feedType: "shopify", fileKey: "feeds/shopify/manual/20261216-RAM-Shopify-Feed.csv" });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "bad_request", message: "fileKey must be a .json file in feeds/shopify/." });
+    expect(isAllowedFileKey("feeds/shopify/manual/x.txt", "shopify")).toBe(false);
+    expect(isAllowedFileKey("feeds/shopify/manual/x.xml", "shopify")).toBe(false);
+    expect(isAllowedFileKey("feeds/shopify/manual/x", "shopify")).toBe(false);
+    expect(isAllowedFileKey("feeds/shopify/manual/x.json.csv", "shopify")).toBe(false);
+    expect(isAllowedFileKey("feeds/shopify/manual/x.JSON", "shopify")).toBe(true);
+  });
+
   test("a missing file gives a clear 404", async () => {
     const res = await post({ feedType: "shopify", fileKey: "feeds/shopify/manual/nope.json" });
     expect(res.status).toBe(404);

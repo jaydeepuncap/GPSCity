@@ -180,7 +180,9 @@ npm run import:file -- /path/to/RAM-Shopify-Feed.json --local
 counts (5,117 products, 1,893 kits, … for the 28 Oct 2026 file). Without
 `--local` the file is uploaded to the **development** R2 storage and its file
 name is printed; start the import from the app. `--production` uploads to
-production storage (only with Nil's OK). Admin API: `POST /api/imports/run`,
+production storage (only with Nil's OK). The app's file list shows only `.json`
+files (RAM's format); any other file in storage is hidden and can't be imported.
+Admin API: `POST /api/imports/run`,
 `GET /api/imports`, `GET /api/imports/:id` (session token required).
 
 Automated tests that need RAM's real file read it from `RAM_FEED_FILE`:

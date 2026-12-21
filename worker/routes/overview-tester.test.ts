@@ -134,6 +134,19 @@ describe("Overview, Kit tester and file list routes (made-up data)", () => {
     expect(r.json.files.map((f: any) => f.name)).toEqual(["20261217-RAM-Shopify-Feed.json", "20261216-RAM-Shopify-Feed.json"]);
     expect(r.json.files[0]).toMatchObject({ key: "feeds/shopify/manual/20261217-RAM-Shopify-Feed.json", feedType: "shopify", bytes: 4 });
   });
+
+  test("RAM files in storage: only .json files are listed (any letter case)", async () => {
+    await local.feeds.put("feeds/shopify/manual/20261218-RAM-Shopify-Feed.csv", "a,b");
+    await local.feeds.put("feeds/shopify/manual/20261218-notes.txt", "x");
+    await local.feeds.put("feeds/shopify/manual/20261218-RAM-Shopify-Feed.xml", "<x/>");
+    await local.feeds.put("feeds/shopify/manual/20261218-no-ending", "x");
+    await local.feeds.put("feeds/shopify/manual/20261218-RAM-Shopify-Feed.JSON", "{}");
+    const r = await api.get("/api/imports/files");
+    expect(r.status).toBe(200);
+    const names: string[] = r.json.files.map((f: any) => f.name);
+    expect(names).toContain("20261218-RAM-Shopify-Feed.JSON");
+    expect(names.every((n) => n.toLowerCase().endsWith(".json"))).toBe(true);
+  });
 });
 
 // ---- Real file: the choice lists (local only) ----
