@@ -34,6 +34,7 @@ const production = args.includes("--production");
 
 if (!file) fail("Give the path to a RAM feed file, e.g. npm run import:file -- ~/Downloads/RAM-Shopify-Feed.json");
 if (!existsSync(file) || !statSync(file).isFile()) fail(`File not found: ${file}`);
+if (!/\.json$/i.test(file)) fail(`Only RAM's .json feed files can be imported (got "${basename(file)}"). If RAM sent a .zip, unzip it first.`);
 if (!(FEEDS as readonly string[]).includes(feedArg)) fail(`--feed must be one of: ${FEEDS.join(", ")}`);
 if (local && production) fail("Choose --local or --production, not both.");
 const feed = feedArg as Feed;
