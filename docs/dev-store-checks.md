@@ -82,7 +82,7 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 | 7.2 | **The next day** (the app's access to Shopify lasts about an hour), open **Settings** | "Store access is working and renews automatically" | |
 | 7.3 | Same day, open **Overview** | Last night's product re-check finished without "Shopify access has expired" | |
 
-## 8. Wide tables, page bar and devices (T.1–T.2)
+## 8. Wide tables, page bar, devices and the Rules page (T.1–T.2)
 
 | # | Do this | You should see | Pass / Fail |
 |---|---|---|---|
@@ -104,7 +104,12 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 | 8.16 | Open **RAM-B-138-GDS-DOCK-V1CPU** (or any kit with vehicles) | Right after "Devices it fits": **Vehicles it fits** with "N vehicles from N brands", "Cars & trucks", brands A–Z, lines like "F-650 · 2000–2025", green **Best fit** badges; nothing can be edited | |
 | 8.17 | In its search box type **2020 F-150** | "F-150 · 2015–2027" shows (2020 is inside the years) | |
 | 8.18 | Open a product with no vehicles (e.g. **RAM-101U-2461**) | "RAM lists no vehicles for this product…" | |
-| 8.19 | **Rules and ranking** → Ranking order | Each step shows short **Move up**, **Move down** and **Remove** buttons (red for Remove); greyed out where they can't be used. With VoiceOver on (Cmd+F5), Tab to them: it says e.g. "Move up: In stock first, button". Don't press **Save** | |
+| 8.19 | **Rules and ranking** → 2. Ranking order | A table: number, step, "What it does" in plain words, and short **Move up**, **Move down** and **Remove** buttons (red for Remove), greyed out where they can't be used; the last row "RAM SKU, A to Z … Always last". With VoiceOver on (Cmd+F5), Tab to the buttons: it says e.g. "Move up: In stock first, button" | |
+| 8.20 | Same page, top | A blue box "How this page works" (3 steps + pins save straight away); sections numbered **1. How parts connect**, **2. Ranking order**, **3. Check before saving**, **3b. Check one shopper's question**, then **Pin or hide a kit**. No Save button on the page while nothing changed | |
+| 8.21 | Press **Move down** on step 1 | **Shopify's save bar** (Save / Discard) slides in at the top; section 3 says "You have unsaved changes" | |
+| 8.22 | Click **Products** in the app menu while the bar shows | Shopify stops you and asks to save or discard first | |
+| 8.23 | Press **Discard** in the bar | The saved order is back and the bar goes away. **Don't press Save** unless Uncap and GPS City agreed the change | |
+| 8.24 | Narrow the window (or open on a phone) | The ranking table turns into a list: number above the step name, the description and buttons below | |
 
 ## 9. Speed (as staff will feel it)
 
