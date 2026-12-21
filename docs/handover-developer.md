@@ -143,6 +143,10 @@ exchange), but Shopify requires at least one, so it stays.
 Cloudflare Previews **don't run the nightly schedule**, so on the dev store both
 are started by hand.
 
+Where each part of a RAM product ends up in the database (which feed key goes to
+which table and column, and which keys are not stored) is in
+[`docs/ram-feed-to-database.md`](ram-feed-to-database.md).
+
 ### 9. The dev-store checklist
 
 Work through [`docs/dev-store-checks.md`](dev-store-checks.md) and tick every

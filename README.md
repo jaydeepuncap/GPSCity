@@ -165,6 +165,10 @@ The full set-up, from an empty Cloudflare account to GPS City's store, with a
 supports `shopify app config push`, so the old `config:push:*` scripts were
 removed; `deploy:shopify:*` (`shopify app deploy`) replaces them.
 
+Which RAM feed key is stored in which database table and column (with a made-up
+example and ready-to-use SQL queries) is in
+[`docs/ram-feed-to-database.md`](docs/ram-feed-to-database.md).
+
 ### Importing a RAM feed file (until RAM's API key arrives)
 
 ```bash
