@@ -123,6 +123,7 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 | 8.35 | Open **RAM-107BU** (a device type but no device list) | Device type [Fish Finder/Chartplotter]; a blue box "No specific devices listed … still shows when a shopper picks only a device type" | |
 | 8.36 | Open **RAP-SB-178-300U** (a kit without its own type) | Device type [GPS] "Taken from its holder RAP-300U…" | |
 | 8.37 | Open **RAM-101B2-TAB20U** and search **tablet** | "35 of 67 devices match." and only the **Tablet** group | |
+| 8.38 | Open **RAM-101U-B-TD1** (a kit whose base sits inside a smaller kit) | **Where it mounts**: Boat › Flat Surface and Kayak › Flat Surface, with "Taken from its parts (RAM gives none for this product)". In **Products**, search RAM-101U-B-TD1: the "Where it mounts" column shows the same two places | |
 
 ## 9. Speed (as staff will feel it)
 

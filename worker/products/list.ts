@@ -16,7 +16,7 @@
 
 import { getLiveImportId } from "../import/write";
 import { MATCHING_SUMMARY_KEY } from "../matching/relink";
-import { loadProducts } from "../routes/parts";
+import { loadNested, loadProducts } from "../routes/parts";
 import { buildCatalog } from "../../engine/catalog";
 import type { CorrectableField, CorrectionInput, EngineKit, EnginePart, Role } from "../../engine/types";
 import type { CleanProduct } from "../import/normalise";
@@ -360,8 +360,10 @@ async function contextFor(db: D1Database, importId: string | null, keys: KeyRow[
   // In-use values for the RAM rows: the same catalog code the Builder uses.
   const ramSkus = keys.filter((r) => r.kind === "ram").map((r) => r.sku!);
   const own = importId && ramSkus.length ? await loadProducts(db, importId, ramSkus) : new Map();
-  const partSkus = [...new Set([...own.values()].flatMap((p) => p.components))].filter((s) => !own.has(s));
-  const parts = importId && partSkus.length ? await loadProducts(db, importId, partSkus) : new Map();
+  // Every part at every level (kits inside kits), as the Builder sees them, so a
+  // kit's places and devices taken from its parts match the Builder and the Export.
+  const tree = importId && own.size ? await loadNested(db, importId, own) : new Map(own);
+  const parts = new Map([...tree].filter(([sku]) => !own.has(sku)));
   const allSkus = [...own.keys(), ...parts.keys()];
   const corrections: CorrectionInput[] = [];
   for (let i = 0; i < allSkus.length; i += 90) {

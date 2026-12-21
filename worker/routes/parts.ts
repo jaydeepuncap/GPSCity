@@ -15,7 +15,7 @@ import { Hono, type Context } from "hono";
 import type { HonoEnv } from "../env";
 import { getLiveImportId } from "../import/write";
 import type { CleanProduct } from "../import/normalise";
-import { buildCatalog, validCorrectionValue } from "../../engine/catalog";
+import { buildCatalog, validCorrectionValue, type Catalog } from "../../engine/catalog";
 import type { CorrectableField, CorrectionInput, EnginePart } from "../../engine/types";
 import { FIELD_LABELS, correctionSummary, historyStatements } from "../history/record";
 import { sizeProblem, CORRECTABLE, tidy, valueInUse } from "../products/corrections";
@@ -54,7 +54,7 @@ export async function loadProducts(db: D1Database, importId: string, skus: strin
 
 /** Every SKU inside these products, opening kits inside kits level by level
  *  (at most 10 levels), so a kit's parts are the same ones the Builder sees. */
-async function loadNested(db: D1Database, importId: string, start: Map<string, CleanProduct>): Promise<Map<string, CleanProduct>> {
+export async function loadNested(db: D1Database, importId: string, start: Map<string, CleanProduct>): Promise<Map<string, CleanProduct>> {
   const all = new Map(start);
   const asked = new Set(start.keys());
   let next = [...start.values()].flatMap((p) => p.components);
@@ -93,17 +93,10 @@ async function activeCorrections(db: D1Database, skus: string[]): Promise<Correc
  * The device type(s) the Builder uses when a shopper picks only a type (e.g.
  * "Phone"): RAM's "device" field; for a kit without one, its holders' types
  * (the same rule as deviceCheck in engine/select.ts). Never guessed: no type
- * anywhere gives "none".
+ * anywhere gives "none". `catalog` must hold every part at every level.
  */
-async function deviceTypesInUse(
-  db: D1Database,
-  importId: string,
-  ram: CleanProduct,
-): Promise<{ value: string[]; source: "ram" | "inherited" | "none"; from: string[] }> {
+function deviceTypesInUse(ram: CleanProduct, catalog: Catalog): { value: string[]; source: "ram" | "inherited" | "none"; from: string[] } {
   if (ram.deviceTypes.length) return { value: ram.deviceTypes, source: "ram", from: [] };
-  if (!ram.components.length) return { value: [], source: "none", from: [] };
-  const all = await loadNested(db, importId, new Map([[ram.sku, ram]]));
-  const catalog = buildCatalog([...all.values()], await activeCorrections(db, [...all.keys()]));
   const kit = catalog.kits.get(ram.sku);
   if (!kit) return { value: [], source: "none", from: [] };
   const holders = kit.leaves.filter((s) => catalog.parts.get(s)?.roles.includes("holder") && catalog.parts.get(s)!.deviceTypes.length);
@@ -142,7 +135,11 @@ export async function partDetail(db: D1Database, sku: string) {
     .reverse()
     .map((h) => ({ id: h.id, sku, field: h.field as CorrectableField, value: JSON.parse(h.value_json) }));
 
-  const catalog = buildCatalog([ram, ...parts.values()], active);
+  // The Builder's view of this product: every part at every level (kits inside
+  // kits), with staff corrections on all of them, so values a kit takes from its
+  // parts (places, devices, device type) match the Builder.
+  const tree = ram.components.length ? await loadNested(db, importId, new Map([[ram.sku, ram], ...parts])) : new Map([[ram.sku, ram]]);
+  const catalog = buildCatalog([...tree.values()], ram.components.length ? await activeCorrections(db, [...tree.keys()]) : active);
   const part = (catalog.kits.get(sku) ?? catalog.parts.get(sku)) as EnginePart;
   const field = <K extends CorrectableField>(name: K, ramValue: unknown, inUse: { value: unknown; source: string; from?: unknown }) => ({
     field: name,
@@ -182,7 +179,7 @@ export async function partDetail(db: D1Database, sku: string) {
       .sort((a, b) => a.kind.localeCompare(b.kind) || a.make.localeCompare(b.make) || a.model.localeCompare(b.model) || (a.yearFrom ?? 0) - (b.yearFrom ?? 0) || Number(a.best) - Number(b.best))
       .map((v) => ({ make: v.make, model: v.model, yearFrom: v.yearFrom, yearTo: v.yearTo, kind: v.kind, best: v.best })),
     // What kind of device it's made for (read-only): RAM's own, or its holders'.
-    deviceTypes: await deviceTypesInUse(db, importId, ram),
+    deviceTypes: deviceTypesInUse(ram, catalog),
     soldByGpsCity: (sold?.n ?? 0) > 0,
     fields: [
       field("partTypes", ram.partTypes, part.partTypes),
