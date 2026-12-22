@@ -1,13 +1,21 @@
-import { useState } from "react";
-import { FACTS, lockedQuestions, type FlowPath, type QuestionFlow } from "../../engine/questions/flow";
+import { useCallback, useEffect, useState } from "react";
+import { FACTS, checkFlow, lockedQuestions, type FlowPath, type FlowQuestion, type QuestionFlow } from "../../engine/questions/flow";
+import { Checkbox } from "../components/Checkbox";
 import { ErrorState, Loading, OutsideAdmin } from "../components/states";
+import { TextField } from "../components/TextField";
+import { ApiError, apiSend, showSaveBar } from "../lib/api";
 import { when, who } from "../lib/format";
 import { useApi } from "../lib/useApi";
+import { EditQuestion } from "./question-flow/EditQuestion";
 import type { QuestionFlowResponse } from "./question-flow/types";
 
-// Admin screen 9 "Question flow" (R14), step 2b: VIEW ONLY. Shows the
-// questions shoppers are asked, in order, with what is locked and why.
-// Editing comes in step 2c; publishing and history in step 5.
+// Admin screen 9 "Question flow" (R14), steps 2b and 2c: the questions shoppers
+// are asked, in order, with what is locked and why; move, hide, reword and the
+// flow settings, saved as a DRAFT (shoppers see no change until it's
+// published, step 5). Every change is checked on the page with the same
+// checker the server uses: a button is only on when its change is allowed.
+
+const SAVE_BAR_ID = "question-flow-save-bar";
 
 type Tab = "device" | "vehicle" | "component" | "settings";
 const TABS: Array<{ id: Tab; label: string }> = [
@@ -20,8 +28,43 @@ const TABS: Array<{ id: Tab; label: string }> = [
 /** Staff by ID only (decision Q5), with "You" for the viewer. */
 const person = (id: string, you: string) => (id === you ? "You" : id === "system" ? "The app (default steps)" : who(id));
 
-function PathView({ path, flow, on }: { path: FlowPath; flow: QuestionFlow; on: boolean | null }) {
+/** The list with one question changed, if the checker allows it; else the first problem. */
+type Attempt = { ok: true; flow: QuestionFlow } | { ok: false; why: string };
+function attempt(flow: QuestionFlow, pathId: string, change: (questions: FlowQuestion[]) => FlowQuestion[]): Attempt {
+  const next: QuestionFlow = { ...flow, paths: flow.paths.map((p) => (p.id === pathId ? { ...p, questions: change([...p.questions]) } : p)) };
+  const checked = checkFlow(next);
+  return checked.ok ? { ok: true, flow: next } : { ok: false, why: checked.problems[0] };
+}
+
+function PathView({
+  path,
+  flow,
+  on,
+  onFlow,
+  editing,
+  setEditing,
+}: {
+  path: FlowPath;
+  flow: QuestionFlow;
+  on: boolean | null;
+  onFlow: (f: QuestionFlow) => void;
+  editing: string | null;
+  setEditing: (id: string | null) => void;
+}) {
   const locks = lockedQuestions(path);
+  const swap = (i: number, j: number) => (qs: FlowQuestion[]) => {
+    [qs[i], qs[j]] = [qs[j], qs[i]];
+    return qs;
+  };
+  const toggle = (i: number) => (qs: FlowQuestion[]) => {
+    qs[i] = { ...qs[i], shown: !qs[i].shown };
+    return qs;
+  };
+  const editQ = path.questions.find((q) => q.id === editing);
+  const onQuestion = useCallback(
+    (q: FlowQuestion) => onFlow({ ...flow, paths: flow.paths.map((p) => (p.id === path.id ? { ...p, questions: p.questions.map((x) => (x.id === q.id ? q : x)) } : p)) }),
+    [flow, path.id, onFlow],
+  );
   return (
     <s-section heading={`Questions on the ${path.label.en} path, in the order shoppers see them`}>
       <s-stack gap="base">
@@ -38,6 +81,7 @@ function PathView({ path, flow, on }: { path: FlowPath; flow: QuestionFlow; on: 
             <s-table-header>What shoppers read</s-table-header>
             <s-table-header>Shown</s-table-header>
             <s-table-header>Notes</s-table-header>
+            <s-table-header>Change</s-table-header>
           </s-table-header-row>
           <s-table-body>
             {path.questions.map((q, i) => {
@@ -48,6 +92,10 @@ function PathView({ path, flow, on }: { path: FlowPath; flow: QuestionFlow; on: 
                 q.notSure ? `Offers "${q.notSureLabel?.en ?? "Not sure / show all"}".` : null,
                 FACTS[q.uses].list === "long" ? "Long list (sorted, searchable)." : null,
               ].filter(Boolean);
+              const up = i > 0 ? attempt(flow, path.id, swap(i, i - 1)) : null;
+              const down = i < path.questions.length - 1 ? attempt(flow, path.id, swap(i, i + 1)) : null;
+              const hide = attempt(flow, path.id, toggle(i));
+              const why = (a: Attempt | null, what: string) => (lock ? `Locked: ${lock}` : !a ? `It's already ${what}.` : a.ok ? undefined : a.why);
               return (
                 <s-table-row key={q.id} data-question={q.id}>
                   <s-table-cell>{i + 1}</s-table-cell>
@@ -62,11 +110,35 @@ function PathView({ path, flow, on }: { path: FlowPath; flow: QuestionFlow; on: 
                     <s-badge tone={q.shown ? "success" : undefined}>{q.shown ? "Shown" : "Hidden"}</s-badge>
                   </s-table-cell>
                   <s-table-cell>{notes.join(" ")}</s-table-cell>
+                  <s-table-cell>
+                    <s-stack direction="inline" gap="small-200">
+                      <s-button
+                        onClick={() => up?.ok && onFlow(up.flow)}
+                        disabled={!up?.ok || undefined}
+                        accessibilityLabel={`Move up: ${FACTS[q.uses].name}`}
+                        data-action="up"
+                        title={why(up, "first")}
+                      >
+                        Move up
+                      </s-button>
+                      <s-button onClick={() => down?.ok && onFlow(down.flow)} disabled={!down?.ok || undefined} accessibilityLabel={`Move down: ${FACTS[q.uses].name}`} data-action="down" title={why(down, "last")}>
+                        Move down
+                      </s-button>
+                      <s-button onClick={() => hide.ok && onFlow(hide.flow)} disabled={!hide.ok || undefined} accessibilityLabel={`${q.shown ? "Hide" : "Show"}: ${FACTS[q.uses].name}`} data-action="hide" title={hide.ok ? undefined : lock ? `Locked: ${lock}` : hide.why}>
+                        {q.shown ? "Hide" : "Show"}
+                      </s-button>
+                      <s-button onClick={() => setEditing(editing === q.id ? null : q.id)} accessibilityLabel={`Edit: ${FACTS[q.uses].name}`} data-action="edit">
+                        Edit
+                      </s-button>
+                    </s-stack>
+                    {lock && <s-text color="subdued">Can't be moved or hidden.</s-text>}
+                  </s-table-cell>
                 </s-table-row>
               );
             })}
           </s-table-body>
         </s-table>
+        {editQ && <EditQuestion key={editQ.id} q={editQ} name={FACTS[editQ.uses].name} onChange={onQuestion} onClose={() => setEditing(null)} />}
       </s-stack>
       {path.id === "component" && (
         <s-section heading="Component types">
@@ -90,17 +162,32 @@ function PathView({ path, flow, on }: { path: FlowPath; flow: QuestionFlow; on: 
   );
 }
 
-function FlowSettings({ flow }: { flow: QuestionFlow }) {
+function FlowSettings({ flow, onFlow }: { flow: QuestionFlow; onFlow: (f: QuestionFlow) => void }) {
+  const [stop, setStop] = useState(String(flow.settings.stopAtKits));
+  useEffect(() => setStop(String(flow.settings.stopAtKits)), [flow.settings.stopAtKits]);
+  const n = Number(stop);
+  const valid = /^\d{1,2}$/.test(stop.trim()) && n >= 0 && n <= 50;
+  const onStop = useCallback(
+    (v: string) => {
+      setStop(v);
+      const x = Number(v);
+      if (/^\d{1,2}$/.test(v.trim()) && x >= 0 && x <= 50) onFlow({ ...flow, settings: { ...flow.settings, stopAtKits: x } });
+    },
+    [flow, onFlow],
+  );
+  const onCounts = useCallback((v: boolean) => onFlow({ ...flow, settings: { ...flow.settings, showCounts: v } }), [flow, onFlow]);
   return (
     <s-section heading="Flow settings">
-      <s-unordered-list>
-        <s-list-item>
-          Stop asking when this many kits or fewer are left: <s-text type="strong">{flow.settings.stopAtKits === 0 ? "never stop early" : flow.settings.stopAtKits}</s-text>
-        </s-list-item>
-        <s-list-item>
-          Show kit counts to shoppers: <s-text type="strong">{flow.settings.showCounts ? "On" : "Off"}</s-text>
-        </s-list-item>
-      </s-unordered-list>
+      <s-stack gap="base">
+        <TextField
+          label="Stop asking when this many kits or fewer are left"
+          value={stop}
+          onChange={onStop}
+          error={valid ? undefined : "Enter a whole number from 0 to 50."}
+          details="0 = never stop early: every question is asked. Default 3."
+        />
+        <Checkbox label="Show kit counts to shoppers" details='e.g. "Car & Truck (49)". Default off.' checked={flow.settings.showCounts} onChange={onCounts} />
+      </s-stack>
     </s-section>
   );
 }
@@ -109,6 +196,51 @@ export function QuestionFlow() {
   const data = useApi<QuestionFlowResponse>("/question-flow");
   const settings = useApi<{ builder: { enabledPaths: string[] } }>("/settings");
   const [tab, setTab] = useState<Tab>("device");
+  const [edit, setEdit] = useState<QuestionFlow | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<{ kind: "idle" } | { kind: "saving" } | { kind: "conflict"; message: string } | { kind: "error"; message: string }>({ kind: "idle" });
+  const [message, setMessage] = useState<string | null>(null);
+
+  // The saved list (draft if any, else live) and the revision a save must be based on.
+  const saved = data.status === "ready" ? (data.data.draft?.flow ?? data.data.live.flow) : null;
+  const revision = data.status === "ready" ? (data.data.draft?.revision ?? data.data.draftRevision) : 0;
+  // Start from the saved list on every load (first load, after Save, after Reload).
+  useEffect(() => {
+    if (saved) setEdit(structuredClone(saved));
+  }, [saved]);
+  const dirty = !!saved && !!edit && JSON.stringify(edit) !== JSON.stringify(saved);
+  const check = edit ? checkFlow(edit) : null;
+  const problems = check && !check.ok ? check.problems : [];
+
+  const [hasBar, setHasBar] = useState(true);
+  useEffect(() => {
+    setHasBar(showSaveBar(SAVE_BAR_ID, dirty));
+  }, [dirty]);
+  useEffect(() => () => void showSaveBar(SAVE_BAR_ID, false), []);
+
+  const onFlow = useCallback((f: QuestionFlow) => {
+    setEdit(f);
+    setMessage(null);
+  }, []);
+  const discard = () => {
+    if (saved) setEdit(structuredClone(saved));
+    setEditing(null);
+    setSaveState({ kind: "idle" });
+  };
+  const save = () => {
+    if (!dirty || !edit || problems.length || saveState.kind === "saving") return;
+    setSaveState({ kind: "saving" });
+    apiSend("PUT", "/question-flow/draft", { flow: edit, expectedRevision: revision })
+      .then(() => {
+        setSaveState({ kind: "idle" });
+        setEditing(null);
+        setMessage("Draft saved. Shoppers still see the published version until this draft is published.");
+        data.reload();
+      })
+      .catch((e: Error) =>
+        setSaveState(e instanceof ApiError && e.status === 409 ? { kind: "conflict", message: e.message } : { kind: "error", message: e.message }),
+      );
+  };
 
   return (
     <s-page inlineSize="large" heading="Question flow">
@@ -118,12 +250,59 @@ export function QuestionFlow() {
       {data.status === "ready" &&
         (() => {
           const { live, draft, draftProblems, you } = data.data;
-          const flow = draft?.flow ?? live.flow;
+          const flow = edit ?? draft?.flow ?? live.flow;
           const enabled = settings.status === "ready" ? settings.data.builder.enabledPaths : null;
           const path = flow.paths.find((p) => p.id === tab);
           return (
             <>
+              <ui-save-bar id={SAVE_BAR_ID}>
+                {/* "variant" is App Bridge's attribute on the save bar's button (Save Bar API docs). */}
+                <button {...{ variant: "primary" }} onClick={save} disabled={saveState.kind === "saving" || problems.length > 0}>
+                  Save draft
+                </button>
+                <button onClick={discard}>Discard</button>
+              </ui-save-bar>
               <s-paragraph>The questions the Builder asks shoppers, in order. Answers with no kits are never offered, and questions that wouldn't change anything are skipped.</s-paragraph>
+              {message && (
+                <s-banner tone="success" data-saved>
+                  <s-paragraph>{message}</s-paragraph>
+                </s-banner>
+              )}
+              {problems.length > 0 && (
+                <s-banner tone="critical" heading="These changes can't be saved yet" data-problems>
+                  <s-unordered-list>
+                    {problems.slice(0, 10).map((p) => (
+                      <s-list-item key={p}>{p}</s-list-item>
+                    ))}
+                  </s-unordered-list>
+                </s-banner>
+              )}
+              {saveState.kind === "conflict" && (
+                <s-banner tone="warning" heading="Not saved" data-conflict>
+                  <s-paragraph>{saveState.message}</s-paragraph>
+                  <s-button
+                    slot="secondary-actions"
+                    onClick={() => {
+                      setSaveState({ kind: "idle" });
+                      data.reload();
+                    }}
+                  >
+                    Reload the newer draft
+                  </s-button>
+                </s-banner>
+              )}
+              {saveState.kind === "error" && <ErrorState message={saveState.message} />}
+              {!hasBar && dirty && (
+                <s-banner tone="warning" heading="Unsaved changes" data-unsaved>
+                  <s-paragraph>Save them as a draft, or Discard to go back. Shoppers see no change until a draft is published.</s-paragraph>
+                  <s-button slot="secondary-actions" variant="primary" onClick={save} disabled={problems.length > 0 || undefined} loading={saveState.kind === "saving" || undefined} data-action="save">
+                    Save draft
+                  </s-button>
+                  <s-button slot="secondary-actions" onClick={discard} data-action="discard">
+                    Discard
+                  </s-button>
+                </s-banner>
+              )}
               {live.source === "fallback" && (
                 <s-banner tone="critical" heading="The saved question list couldn't be read">
                   <s-paragraph>Shoppers are getting the built-in default questions until it can be read again. The details are in the server log.</s-paragraph>
@@ -139,8 +318,8 @@ export function QuestionFlow() {
               ) : (
                 <s-banner tone="success" heading={`Shoppers see version ${live.version}`}>
                   <s-paragraph>
-                    Published {when(live.publishedAt)} by {person(live.publishedBy, you)}. There's no draft. Editing comes in the next step; changes will be saved as a draft first, and shoppers only
-                    see them after they're published.
+                    Published {when(live.publishedAt)} by {person(live.publishedBy, you)}. There's no draft. Your changes are saved as a draft first; shoppers only see them after they're
+                    published.
                   </s-paragraph>
                 </s-banner>
               )}
@@ -156,12 +335,24 @@ export function QuestionFlow() {
               )}
               <s-stack direction="inline" gap="small">
                 {TABS.map((t) => (
-                  <s-button key={t.id} variant={t.id === tab ? "primary" : "secondary"} onClick={() => setTab(t.id)} data-tab={t.id}>
+                  <s-button
+                    key={t.id}
+                    variant={t.id === tab ? "primary" : "secondary"}
+                    onClick={() => {
+                      setTab(t.id);
+                      setEditing(null);
+                    }}
+                    data-tab={t.id}
+                  >
                     {t.label}
                   </s-button>
                 ))}
               </s-stack>
-              {tab === "settings" ? <FlowSettings flow={flow} /> : path ? <PathView path={path} flow={flow} on={enabled ? enabled.includes(path.id) : null} /> : null}
+              {tab === "settings" ? (
+                <FlowSettings flow={flow} onFlow={onFlow} />
+              ) : path ? (
+                <PathView path={path} flow={flow} on={enabled ? enabled.includes(path.id) : null} onFlow={onFlow} editing={editing} setEditing={setEditing} />
+              ) : null}
             </>
           );
         })()}
