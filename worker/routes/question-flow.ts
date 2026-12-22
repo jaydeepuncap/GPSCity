@@ -16,6 +16,16 @@
 //                                   live list): every path and answer walked
 //                                   with the shoppers' rules; what blocks
 //                                   publishing and what only needs a look
+//   GET  /api/question-flow/check → the last check, if it was run on exactly the
+//                                   draft (or live list) and data as they are now
+//   POST /api/question-flow/publish  { expectedRevision }
+//                                 → publish the saved draft as the next version,
+//                                   if the dead-end check passes (re-run when the
+//                                   draft or the data changed since)
+//   GET  /api/question-flow/history?offset=&limit=  → published versions, newest first
+//   POST /api/question-flow/restore  { version, expectedRevision }
+//                                 → copy a version into the draft (never live at once)
+//   POST /api/question-flow/discard  { expectedRevision } → delete the draft
 //   PUT /api/question-flow/draft  → save the draft: { flow, expectedRevision }.
 //                                   Checked first (plain-English problems, nothing
 //                                   saved); refused if someone saved a newer draft.
@@ -25,12 +35,26 @@
 
 import { Hono, type Context } from "hono";
 import type { HonoEnv } from "../env";
-import { getDraft, getPublishedFlow, saveDraft } from "../builder/question-flow-store";
+import {
+  discardDraft,
+  flowHash,
+  getDraft,
+  getPublishedFlow,
+  getSavedCheck,
+  listVersions,
+  publishDraft,
+  readPublishedNow,
+  restoreVersion,
+  saveCheck,
+  saveDraft,
+} from "../builder/question-flow-store";
+import { changeSummary } from "../../engine/questions/flow-diff";
+import type { QuestionFlow } from "../../engine/questions/flow";
 import { getFactsData } from "../builder/question-facts-data";
 import { getLiveImportId } from "../import/write";
 import { adminAnswers, pageAnswers } from "../../engine/questions/answers";
 import { componentMap } from "../../engine/questions/component-map";
-import { checkDeadEnds } from "../../engine/questions/dead-ends";
+import { checkDeadEnds, type DeadEndReport } from "../../engine/questions/dead-ends";
 import { ENGINE_SETTINGS_KEY, mergeSettings, setting } from "../builder/engine-data";
 import type { EngineSettings } from "../../engine/types";
 import type { FactId } from "../../engine/questions/flow";
@@ -137,16 +161,103 @@ questionFlowRoutes.get("/component-types", async (c) => {
   return c.json({ from: draft.draft ? "draft" : "live", market, ...componentMap(flow, data.facts[market]) });
 });
 
+/**
+ * The dead-end check for this list, with the RAM data and switched-on paths as
+ * they are now. A saved result is reused only when all three are the same.
+ */
+async function deadEndCheck(db: D1Database, flow: QuestionFlow, staffId: string, run: boolean) {
+  const [data, settings, saved] = await Promise.all([getFactsData(db), setting<Partial<EngineSettings>>(db, ENGINE_SETTINGS_KEY).then(mergeSettings), getSavedCheck(db)]);
+  const hash = await flowHash(flow);
+  const paths = [...settings.enabledPaths].sort();
+  if (saved && saved.flowHash === hash && saved.dataFingerprint === data.fingerprint && JSON.stringify([...saved.enabledPaths].sort()) === JSON.stringify(paths)) {
+    return { report: saved.report as DeadEndReport, reused: true, checkedBy: saved.checkedBy, checkedAt: saved.checkedAt };
+  }
+  if (!run) return null;
+  const report = checkDeadEnds(flow, data.facts.US, settings.enabledPaths);
+  const checkedAt = Date.now();
+  await saveCheck(db, { flowHash: hash, dataFingerprint: data.fingerprint, enabledPaths: paths, ok: report.ok, report, checkedBy: staffId, checkedAt });
+  return { report, reused: false, checkedBy: staffId, checkedAt };
+}
+
 questionFlowRoutes.post("/check", async (c) => {
   const db = c.env.DB;
   const t0 = Date.now();
-  const [live, draft, data, settings] = await Promise.all([
-    getPublishedFlow(db),
-    getDraft(db),
-    getFactsData(db),
-    setting<Partial<EngineSettings>>(db, ENGINE_SETTINGS_KEY).then(mergeSettings),
-  ]);
+  const [live, draft] = await Promise.all([getPublishedFlow(db), getDraft(db)]);
   const flow = draft.draft?.flow ?? live.flow;
-  const report = checkDeadEnds(flow, data.facts.US, settings.enabledPaths);
-  return c.json({ from: draft.draft ? "draft" : "live", draftRevision: draft.revision, market: "US", ...report, tookMs: Date.now() - t0 });
+  const r = (await deadEndCheck(db, flow, staff(c), true))!;
+  return c.json({ from: draft.draft ? "draft" : "live", draftRevision: draft.revision, market: "US", ...r.report, reused: r.reused, checkedBy: r.checkedBy, checkedAt: r.checkedAt, tookMs: Date.now() - t0 });
+});
+
+questionFlowRoutes.get("/check", async (c) => {
+  const db = c.env.DB;
+  const [live, draft] = await Promise.all([getPublishedFlow(db), getDraft(db)]);
+  const r = await deadEndCheck(db, draft.draft?.flow ?? live.flow, staff(c), false);
+  return c.json({ from: draft.draft ? "draft" : "live", draftRevision: draft.revision, check: r ? { ...r.report, checkedBy: r.checkedBy, checkedAt: r.checkedAt } : null });
+});
+
+const revisionOf = (body: unknown): number | null => {
+  const v = (body as { expectedRevision?: unknown } | null)?.expectedRevision;
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null;
+};
+const CONFLICT = "Someone else changed the draft or published meanwhile; reload to see it.";
+
+questionFlowRoutes.post("/publish", async (c) => {
+  const db = c.env.DB;
+  const body = await c.req.json().catch(() => null);
+  const expected = revisionOf(body);
+  if (expected === null || expected === 0) return c.json({ error: "bad_request", message: "expectedRevision must be the revision of the saved draft you're publishing." }, 400);
+  const [draft, live] = await Promise.all([getDraft(db), readPublishedNow(db)]);
+  if (!draft.draft) {
+    return draft.revision
+      ? c.json({ error: "invalid_flow", message: "The saved draft can't be used. Please fix these first:", problems: draft.problems }, 422)
+      : c.json({ error: "no_draft", message: "There's no saved draft to publish." }, 409);
+  }
+  if (draft.revision !== expected) return c.json({ error: "conflict", message: `${CONFLICT} Nothing was published.` }, 409);
+  if (!live) return c.json({ error: "server_error", message: "The published list couldn't be read, so nothing was published. Try again." }, 500);
+
+  const changes = changeSummary(live.flow, draft.draft.flow);
+  if (!changes && !draft.draft.restoredFrom) return c.json({ error: "no_changes", message: "The draft is the same as the published list, so there's nothing to publish." }, 422);
+  const summary = [draft.draft.restoredFrom ? `Restored version ${draft.draft.restoredFrom}` : "", changes].filter(Boolean).join("\n");
+
+  const check = (await deadEndCheck(db, draft.draft.flow, staff(c), true))!;
+  if (!check.report.ok) {
+    return c.json({ error: "blocked", message: "The dead-end check found problems that must be fixed first. Nothing was published.", check: check.report }, 422);
+  }
+  const r = await publishDraft(db, { expectedRevision: expected, staffId: staff(c), summary, liveVersion: live.version });
+  if (r.status === "no_draft") return c.json({ error: "no_draft", message: "There's no saved draft to publish." }, 409);
+  if (r.status === "conflict") return c.json({ error: "conflict", message: `${CONFLICT} Nothing was published.` }, 409);
+  return c.json({ version: r.version, summary: summary.split("\n"), checkReused: check.reused });
+});
+
+questionFlowRoutes.get("/history", async (c) => {
+  const offset = Number(c.req.query("offset") ?? 0);
+  const limit = Number(c.req.query("limit") ?? 50);
+  if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+    return c.json({ error: "bad_request", message: "offset must be 0 or more, and limit from 1 to 100." }, 400);
+  }
+  const [list, live] = await Promise.all([listVersions(c.env.DB, offset, limit), readPublishedNow(c.env.DB)]);
+  return c.json({ ...list, liveVersion: live?.version ?? null, offset, you: staff(c) });
+});
+
+questionFlowRoutes.post("/restore", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { version?: unknown } | null;
+  const expected = revisionOf(body);
+  const version = body?.version;
+  if (expected === null || typeof version !== "number" || !Number.isInteger(version) || version < 1) {
+    return c.json({ error: "bad_request", message: "Send the version to restore and the draft's revision (0 when there's no draft)." }, 400);
+  }
+  const r = await restoreVersion(c.env.DB, { version, expectedRevision: expected, staffId: staff(c) });
+  if (r.status === "not_found") return c.json({ error: "not_found", message: `There's no version ${version}.` }, 404);
+  if (r.status === "invalid") return c.json({ error: "invalid_flow", message: `Version ${version} doesn't pass today's checks, so it can't be restored:`, problems: r.problems }, 422);
+  if (r.status === "conflict") return c.json({ error: "conflict", message: `${CONFLICT} Nothing was restored.` }, 409);
+  return c.json({ draft: r.draft });
+});
+
+questionFlowRoutes.post("/discard", async (c) => {
+  const expected = revisionOf(await c.req.json().catch(() => null));
+  if (expected === null || expected === 0) return c.json({ error: "bad_request", message: "expectedRevision must be the revision of the draft you're discarding." }, 400);
+  const r = await discardDraft(c.env.DB, expected);
+  if (r === "no_draft") return c.json({ error: "no_draft", message: "There's no draft to discard." }, 409);
+  if (r === "conflict") return c.json({ error: "conflict", message: `${CONFLICT} Nothing was discarded.` }, 409);
+  return c.json({ status: "discarded" });
 });

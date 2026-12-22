@@ -239,4 +239,88 @@ describe("answers of one question (made-up import)", () => {
     expect((await call("GET", "/api/question-flow/answers?path=device&question=where&market=UK")).status).toBe(400);
     expect((await call("GET", "/api/question-flow/answers?path=device&question=model&limit=500")).json.message).toBe("offset must be 0 or more, and limit from 1 to 200.");
   });
+
+  /* ---- Publish, History, Restore, Discard (made-up edits on the made-up import) ---- */
+
+  const saveEdit = async (change: (f: ReturnType<typeof defaultFlow>) => void, expectedRevision = 0, staff = "101") => {
+    const f = (await call("GET", "/api/question-flow")).json;
+    const flow = structuredClone(f.draft?.flow ?? f.live.flow);
+    change(flow);
+    const r = await call("PUT", "/api/question-flow/draft", { flow, expectedRevision }, staff);
+    expect(r.status).toBe(200);
+    return r.json.draft.revision as number;
+  };
+
+  test("Publish: the draft becomes the next version, with a plain summary; the draft is gone; History lists it", async () => {
+    const rev = await saveEdit((f) => (f.paths[0].questions.find((q) => q.id === "where")!.title = { en: "Where will it go?" }));
+    const r = await call("POST", "/api/question-flow/publish", { expectedRevision: rev });
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ version: 2, summary: ['Reworded "Where will you mount it?" to "Where will it go?" (Device path)'] });
+    const now = (await call("GET", "/api/question-flow")).json;
+    expect(now.live).toMatchObject({ version: 2, publishedBy: "101" });
+    expect(now.live.flow.paths[0].questions.find((q: any) => q.id === "where").title.en).toBe("Where will it go?");
+    expect(now.draft).toBeNull();
+    const h = (await call("GET", "/api/question-flow/history")).json;
+    expect(h).toMatchObject({ total: 2, liveVersion: 2, you: "101" });
+    expect(h.versions.map((v: any) => [v.version, v.publishedBy, v.restoredFrom, v.summary])).toEqual([
+      [2, "101", null, ['Reworded "Where will you mount it?" to "Where will it go?" (Device path)']],
+      [1, "system", null, ["The default steps approved on 21 Dec 2026"]],
+    ]);
+  });
+
+  test("Publish is refused: no draft, an older revision, or no changes", async () => {
+    expect((await call("POST", "/api/question-flow/publish", { expectedRevision: 1 })).json).toEqual({ error: "no_draft", message: "There's no saved draft to publish." });
+    const rev = await saveEdit(() => {});
+    expect((await call("POST", "/api/question-flow/publish", { expectedRevision: rev })).json).toEqual({
+      error: "no_changes",
+      message: "The draft is the same as the published list, so there's nothing to publish.",
+    });
+    const rev2 = await saveEdit((f) => (f.settings.stopAtKits = 4), rev, "202");
+    const old = await call("POST", "/api/question-flow/publish", { expectedRevision: rev });
+    expect(old.status).toBe(409);
+    expect(old.json.message).toBe("Someone else changed the draft or published meanwhile; reload to see it. Nothing was published.");
+    expect((await call("POST", "/api/question-flow/discard", { expectedRevision: rev2 })).json).toEqual({ status: "discarded" });
+    expect((await call("GET", "/api/question-flow/history")).json.total).toBe(2);
+  });
+
+  test("Publish is blocked by a dead end, nothing changes; the check is saved and reused", async () => {
+    const rev = await saveEdit((f) => {
+      const w = f.paths[0].questions.find((q) => q.id === "where")!;
+      w.answers.hidden = ["Car & Truck", "Boat"];
+      w.notSure = false;
+      f.settings.stopAtKits = 0;
+    });
+    expect((await call("GET", "/api/question-flow/check")).json.check).toBeNull();
+    const r = await call("POST", "/api/question-flow/publish", { expectedRevision: rev });
+    expect(r.status).toBe(422);
+    expect(r.json).toMatchObject({ error: "blocked", message: "The dead-end check found problems that must be fixed first. Nothing was published.", check: { ok: false } });
+    expect(r.json.check.findings[0]).toMatchObject({ level: "blocker", question: "where" });
+    expect((await call("GET", "/api/question-flow")).json.live.version).toBe(2);
+    // The check publish ran is saved for this exact draft: shown without running again.
+    const saved = (await call("GET", "/api/question-flow/check")).json;
+    expect(saved).toMatchObject({ from: "draft", draftRevision: rev, check: { ok: false, checkedBy: "101" } });
+    expect((await call("POST", "/api/question-flow/check")).json.reused).toBe(true);
+    expect((await call("POST", "/api/question-flow/discard", { expectedRevision: rev })).json.status).toBe("discarded");
+  });
+
+  test("Restore copies a version into the draft (never live at once); publishing it says it was restored", async () => {
+    const r = await call("POST", "/api/question-flow/restore", { version: 1, expectedRevision: 0 });
+    expect(r.status).toBe(200);
+    expect(r.json.draft).toMatchObject({ restoredFrom: 1, basedOnVersion: 2, revision: 1 });
+    expect((await call("GET", "/api/question-flow")).json.live.version).toBe(2);
+    const p = await call("POST", "/api/question-flow/publish", { expectedRevision: 1 });
+    expect(p.json).toMatchObject({ version: 3, summary: ["Restored version 1", 'Reworded "Where will it go?" to "Where will you mount it?" (Device path)'] });
+    expect((await call("GET", "/api/question-flow/history?limit=1")).json.versions[0]).toMatchObject({ version: 3, restoredFrom: 1 });
+  });
+
+  test("Restore and Discard: plain refusals", async () => {
+    expect((await call("POST", "/api/question-flow/restore", { version: 99, expectedRevision: 0 })).json).toEqual({ error: "not_found", message: "There's no version 99." });
+    expect((await call("POST", "/api/question-flow/restore", { version: 1 })).status).toBe(400);
+    const rev = await saveEdit((f) => (f.settings.stopAtKits = 5));
+    expect((await call("POST", "/api/question-flow/restore", { version: 2, expectedRevision: 0 })).status).toBe(409);
+    expect((await call("POST", "/api/question-flow/discard", { expectedRevision: rev + 1 })).status).toBe(409);
+    expect((await call("POST", "/api/question-flow/discard", { expectedRevision: rev })).json.status).toBe("discarded");
+    expect((await call("POST", "/api/question-flow/discard", { expectedRevision: rev })).json.error).toBe("no_draft");
+    expect((await call("GET", "/api/question-flow/history?limit=500")).status).toBe(400);
+  });
 });

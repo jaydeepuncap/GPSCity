@@ -498,9 +498,30 @@ export const questionFlowDraft = sqliteTable("question_flow_draft", {
   updatedAt: integer("updated_at", { mode: "timestamp_ms" })
     .notNull()
     .default(sql`(unixepoch() * 1000)`),
+  restoredFrom: integer("restored_from"), // the version Restore copied in, if any (kept until published or discarded)
+});
+
+/**
+ * The last dead-end check (row id 1). Publish reuses it only when it was run
+ * on exactly the same list (flow_hash), the same RAM and GPS City data
+ * (data_fingerprint) and the same switched-on paths; otherwise Publish runs
+ * the check again.
+ */
+export const questionFlowChecks = sqliteTable("question_flow_checks", {
+  id: integer("id").primaryKey(), // always 1
+  flowHash: text("flow_hash").notNull(), // SHA-256 of the list checked
+  dataFingerprint: text("data_fingerprint").notNull(),
+  enabledPaths: text("enabled_paths").notNull(), // JSON array
+  ok: integer("ok", { mode: "boolean" }).notNull(),
+  reportJson: text("report_json").notNull(),
+  checkedBy: text("checked_by").notNull(),
+  checkedAt: integer("checked_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
 });
 
 export const schema = {
+  questionFlowChecks,
   shops,
   webhookEvents,
   feedImports,
