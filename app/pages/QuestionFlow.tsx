@@ -4,10 +4,13 @@ import { Checkbox } from "../components/Checkbox";
 import { ErrorState, Loading, OutsideAdmin } from "../components/states";
 import { TextField } from "../components/TextField";
 import { ApiError, apiSend, showSaveBar } from "../lib/api";
-import { when, who } from "../lib/format";
+import { when } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { ComponentMap } from "./question-flow/ComponentMap";
 import { EditQuestion } from "./question-flow/EditQuestion";
+import { History } from "./question-flow/History";
+import { person } from "./question-flow/people";
+import { PublishPanel } from "./question-flow/PublishPanel";
 import type { QuestionFlowResponse } from "./question-flow/types";
 
 // Admin screen 9 "Question flow" (R14), steps 2b and 2c: the questions shoppers
@@ -18,16 +21,15 @@ import type { QuestionFlowResponse } from "./question-flow/types";
 
 const SAVE_BAR_ID = "question-flow-save-bar";
 
-type Tab = "device" | "vehicle" | "component" | "settings";
+type Tab = "device" | "vehicle" | "component" | "settings" | "history";
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "device", label: "Device" },
   { id: "vehicle", label: "Vehicle" },
   { id: "component", label: "Component" },
   { id: "settings", label: "Flow settings" },
+  { id: "history", label: "History" },
 ];
 
-/** Staff by ID only (decision Q5), with "You" for the viewer. */
-const person = (id: string, you: string) => (id === you ? "You" : id === "system" ? "The app (default steps)" : who(id));
 
 /** The list with one question changed, if the checker allows it; else the first problem. */
 type Attempt = { ok: true; flow: QuestionFlow } | { ok: false; why: string };
@@ -320,6 +322,22 @@ export function QuestionFlow() {
                   </s-unordered-list>
                 </s-banner>
               )}
+              <PublishPanel
+                live={live}
+                draft={draft}
+                revision={revision}
+                dirty={dirty}
+                you={you}
+                onDone={(m) => {
+                  setEditing(null);
+                  setMessage(m);
+                  data.reload();
+                }}
+                onGoTo={(p, q) => {
+                  setTab(p as Tab);
+                  setEditing(q);
+                }}
+              />
               <s-stack direction="inline" gap="small">
                 {TABS.map((t) => (
                   <s-button
@@ -335,7 +353,17 @@ export function QuestionFlow() {
                   </s-button>
                 ))}
               </s-stack>
-              {tab === "settings" ? (
+              {tab === "history" ? (
+                <History
+                  revision={revision}
+                  hasDraft={!!draft}
+                  dirty={dirty}
+                  onRestored={(m) => {
+                    setMessage(m);
+                    data.reload();
+                  }}
+                />
+              ) : tab === "settings" ? (
                 <FlowSettings flow={flow} onFlow={onFlow} />
               ) : path ? (
                 <PathView path={path} flow={flow} on={enabled ? enabled.includes(path.id) : null} onFlow={onFlow} editing={editing} setEditing={setEditing} revision={data.status === "ready" ? data.data.draftRevision : 0} />

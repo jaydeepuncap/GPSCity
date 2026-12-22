@@ -7,7 +7,7 @@ export type { QuestionFlow };
 
 export interface QuestionFlowResponse {
   live: { version: number; flow: QuestionFlow; publishedBy: string; publishedAt: number | null; source: "database" | "fallback" };
-  draft: { flow: QuestionFlow; basedOnVersion: number; revision: number; updatedBy: string; updatedAt: number } | null;
+  draft: { flow: QuestionFlow; basedOnVersion: number; revision: number; updatedBy: string; updatedAt: number; restoredFrom: number | null } | null;
   draftProblems: string[];
   draftRevision: number;
   /** The signed-in staff member's Shopify user ID */
