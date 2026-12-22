@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import type { Env } from "./env";
 import { openLocalDb, type LocalDb } from "./test-support/local-db";
 import type { AdminGql } from "./matching/bulk";
@@ -39,6 +39,12 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(async () => {
   await local?.close();
+});
+// P4: RAM's 10-a-minute count is shared in the database. These tests run many
+// nights within seconds (with an instant fake sleep), so each starts with an
+// empty count, as a real night does.
+beforeEach(async () => {
+  await local.db.prepare("DELETE FROM ram_api_calls").run();
 });
 // The local stand-in for Cloudflare's R2 can't take a stream of declared length
 // (FixedLengthStream is Workers-only), so tests save the small file in one go.

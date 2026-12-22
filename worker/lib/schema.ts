@@ -520,8 +520,21 @@ export const questionFlowChecks = sqliteTable("question_flow_checks", {
     .default(sql`(unixepoch() * 1000)`),
 });
 
+// P4: RAM's API allows 10 requests a minute per key. The nightly import and
+// the Settings "Test key" button share this count: one row per call to RAM,
+// rows older than a minute are removed.
+export const ramApiCalls = sqliteTable(
+  "ram_api_calls",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    at: integer("at").notNull(), // milliseconds since 1970
+  },
+  (t) => [index("ram_api_calls_at_idx").on(t.at)],
+);
+
 export const schema = {
   questionFlowChecks,
+  ramApiCalls,
   shops,
   webhookEvents,
   feedImports,

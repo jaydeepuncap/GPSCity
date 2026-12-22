@@ -14,6 +14,7 @@ import { DEFAULT_IMPORT_LIMITS, IMPORT_LIMITS_KEY, mergeLimits, type ImportLimit
 import { getLiveImportId } from "../import/write";
 import { DEFAULT_RAM_VENDORS } from "../matching/bulk";
 import { RAM_VENDORS_KEY } from "../matching/relink";
+import { createRamClient, d1RamLimiter, RamApiError, type RamLimiter } from "../ram/client";
 import type { EngineSettings, PathName } from "../../engine/types";
 
 export const ALERT_EMAIL_KEY = "alert_email";
@@ -171,4 +172,59 @@ settingsRoutes.put("/", async (c) => {
     .bind(crypto.randomUUID(), who, JSON.stringify({ before, after: next }), Date.now())
     .run();
   return c.json(next);
+});
+
+// ---- P4: "Test key" ----
+
+export type RamKeyTest =
+  | { result: "not_set"; message: string }
+  | { result: "working"; message: string; latestFile: { name: string; generatedAt: string } }
+  | { result: "rejected"; message: string }
+  | { result: "unreachable"; message: string }
+  | { result: "busy"; message: string; retryInSeconds: number };
+
+/**
+ * Ask RAM's info address once with the stored key. The key itself is never
+ * returned, logged or put in a message. Uses the 10-a-minute limit shared with
+ * the nightly import, and never waits: a full minute answers "busy".
+ */
+export async function testRamKey(
+  apiKey: string | undefined,
+  limiter: RamLimiter,
+  deps: { fetchFn?: typeof fetch; timeoutMs?: number } = {},
+): Promise<RamKeyTest> {
+  if (!apiKey) return { result: "not_set", message: "RAM's API key isn't set yet." };
+  const wait = await limiter.take();
+  if (wait > 0) {
+    const secs = Math.ceil(wait / 1000);
+    return { result: "busy", retryInSeconds: secs, message: `RAM allows 10 requests a minute and they're used up. Try again in ${secs} seconds.` };
+  }
+  // Already counted above; the client must not count or wait again.
+  const client = createRamClient({ apiKey, fetchFn: deps.fetchFn, limiter: { take: async () => 0 }, max429Retries: 0, timeoutMs: deps.timeoutMs ?? 10_000 });
+  try {
+    const info = await client.info("shopify");
+    return { result: "working", message: "RAM accepted the key.", latestFile: { name: info.filename, generatedAt: info.generatedAt } };
+  } catch (err) {
+    if (err instanceof RamApiError && (err.status === 401 || err.status === 403)) {
+      return {
+        result: "rejected",
+        message: err.status === 401 ? "RAM rejected the key: it's missing or not valid." : "RAM knows the key but doesn't allow it to read the Shopify feed.",
+      };
+    }
+    if (err instanceof RamApiError && err.status === 404) {
+      return { result: "unreachable", message: "RAM answered but has no Shopify file right now, so the key couldn't be confirmed. Try again later." };
+    }
+    if (err instanceof RamApiError) return { result: "unreachable", message: `Couldn't reach RAM: ${err.message}` };
+    const timedOut = (err as Error)?.name === "TimeoutError";
+    return { result: "unreachable", message: timedOut ? "Couldn't reach RAM: it didn't answer within 10 seconds." : "Couldn't reach RAM: the connection failed." };
+  }
+}
+
+settingsRoutes.post("/ram-key-test", async (c) => {
+  const r = await testRamKey(c.env.RAM_API_KEY, d1RamLimiter(c.env.DB));
+  // The outcome only (never the key), for the activity log.
+  await c.env.DB.prepare("INSERT INTO audit_log (id, actor, action, target, details_json, at) VALUES (?, ?, 'settings.ram_key_test', NULL, ?, ?)")
+    .bind(crypto.randomUUID(), c.get("staffUserId") ?? "staff", JSON.stringify({ result: r.result }), Date.now())
+    .run();
+  return c.json(r);
 });

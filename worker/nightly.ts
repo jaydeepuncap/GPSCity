@@ -25,7 +25,7 @@ import { runImport } from "./import/run";
 import { getLiveImportId } from "./import/write";
 import { checkProductExport, DEFAULT_RAM_VENDORS, makeAdminGql, startProductExport, type AdminGql } from "./matching/bulk";
 import { RAM_VENDORS_KEY } from "./matching/relink";
-import { createRamClient, RamApiError } from "./ram/client";
+import { createRamClient, d1RamLimiter, RamApiError } from "./ram/client";
 
 export const NIGHTLY_LAST_KEY = "nightly_last";
 export const RAM_ETAG_KEY = (feed: string) => `ram_etag:${feed}`;
@@ -93,7 +93,7 @@ async function nightlyRam(env: Env, deps: NightlyDeps): Promise<NightlyResult["r
     return { status: "no_key", message: "RAM's API key isn't set yet, so the nightly import was skipped. Use “Run import now” with an uploaded file." };
   }
   try {
-    const ram = createRamClient({ apiKey: env.RAM_API_KEY, fetchFn: deps.fetchFn, sleep: deps.sleep, now: deps.now });
+    const ram = createRamClient({ apiKey: env.RAM_API_KEY, fetchFn: deps.fetchFn, sleep: deps.sleep, now: deps.now, limiter: d1RamLimiter(env.DB, deps.now) });
     const info = await ram.info("shopify");
 
     const liveId = await getLiveImportId(env.DB, "shopify");

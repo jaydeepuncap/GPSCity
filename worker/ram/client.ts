@@ -31,12 +31,48 @@ export type RamDownload =
   | { notModified: true }
   | { notModified: false; body: ReadableStream<Uint8Array>; etag: string | null; contentLength: number | null; lastModified: string | null };
 
+/**
+ * RAM's 10-a-minute limit, shared by everything that calls RAM (P4): take()
+ * books one call and returns 0, or returns how many ms to wait when the last
+ * minute is full.
+ */
+export interface RamLimiter {
+  take(): Promise<number>;
+}
+
 export interface RamClientOptions {
   apiKey: string;
   fetchFn?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   baseUrl?: string;
+  /** Shared count (D1); without it, a count for this client only */
+  limiter?: RamLimiter;
+  /** How often to wait and retry after RAM's 429 "too many requests" (default 3) */
+  max429Retries?: number;
+  /** Give up on one request after this long (default: no limit) */
+  timeoutMs?: number;
+}
+
+/**
+ * The shared count in D1 (table ram_api_calls). One statement books the call
+ * only while fewer than 10 were made in the last minute, so two callers can't
+ * both take the last place.
+ */
+export function d1RamLimiter(db: D1Database, now: () => number = Date.now): RamLimiter {
+  return {
+    async take() {
+      const t = now();
+      await db.prepare("DELETE FROM ram_api_calls WHERE at <= ?").bind(t - 60_000).run();
+      const r = await db
+        .prepare("INSERT INTO ram_api_calls (at) SELECT ?1 WHERE (SELECT count(*) FROM ram_api_calls WHERE at > ?1 - 60000) < ?2")
+        .bind(t, MAX_PER_MINUTE)
+        .run();
+      if (r.meta.changes > 0) return 0;
+      const oldest = await db.prepare("SELECT min(at) AS at FROM ram_api_calls WHERE at > ?").bind(t - 60_000).first<{ at: number | null }>();
+      return Math.max(1_000, 60_000 - (t - (oldest?.at ?? t)) + 50);
+    },
+  };
 }
 
 const FEED_LABEL: Record<RamFeedType, string> = { shopify: "Shopify", sellable: "sellable", discontinued: "discontinued" };
@@ -67,7 +103,11 @@ export function createRamClient(opts: RamClientOptions) {
   const sent: number[] = [];
 
   /** Keep to RAM's limit of 10 requests a minute. */
-  async function throttle() {
+  async function throttle(): Promise<void> {
+    if (opts.limiter) {
+      for (let wait = await opts.limiter.take(); wait > 0; wait = await opts.limiter.take()) await sleep(wait);
+      return;
+    }
     const t = now();
     while (sent.length && t - sent[0] >= 60_000) sent.shift();
     if (sent.length >= MAX_PER_MINUTE) {
@@ -78,10 +118,14 @@ export function createRamClient(opts: RamClientOptions) {
   }
 
   async function request(path: string, headers: Record<string, string> = {}): Promise<Response> {
+    const retries = opts.max429Retries ?? MAX_429_RETRIES;
     for (let attempt = 0; ; attempt++) {
       await throttle();
-      const res = await fetchFn(`${base}${path}`, { headers: { "X-API-Key": opts.apiKey, Accept: "application/json", ...headers } });
-      if (res.status === 429 && attempt < MAX_429_RETRIES) {
+      const res = await fetchFn(`${base}${path}`, {
+        headers: { "X-API-Key": opts.apiKey, Accept: "application/json", ...headers },
+        ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
+      });
+      if (res.status === 429 && attempt < retries) {
         await res.body?.cancel().catch(() => {});
         await sleep(retryAfterMs(res.headers.get("Retry-After"), now()));
         continue;

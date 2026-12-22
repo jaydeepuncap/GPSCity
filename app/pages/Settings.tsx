@@ -6,6 +6,7 @@ import { TextField } from "../components/TextField";
 import { apiSend } from "../lib/api";
 import { num } from "../lib/format";
 import { useApi } from "../lib/useApi";
+import { RamKeyTest } from "./settings/RamKeyTest";
 
 interface Builder {
   enabledPaths: string[];
@@ -156,9 +157,10 @@ export function Settings() {
           </s-stack>
           <s-paragraph>
             {d.ramApiKeySet
-              ? "The key is stored as a Cloudflare secret. It's never shown here. Whether RAM accepts it is checked when the nightly import calls RAM (a later build step)."
+              ? "The key is stored as a Cloudflare secret. It's never shown here. Test key asks RAM once whether it accepts it (RAM allows 10 requests a minute, shared with the nightly import)."
               : "When GPS City shares RAM's API key, a developer stores it as a Cloudflare secret. It's never typed into this screen, shown, or saved in the app's database."}
           </s-paragraph>
+          {d.ramApiKeySet && <RamKeyTest />}
         </s-stack>
       </s-section>
 
