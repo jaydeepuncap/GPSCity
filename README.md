@@ -288,12 +288,14 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   The older single-change addresses still work: `/api/parts/:sku/corrections`,
   `/api/matching/manual-link`, `/api/rules/pins`.
 
-**Deploy order:** run the database migrations **0001–0005 before** deploying this
+**Deploy order:** run the database migrations **0001–0006 before** deploying this
 code (`npm run db:migrate:development:remote`, then `npm run deploy:development`).
 Migration 0004 moves the old `shopify_products` rows into products + variants and
 backfills history; the code expects the new tables. Migration 0005 adds two empty
 tables for the question flow (published versions and the staff draft); the
 approved default steps are saved as version 1 the first time the Builder needs them.
+Migration 0006 adds the saved dead-end check (`question_flow_checks`, one row) and
+`question_flow_draft.restored_from`.
 
 **Testing locally with real files** (never committed; see "Client data" above):
 
@@ -306,6 +308,76 @@ RAM_FEED_FILE=/path/to/RAM-Shopify-Feed.json GPS_PRODUCTS_FILE=/path/to/GPS-City
 
 Products loaded from the spreadsheet have no Shopify number, so "Open in Shopify"
 is replaced by a note for them.
+
+## Question flow screen (the shopper's questions)
+
+**Question flow** in the menu is where staff change the questions the Builder
+asks shoppers. Nothing staff do here reaches shoppers until it is **published**.
+
+```
+question_flow_versions (every published list, kept forever; the highest is live)
+question_flow_draft    (one row: the staff draft, with a revision number)
+question_flow_checks   (one row: the last dead-end check, reused if nothing changed)
+```
+
+- **Tabs:** Device, Vehicle, Component (one per shopper path), Flow settings, History.
+- **Questions** (each path): change the wording and help line, move, hide or
+  show a question, and "select automatically when only one answer is possible".
+  Questions that depend on each other (device type → make → model; vehicle
+  year → make → model) keep their order and can't be hidden; the page says why
+  next to each one.
+- **Answers** (per question): answers come from RAM's data, with each answer's
+  kit count. Staff can rename (RAM's own value is kept underneath), pin to the
+  top in a chosen order, put last, or hide. Hiding asks first and says what
+  shoppers would lose, e.g. *"Shoppers with a Snowmobile would no longer find
+  it."* Values with no kits right now are listed greyed out and never shown to
+  shoppers.
+- **Component types** (Component path): groups of RAM part types with the name
+  shoppers see. Create, rename, add or remove a part type, merge two groups.
+  There is no Delete: to drop a group, merge it into another one. RAM part types
+  in no group are listed with their part counts, and Overview counts them.
+- **Saving:** edits are kept in the page until **Save draft** (Shopify's save
+  bar). Each save needs the revision the page started from, so two people can't
+  overwrite each other; the second gets "Someone else saved a newer draft".
+- **Check for dead ends:** walks every answer on every switched-on path, the
+  way shoppers would, and reports **blockers** (a screen with no answers while
+  kits are left, a path that ends with no kits, a check that hit its limit) and
+  **warnings** (kits listed only under a hidden answer; staff settings for a
+  value no kit on the path has right now). Paths that are switched off only get
+  warnings. The result is saved and reused while the draft, RAM's data and the
+  switched-on paths stay the same. The page waits for the check; there is no
+  background job.
+- **Publish:** only after a check with no blockers (it runs the check first if
+  there isn't a current one). Shows what changes for shoppers, then saves the
+  draft as the next version and removes the draft. The Builder picks it up
+  within 30 seconds.
+- **History:** every version with who published it, when and what changed.
+  **Restore as draft** copies an old version into the draft; it never goes live
+  without being published again.
+- **Kit tester → Question by question → Compare with the draft** (shown only
+  while a draft is saved; the Question flow page links to it as **Preview in Kit
+  tester**): the same answers on the live list and the draft, side by side. Each
+  list uses an answer when it asks that question, in its own order, and says
+  "Not offered in the draft" / "Not offered in the live list" when it can't.
+- **Who:** staff are shown by Shopify staff id, and "You" for the viewer.
+
+Admin API (session token required):
+
+| Address | What it does |
+|---|---|
+| `GET /api/question-flow` | Live version, the draft (if any) and the flow facts |
+| `PUT /api/question-flow/draft` | Save the draft (`{ flow, expectedRevision }`) |
+| `GET /api/question-flow/answers?path=&question=&market=&search=&offset=&limit=` | One question's answers with kit counts |
+| `GET /api/question-flow/component-types?market=` | Part counts per component group and RAM part type |
+| `POST /api/question-flow/check` / `GET …/check` | Run (or reuse) / read the saved dead-end check |
+| `POST /api/question-flow/publish` | `{ expectedRevision }`; refuses with `no_draft`, `conflict`, `no_changes` or `blocked` |
+| `GET /api/question-flow/history?offset=&limit=` | Published versions (the page shows 20 at a time) |
+| `POST /api/question-flow/restore` | `{ version, expectedRevision }`: an old version becomes the draft |
+| `POST /api/question-flow/discard` | `{ expectedRevision }`: delete the draft |
+| `POST /api/tester/step` | One shopper screen. `{ path, market, chosen }`, or `{ path, market, byQuestion, flow: "draft" }` to compare |
+
+The rules the check and the Builder share live in `engine/questions/`
+(`next-step.ts` asks the next question; `dead-ends.ts` walks every answer).
 
 ## Secrets
 

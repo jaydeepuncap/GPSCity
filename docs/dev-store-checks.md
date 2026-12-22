@@ -1,4 +1,4 @@
-# Dev-store checks: Products redesign (R.1–R.4, T.1–T.2)
+# Dev-store checks: Products redesign (R.1–R.4, T.1–T.2) and the Question flow screen
 
 Everything below was checked automatically outside Shopify (on a copy of the
 real data, with the Shopify parts stood in). These items can **only** be checked
@@ -12,7 +12,7 @@ Tick each box. If something fails, write what you saw (a screenshot helps).
 The set-up steps that come before this list are in [`handover-developer.md`](handover-developer.md) (steps 1–8).
 
 - [ ] `ALLOWED_SHOP_DOMAIN` under `[previews.vars]` in `wrangler.toml` set to the dev store's `….myshopify.com` address. If the app says **"This app is only for GPS City's store."**, this is missing or mistyped.
-- [ ] Database changes (migrations 0001–0005) applied to the dev store's database **before** the new code.
+- [ ] Database changes (migrations 0001–0006) applied to the dev store's database **before** the new code.
 - [ ] Branch `claude/nice-johnson-75o1lz` deployed to the dev store (the menu shows **Products** and **RAM updates**, not "Part data" / "Product matching").
 - [ ] A RAM update has run (RAM updates → Run RAM update) and products have been read from Shopify (Products → Read products from Shopify).
 
@@ -133,10 +133,41 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 | 9.2 | Open a product / save an edit | About a second or less | |
 | 9.3 | Link or unlink a GPS City product | 2–3 seconds (every link is checked again) | |
 | 9.4 | Export everything | A few seconds | |
+| 9.5 | Question flow: **Check for dead ends** (first time) | Up to about half a minute; the page waits, then shows the result | |
+| 9.6 | Question flow: **Publish** after a check | About a second | |
+
+## 10. Question flow screen (Q.1–Q.18)
+
+Start with no draft (if the page says "You're looking at a draft", press
+**Discard draft** first). Use any answers; the names below are examples.
+
+| # | Do this | Expected | Pass / Fail |
+|---|---|---|---|
+| Q.1 | Open **Question flow** | Tabs **Device**, **Vehicle**, **Component**, **Flow settings**, **History**; a **Check and publish** section above them | |
+| Q.2 | Device tab: change a question's wording | Shopify's save bar appears. Press **Discard**: the old wording is back | |
+| Q.3 | Change the wording again and press **Save draft** | The bar goes; a box "You're looking at a draft" says shoppers still see version 1 | |
+| Q.4 | Open the **Where** question's answers; **Hide** one | A confirm box says what shoppers would lose ("…would no longer find it"). Confirm; the answer shows **Hidden** | |
+| Q.5 | **Rename** an answer, **Pin** another | **Renamed** and **Pinned 1** badges; RAM's own value is still shown beside the new wording | |
+| Q.6 | Long lists (Make and Model) | A search box, pages of 50 and a separate list of hidden answers | |
+| Q.7 | Component tab: create a group, add a part type, merge it into another group | Counts update; there is no Delete button; **Remove** is greyed out on a group's last part type | |
+| Q.8 | Save the draft, then **Preview in Kit tester** | The Kit tester opens on **Question by question** with **Compare with the draft** ticked and two columns, **Live (version 1)** and **Draft** | |
+| Q.9 | Answer in either column | Both columns move on; a line above says where they differ (e.g. the draft asks another question here, or which kits are only in one list) | |
+| Q.10 | Choose, in the Live column, the answer you hid in Q.4 | The Draft column says **Not offered in the draft: "…"** | |
+| Q.11 | Back on Question flow: **Check for dead ends** | "Checking every answer…", then either **No dead ends found** or blockers and warnings, each with **Go to it**. Note how long it took: ______ | |
+| Q.12 | Press **Check for dead ends** again without changing anything | Answers at once (the saved result is reused) | |
+| Q.13 | **Publish…** | A list of what changes for shoppers; **Publish** makes version 2. The draft box goes | |
+| Q.14 | Within a minute, Kit tester → Question by question (switch off) | Shows **Question list version 2** with your change | |
+| Q.15 | **History** tab | Versions 1 and 2, who published (**You**), when and what changed; version 2 marked **Live** | |
+| Q.16 | **Restore as draft** on version 1, then **Publish…** | Version 3, the same as version 1; History says "Restored from version 1". Shoppers are back to the original questions | |
+| Q.17 | Make a change, save, then **Discard draft** → **Delete the draft** | The draft is gone; the page shows the live list | |
+| Q.18 | Two browser tabs: save a draft in one, then save in the other | The second tab is told someone else saved first and nothing is overwritten | |
 
 ## Known open items (not failures)
 
 - Shopify's real styling couldn't be loaded in the automatic checks, so the look
   of every screen is only confirmed here.
+- The dead-end check's memory use was measured outside Cloudflare and looks
+  well within a Worker's limit; Q.11 confirms it on Cloudflare. If the check
+  fails with an error instead of a result, write down what it said.
 
 Checked by: ____________  Date: ____________

@@ -79,9 +79,11 @@ store." This is on purpose: the app fails closed. Leave production's value (unde
 
 ### 5. Database changes, then the code
 
-The database changes (migrations `0001`–`0005` in `migrations/`) must be applied
+The database changes (migrations `0001`–`0006` in `migrations/`) must be applied
 **before** the new code is deployed: migration `0004` moves product rows into
-new tables that the code expects; `0005` adds the question flow tables (empty).
+new tables that the code expects; `0005` adds the question flow tables (empty);
+`0006` adds the saved dead-end check and a "restored from" column on the draft.
+Migrations already applied are skipped, so running the command again is safe.
 
 ```bash
 npm run db:migrate:development:remote
@@ -243,6 +245,11 @@ It updates RAM's data (if RAM's file changed) and re-reads GPS City's products.
   mistyped for that environment.
 - **A deploy fails with a database error:** the database changes weren't applied
   first (step 5 / step 11).
+- **Shoppers see the wrong questions after a publish:** Question flow → History
+  → **Restore as draft** on the last good version, check it, then **Publish**.
+  Every version is kept. The Builder uses a published list within 30 seconds.
+- **Publish shows "Someone else made a change":** another staff member saved
+  or published first. Reload the page and look again before publishing.
 
 ---
 
@@ -284,6 +291,7 @@ answer to make it pass without Uncap's OK.
 - Clearing old RAM files from R2 storage. Old imports are tidied from the
   database (14 kept by default), but their files stay in R2.
 - Staff names in the history (it shows Shopify staff ids today).
+- Question flow wording in other languages (English only today).
 - Product images.
 
 **Never**
