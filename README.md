@@ -398,7 +398,19 @@ customer ID comes only from Shopify's signed `logged_in_customer_id`.
 | `GET /v1/ping` | Is the door working (and is a customer logged in: yes/no) |
 | `GET /v1/builder/paths` | The paths a shopper can start (Device, Vehicle) |
 | `POST /v1/builder/step` | `{ path, market: "US" \| "CA", chosen: [{ question, option }] }` → the next question, or up to 3 kits |
+| `GET /v1/parts/search?q=…` | Part-number search: up to 10 results (exact first, then "starts with"), each with kit or part, sold or not, its cart variant, labels and a "Call us" flag (P10) |
 | `POST /v1/builder/options` | The step's fields plus `kit` and `part` → "See other options": up to 10 parts that can replace that part (P9) |
+
+**Part-number search** (`engine/part-search.ts`, data in
+`worker/builder/part-search-data.ts`): capitals, spaces and dashes are ignored;
+if nothing matches, a final "U" is ignored too; at least 3 characters. GPS
+City's own SKUs (from the saved links) also find the RAM part, but are never
+sent. "Call us" when the part isn't sold (no Active product), is discontinued,
+is hidden by staff everywhere, is linked twice, or is special order while
+special orders are hidden; "not found" also says Call us. The search list is
+kept in memory for up to a minute (first search about 2 s, then about 20 ms on
+the full data). The real acceptance examples (tests 8–10) are in the private
+answers file, keys `search.test8`–`search.test10`.
 
 **See other options** (`engine/swap.ts`): a replacement must connect, by an
 enabled connection rule, to every part the original connected to; if RAM's data

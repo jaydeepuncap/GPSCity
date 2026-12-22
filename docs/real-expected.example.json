@@ -2,5 +2,27 @@
   "_about": "MADE-UP VALUES. Copy to a private real-expected.json next to the real files (never in the repository) and fill in the real answers. Point REAL_EXPECTED_FILE at it.",
   "feed": {
     "products": 1234
+  },
+  "search": {
+    "test8": {
+      "exact": "ACME-B-166U",
+      "prefix": "acme-b-166",
+      "prefixMatches": 42
+    },
+    "test9": {
+      "queries": [
+        "ACME-B-166-UN10",
+        "acme b 166 un10",
+        "ACMEB166UN10"
+      ],
+      "finds": "ACME-B-166-UN10U"
+    },
+    "test10": {
+      "query": "ACME-108BU",
+      "finds": [
+        "ACME-108BU",
+        "ACME-108-BU"
+      ]
+    }
   }
 }

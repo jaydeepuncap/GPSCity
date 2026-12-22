@@ -5,6 +5,7 @@ import type { HonoEnv } from "../env";
 import { verifyAppProxy } from "../lib/app-proxy";
 import { isAllowedShop } from "../lib/shopify";
 import { getFactsData } from "../builder/question-facts-data";
+import { searchParts } from "../builder/part-search-data";
 import { getPublishedFlow } from "../builder/question-flow-store";
 import { OPTIONS_UNAVAILABLE, otherOptionsFor, toShopperOptions, toShopperStep } from "../builder/shopper-view";
 import { nextStep } from "../../engine/questions/next-step";
@@ -33,7 +34,7 @@ import { parseOptionsRequest, parseStepRequest } from "./tester";
  *   GET  /v1/builder/paths     the paths a shopper can start (P8)
  *   POST /v1/builder/step      next question, or up to 3 kits (P8)
  *   POST /v1/builder/options   "See other options" for one part of a shown kit (P9)
- *   P10  /v1/parts/search      part-number search
+ *   GET  /v1/parts/search?q=   part-number search (P10)
  *   P11  /v1/cart/check        check before add to cart
  *   P12  /v1/saved-kits…       saved kits (logged-in customers only)
  *   reserved: /v1/devices/…    Search by Device (OUT OF SCOPE – needs Nil's approval)
@@ -179,6 +180,18 @@ proxyRoutes.post("/v1/builder/options", async (c) => {
   if (out.kind === "not_results") return c.json({ status: "error", code: "not_results", message: "These answers don't end with results yet." });
   if (out.kind === "kit_not_shown") return c.json({ status: "error", code: "kit_not_shown", message: "That kit isn't one of your results." });
   return c.json(toShopperOptions(out.result));
+});
+
+/* ---------------- P10: part-number search ---------------- */
+
+const MAX_QUERY_CHARS = 60;
+
+/** Search by part number: up to 10 results, exact first, with a "Call us" flag. ?q=… is signed with the rest. */
+proxyRoutes.get("/v1/parts/search", async (c) => {
+  const q = c.req.queries("q") ?? [];
+  if (q.length !== 1) return c.json({ error: "bad_request", message: "Send one part number as q." }, 400);
+  if (q[0].length > MAX_QUERY_CHARS) return c.json({ error: "bad_request", message: `A part number has at most ${MAX_QUERY_CHARS} characters.` }, 400);
+  return c.json(await searchParts(c.env.DB, q[0]));
 });
 
 proxyRoutes.all("*", (c) => refuse(c, 404, "not_found", "Not found."));
