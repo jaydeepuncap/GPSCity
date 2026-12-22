@@ -43,6 +43,7 @@ function PathView({
   onFlow,
   editing,
   setEditing,
+  revision,
 }: {
   path: FlowPath;
   flow: QuestionFlow;
@@ -50,6 +51,8 @@ function PathView({
   onFlow: (f: QuestionFlow) => void;
   editing: string | null;
   setEditing: (id: string | null) => void;
+  /** The saved draft's revision: answer counts reload when it changes */
+  revision: number;
 }) {
   const locks = lockedQuestions(path);
   const swap = (i: number, j: number) => (qs: FlowQuestion[]) => {
@@ -138,7 +141,7 @@ function PathView({
             })}
           </s-table-body>
         </s-table>
-        {editQ && <EditQuestion key={editQ.id} q={editQ} name={FACTS[editQ.uses].name} onChange={onQuestion} onClose={() => setEditing(null)} />}
+        {editQ && <EditQuestion key={editQ.id} q={editQ} name={FACTS[editQ.uses].name} pathId={path.id} revision={revision} onChange={onQuestion} onClose={() => setEditing(null)} />}
       </s-stack>
       {path.id === "component" && (
         <s-section heading="Component types">
@@ -351,7 +354,7 @@ export function QuestionFlow() {
               {tab === "settings" ? (
                 <FlowSettings flow={flow} onFlow={onFlow} />
               ) : path ? (
-                <PathView path={path} flow={flow} on={enabled ? enabled.includes(path.id) : null} onFlow={onFlow} editing={editing} setEditing={setEditing} />
+                <PathView path={path} flow={flow} on={enabled ? enabled.includes(path.id) : null} onFlow={onFlow} editing={editing} setEditing={setEditing} revision={data.status === "ready" ? data.data.draftRevision : 0} />
               ) : null}
             </>
           );

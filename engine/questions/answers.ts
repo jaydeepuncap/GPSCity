@@ -102,25 +102,7 @@ export function adminAnswers(flow: QuestionFlow, pathId: string, questionId: str
     answers.push({ id: "", ramValue: v.trim(), label: label || v.trim(), renamed: !!label, pinned: pinIdx(v), hidden: isHidden(v), kits: 0, noKits: true, onlyHere: 0, context: [], noValue: false });
   }
 
-  // Shoppers' order: pinned first (short lists), the "type not given" answer last, then the sort; no-kit answers at the very end.
-  const pinsFirst = s.sort === "pinned_then_count" || s.sort === "pinned_then_az";
-  answers.sort((a, b) => {
-    if (a.noKits !== b.noKits) return a.noKits ? 1 : -1;
-    if (pinsFirst) {
-      const p = (a.pinned ?? Infinity) - (b.pinned ?? Infinity);
-      if (p) return p;
-    }
-    if (a.noValue !== b.noValue) return a.noValue ? 1 : -1;
-    if (s.sort === "pinned_then_count" || s.sort === "count") {
-      const c = b.kits - a.kits;
-      if (c) return c;
-    }
-    if (s.sort === "newest_year") {
-      const y = Number(b.ramValue) - Number(a.ramValue);
-      if (y) return y;
-    }
-    return byText(a.label, b.label) || byText(a.context.join(), b.context.join()) || byText(a.id, b.id);
-  });
+  sortAnswers(answers, s.sort);
 
   return {
     question: { id: q.id, title: q.title.en, fact: q.uses, factName: fact.name, list: fact.list, sort: s.sort, notSure: q.notSure, fixed: !!fact.fixedValues },
@@ -128,6 +110,32 @@ export function adminAnswers(flow: QuestionFlow, pathId: string, questionId: str
     answers,
     sameAs: { ...(s.sameAs ?? {}) },
   };
+}
+
+/**
+ * Shoppers' order: pinned first (short lists), the "type not given" answer
+ * last, then the sort; answers with no kits at the very end. The screen uses
+ * it too, to show unsaved pins in place.
+ */
+export function sortAnswers(answers: AdminAnswer[], sort: SortMode): AdminAnswer[] {
+  const pinsFirst = sort === "pinned_then_count" || sort === "pinned_then_az";
+  return answers.sort((a, b) => {
+    if (a.noKits !== b.noKits) return a.noKits ? 1 : -1;
+    if (pinsFirst) {
+      const p = (a.pinned ?? Infinity) - (b.pinned ?? Infinity);
+      if (p) return p;
+    }
+    if (a.noValue !== b.noValue) return a.noValue ? 1 : -1;
+    if (sort === "pinned_then_count" || sort === "count") {
+      const c = b.kits - a.kits;
+      if (c) return c;
+    }
+    if (sort === "newest_year") {
+      const y = Number(b.ramValue) - Number(a.ramValue);
+      if (y) return y;
+    }
+    return byText(a.label, b.label) || byText(a.context.join(), b.context.join()) || byText(a.id, b.id);
+  });
 }
 
 /** Search and page a long list (Make, Model, Year). */

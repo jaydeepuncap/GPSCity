@@ -2,11 +2,12 @@ import { useCallback } from "react";
 import { Checkbox } from "../../components/Checkbox";
 import { TextField } from "../../components/TextField";
 import type { FlowQuestion } from "../../../engine/questions/flow";
+import { Answers } from "./Answers";
 
 const DEFAULT_NOT_SURE = "Not sure / show all";
 
 /** The edit panel for one question: wording and its two switches. Changes stay on the page until Save draft. */
-export function EditQuestion({ q, name, onChange, onClose }: { q: FlowQuestion; name: string; onChange: (q: FlowQuestion) => void; onClose: () => void }) {
+export function EditQuestion({ q, name, pathId, revision, onChange, onClose }: { q: FlowQuestion; name: string; pathId: string; revision: number; onChange: (q: FlowQuestion) => void; onClose: () => void }) {
   const set = useCallback((patch: Partial<FlowQuestion>) => onChange({ ...q, ...patch }), [q, onChange]);
   const onTitle = useCallback((v: string) => set({ title: { ...q.title, en: v } }), [q, set]);
   const onHelp = useCallback(
@@ -36,6 +37,7 @@ export function EditQuestion({ q, name, onChange, onClose }: { q: FlowQuestion; 
         />
         <Checkbox label='Offer "Not sure / show all"' details="Lets shoppers skip this question and keep every kit, including kits RAM gives no value for." checked={q.notSure} onChange={onNotSure} />
         {q.notSure && <TextField label='Wording for "Not sure / show all"' value={q.notSureLabel?.en ?? ""} onChange={onNotSureLabel} />}
+        <Answers pathId={pathId} q={q} onChange={onChange} revision={revision} />
         <s-stack direction="inline" gap="small">
           <s-button onClick={onClose} data-action="close-edit">
             Done

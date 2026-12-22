@@ -1,4 +1,5 @@
 // Shapes used by the Question flow screen (worker/routes/question-flow.ts).
+import type { AdminAnswer, AdminAnswers } from "../../../engine/questions/answers";
 import type { QuestionFlow } from "../../../engine/questions/flow";
 
 export type { QuestionFlow };
@@ -10,4 +11,18 @@ export interface QuestionFlowResponse {
   draftRevision: number;
   /** The signed-in staff member's Shopify user ID */
   you: string;
+}
+
+export interface AnswersResponse {
+  from: "draft" | "live";
+  market: "US" | "CA";
+  question: AdminAnswers["question"];
+  /** Kits (or parts) on this path */
+  items: number;
+  sameAs: Record<string, string>;
+  answers: AdminAnswer[];
+  /** Answers in the whole list (or matching the search) */
+  total: number;
+  offset: number;
+  search: string;
 }
