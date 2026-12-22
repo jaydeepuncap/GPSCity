@@ -24,7 +24,7 @@ const MAX_TRIES_PER_HOLDER = 400;
 
 const bySku = (a: EnginePart, b: EnginePart) => (a.sku < b.sku ? -1 : a.sku > b.sku ? 1 : 0);
 
-function holderFits(h: EnginePart, a: Answers): Reason | null {
+export function holderFits(h: EnginePart, a: Answers): Reason | null {
   if (a.device) {
     const hit = h.devices.value.find((d) => same(d.make, a.device!.make) && same(d.model, a.device!.model));
     return hit ? { rule: "device", text: `Holder ${h.sku} lists the ${a.device.make} ${a.device.model}${hit.best ? ", marked best fit by RAM" : ""}.` } : null;
@@ -35,7 +35,7 @@ function holderFits(h: EnginePart, a: Answers): Reason | null {
   return null;
 }
 
-function baseLocation(b: EnginePart, a: Answers): Reason | null | "fail" {
+export function baseLocation(b: EnginePart, a: Answers): Reason | null | "fail" {
   if (!a.location) return null;
   const want = a.location;
   const hit = b.locations.value.find((l) => same(l.area, want.area) && (want.spot === null || same(l.spot, want.spot)));

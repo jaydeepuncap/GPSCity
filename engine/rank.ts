@@ -11,7 +11,7 @@ import type { Answers, Candidate, CandidateSource, NearDuplicate, PinHide, RankC
 const SOURCE_ORDER: Record<CandidateSource, number> = { sold_as_kit: 0, sold_as_parts: 1, assembled: 2 };
 const stockOrder = (v: boolean | null) => (v === true ? 0 : v === null ? 1 : 2);
 
-function appliesTo(p: PinHide, a: Answers): boolean {
+export function appliesTo(p: PinHide, a: Answers): boolean {
   if (!p.device) return true;
   return !!a.device && same(p.device.make, a.device.make) && same(p.device.model, a.device.model);
 }

@@ -25,7 +25,7 @@ import { getLiveImportId } from "../import/write";
 import { runBuilder } from "../builder/engine-data";
 import { getFactsData } from "../builder/question-facts-data";
 import { getDraft, getPublishedFlow } from "../builder/question-flow-store";
-import { stepResults } from "../builder/shopper-view";
+import { otherOptionsFor, stepResults } from "../builder/shopper-view";
 import { MAX_ANSWERS, nextStep, type ChosenAnswer } from "../../engine/questions/next-step";
 import type { Answers, Market, PathName } from "../../engine/types";
 
@@ -261,4 +261,36 @@ testerRoutes.post("/step", async (c) => {
     parts,
     tookMs: Date.now() - started,
   });
+});
+
+/**
+ * P9: which kit and part "See other options" is for (the rest is a step request).
+ * The kit is looked up again on the server; nothing else about it is taken from the request.
+ */
+export function parseOptionsRequest(body: unknown): (StepRequest & { kit: string; part: string }) | { error: string } {
+  const step = parseStepRequest(body);
+  if ("error" in step) return step;
+  if (step.flow || step.byQuestion) return { error: "Other options use the published question list and chosen answers." };
+  const b = body as Record<string, unknown>;
+  const kit = text(b.kit, 200);
+  const part = text(b.part, 100);
+  if (!kit || !part) return { error: "Say which kit (kit) and which of its parts (part)." };
+  return { ...step, kit, part };
+}
+
+/** P9 staff preview: other options for a part of any kit in the list (follows Settings → Assembled kits). */
+testerRoutes.post("/options", async (c) => {
+  const parsed = parseOptionsRequest(await c.req.json().catch(() => null));
+  if ("error" in parsed) return c.json({ error: "bad_request", message: parsed.error }, 400);
+  const db = c.env.DB;
+  const [published, data] = await Promise.all([getPublishedFlow(db), getFactsData(db)]);
+  const facts = data.facts[parsed.market];
+  const step = nextStep({ flow: published.flow, path: parsed.path, facts, chosen: parsed.chosen, enabledPaths: data.settings.enabledPaths });
+  const out = await otherOptionsFor(db, step, facts, parsed.kit, parsed.part, "tester");
+  if (out.kind === "not_results") return c.json({ error: "not_results", message: "These answers don't end with results yet." }, 409);
+  if (out.kind === "kit_not_shown") return c.json({ error: "kit_not_found", message: `${parsed.kit} isn't in the results for these answers.` }, 404);
+  if (out.kind === "unavailable") {
+    return c.json({ available: false, message: 'Other options are off: Settings → Assembled kits is "Off".' });
+  }
+  return c.json({ available: true, shoppersSeeThem: data.settings.assembledKits === "live", kit: { sku: out.kit.sku, title: out.kit.title }, ...out.result });
 });

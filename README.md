@@ -398,6 +398,19 @@ customer ID comes only from Shopify's signed `logged_in_customer_id`.
 | `GET /v1/ping` | Is the door working (and is a customer logged in: yes/no) |
 | `GET /v1/builder/paths` | The paths a shopper can start (Device, Vehicle) |
 | `POST /v1/builder/step` | `{ path, market: "US" \| "CA", chosen: [{ question, option }] }` → the next question, or up to 3 kits |
+| `POST /v1/builder/options` | The step's fields plus `kit` and `part` → "See other options": up to 10 parts that can replace that part (P9) |
+
+**See other options** (`engine/swap.ts`): a replacement must connect, by an
+enabled connection rule, to every part the original connected to; if RAM's data
+doesn't prove how the original connects, nothing is offered. Every other part of
+the kit must be sold on its own (a swap buys the kit as parts). Holders must fit
+the device; bases must suit the location, drilling answer and vehicle. Pole
+kits can't be changed. The kit is found again from the answers (one of the
+three the shopper was shown), never taken from the browser. Shoppers get other
+options only when **Settings → Assembled kits** is "Shown to shoppers" (Uncap's
+decision: swaps use the same connection rules); staff can preview them in the
+Kit tester (Question by question → See other options) while it is "Kit tester
+only".
 
 A kit answer has its rank and label (Best Option, Option 2, Option 3), parts
 with roles, cart lines (Shopify variant IDs), labels such as "Special order"

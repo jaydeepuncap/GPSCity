@@ -132,3 +132,27 @@ export interface StepResponse {
   parts: Array<{ sku: string; title: string; labels: string[]; partTypes: string[]; ballSize: string | null; armLength: string | null }> | null;
   tookMs: number;
 }
+
+// "See other options" preview (POST /api/tester/options; engine/swap.ts, P9).
+
+export type OptionsResponse =
+  | { available: false; message: string }
+  | {
+      available: true;
+      /** false while Settings → Assembled kits is "Kit tester only" */
+      shoppersSeeThem: boolean;
+      kit: { sku: string; title: string };
+      replaces: string;
+      role: string | null;
+      options: Array<{
+        sku: string;
+        title: string;
+        roles: string[];
+        lines: Array<{ sku: string; variantId: string }>;
+        labels: string[];
+        reasons: Reason[];
+        facts: { inStock: boolean | null; armLength: string | null };
+      }>;
+      refused: { code: string; text: string } | null;
+      found: number;
+    };

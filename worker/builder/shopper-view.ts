@@ -9,10 +9,12 @@
 // rejected kits, the trail (it names questions staff hid), RAM's raw data
 // behind a reason, the Builder's internal answers, engine notes.
 
-import { runBuilder } from "./engine-data";
+import { runBuilder, runSwap } from "./engine-data";
+import type { Audience } from "../../engine/assemble";
+import type { SwapResult } from "../../engine/swap";
 import type { ComponentFacts, FactsList } from "../../engine/questions/facts";
 import type { ChosenAnswer, Crumb, QuestionStep, ResultsStep, StepResult } from "../../engine/questions/next-step";
-import type { Candidate, CandidateSource, NearDuplicate, OptionLabel, Role } from "../../engine/types";
+import type { Answers, Candidate, CandidateSource, NearDuplicate, OptionLabel, Role } from "../../engine/types";
 
 export interface StepKits {
   ranked: Candidate[];
@@ -30,20 +32,21 @@ export async function stepResults(
   step: StepResult,
   path: string,
   facts: FactsList,
-): Promise<{ results: StepKits | null; parts: ComponentFacts[] | null }> {
-  if (step.status !== "results") return { results: null, parts: null };
+): Promise<{ results: StepKits | null; parts: ComponentFacts[] | null; foundWith: Map<string, Answers> }> {
+  const foundWith = new Map<string, Answers>();
+  if (step.status !== "results") return { results: null, parts: null, foundWith };
   const left = new Set(step.kitSkus);
-  if (path === "component") return { results: null, parts: facts.components.filter((p) => left.has(p.sku)) };
+  if (path === "component") return { results: null, parts: facts.components.filter((p) => left.has(p.sku)), foundWith };
   const ranked = new Map<string, Candidate>();
   const duplicates = new Map<string, NearDuplicate>();
   const notes = new Set<string>();
   for (const answers of step.builderAnswers) {
     const r = await runBuilder(db, answers, "shopper");
-    for (const k of r.ranked) if (left.has(k.sku) && !ranked.has(k.sku)) ranked.set(k.sku, k);
+    for (const k of r.ranked) if (left.has(k.sku) && !ranked.has(k.sku)) (ranked.set(k.sku, k), foundWith.set(k.sku, answers));
     for (const d of r.duplicates) if (left.has(d.sku) && !duplicates.has(d.sku)) duplicates.set(d.sku, d);
     for (const n of r.notes) notes.add(n);
   }
-  return { results: { ranked: [...ranked.values()], duplicates: [...duplicates.values()], notes: [...notes] }, parts: null };
+  return { results: { ranked: [...ranked.values()], duplicates: [...duplicates.values()], notes: [...notes] }, parts: null, foundWith };
 }
 
 /* ---------------- The shopper's answer: safe fields only ---------------- */
@@ -140,4 +143,63 @@ export async function toShopperStep(db: D1Database, step: StepResult, facts: Fac
     return { status: "error", code: step.code, message: step.message, screen: s ? screen(s, await kitsFor(s), showCounts) : null };
   }
   return screen(step, await kitsFor(step), showCounts);
+}
+
+/* ---------------- P9: "See other options" ---------------- */
+
+export type OptionsOutcome =
+  | { kind: "not_results" }
+  | { kind: "kit_not_shown" }
+  | { kind: "unavailable" }
+  | { kind: "ok"; kit: Candidate; result: SwapResult };
+
+/**
+ * Other options for one part of a kit the questions ended with. The kit is
+ * found again on the server (never taken from the browser): for shoppers it
+ * must be one of the three they were shown; the Kit tester may use any kit in
+ * its list. Whether swaps are offered follows Settings → Assembled kits.
+ */
+export async function otherOptionsFor(
+  db: D1Database,
+  step: StepResult,
+  facts: FactsList,
+  kitSku: string,
+  partSku: string,
+  audience: Audience,
+): Promise<OptionsOutcome> {
+  if (step.status !== "results" || step.path === "component") return { kind: "not_results" };
+  const { results, foundWith } = await stepResults(db, step, step.path, facts);
+  const offered = (results?.ranked ?? []).slice(0, audience === "shopper" ? SHOPPER_MAX_KITS : undefined);
+  const kit = offered.find((k) => k.sku === kitSku);
+  if (!kit) return { kind: "kit_not_shown" };
+  const result = await runSwap(db, foundWith.get(kit.sku)!, kit, partSku, audience);
+  return "unavailable" in result ? { kind: "unavailable" } : { kind: "ok", kit, result };
+}
+
+export const OPTIONS_UNAVAILABLE = "Other options aren't available yet.";
+
+export interface ShopperOptions {
+  status: "options";
+  replaces: string;
+  /** Up to 10, best first; each with the whole kit's cart lines after the swap */
+  options: Array<{ sku: string; title: string; roles: Role[]; lines: Array<{ sku: string; variantId: string }>; labels: string[]; whyItFits: string[] }>;
+  /** Plain message when there are none; null otherwise */
+  message: string | null;
+}
+
+/** The shopper's answer: safe fields only (no facts, no rule data, no count of what failed). */
+export function toShopperOptions(r: SwapResult): ShopperOptions {
+  return {
+    status: "options",
+    replaces: r.replaces,
+    options: r.options.map((o) => ({
+      sku: o.sku,
+      title: o.title,
+      roles: [...o.roles],
+      lines: o.lines.map((l) => ({ sku: l.sku, variantId: l.variantId })),
+      labels: [...o.labels],
+      whyItFits: o.reasons.map((x) => x.text),
+    })),
+    message: r.refused ? r.refused.text : r.options.length ? null : `No other part GPS City sells is proven to fit in place of ${r.replaces}.`,
+  };
 }

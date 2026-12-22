@@ -6,9 +6,9 @@ import { verifyAppProxy } from "../lib/app-proxy";
 import { isAllowedShop } from "../lib/shopify";
 import { getFactsData } from "../builder/question-facts-data";
 import { getPublishedFlow } from "../builder/question-flow-store";
-import { toShopperStep } from "../builder/shopper-view";
+import { OPTIONS_UNAVAILABLE, otherOptionsFor, toShopperOptions, toShopperStep } from "../builder/shopper-view";
 import { nextStep } from "../../engine/questions/next-step";
-import { parseStepRequest } from "./tester";
+import { parseOptionsRequest, parseStepRequest } from "./tester";
 
 /**
  * P7: the storefront door (Shopify app proxy). Shoppers reach it on GPS City's
@@ -32,7 +32,7 @@ import { parseStepRequest } from "./tester";
  *   GET  /v1/ping              is the door working (this step)
  *   GET  /v1/builder/paths     the paths a shopper can start (P8)
  *   POST /v1/builder/step      next question, or up to 3 kits (P8)
- *   P9   /v1/builder/options   "See other options"
+ *   POST /v1/builder/options   "See other options" for one part of a shown kit (P9)
  *   P10  /v1/parts/search      part-number search
  *   P11  /v1/cart/check        check before add to cart
  *   P12  /v1/saved-kits…       saved kits (logged-in customers only)
@@ -117,6 +117,18 @@ proxyRoutes.get("/v1/ping", (c) => c.json({ ok: true, loggedIn: c.get("proxy")!.
 /** Paths shoppers can use in v1; the others stay off (OUT OF SCOPE – needs Nil's approval). */
 const SHOPPER_PATHS = new Set<string>(["device", "vehicle"]);
 const STEP_KEYS = new Set(["path", "market", "chosen"]);
+const OPTIONS_KEYS = new Set([...STEP_KEYS, "kit", "part"]);
+
+/** JSON body with only the allowed fields, or a plain-English refusal. */
+async function readBody(c: Context<HonoEnv>, allowed: Set<string>): Promise<{ body: unknown } | { error: string }> {
+  if (!(c.req.header("Content-Type") ?? "").toLowerCase().startsWith("application/json")) return { error: "Send the answers as JSON." };
+  const body = await c.req.json().catch(() => null);
+  if (typeof body === "object" && body !== null && !Array.isArray(body)) {
+    const extra = Object.keys(body).find((k) => !allowed.has(k));
+    if (extra) return { error: `Unknown field: ${extra.slice(0, 40)}.` };
+  }
+  return { body };
+}
 
 /** The paths a shopper can start, in the published list's order. */
 proxyRoutes.get("/v1/builder/paths", async (c) => {
@@ -131,15 +143,9 @@ proxyRoutes.get("/v1/builder/paths", async (c) => {
  * Always the PUBLISHED question list (shoppers never get the draft).
  */
 proxyRoutes.post("/v1/builder/step", async (c) => {
-  if (!(c.req.header("Content-Type") ?? "").toLowerCase().startsWith("application/json")) {
-    return c.json({ error: "bad_request", message: "Send the answers as JSON." }, 400);
-  }
-  const body = await c.req.json().catch(() => null);
-  if (typeof body === "object" && body !== null && !Array.isArray(body)) {
-    const extra = Object.keys(body).find((k) => !STEP_KEYS.has(k));
-    if (extra) return c.json({ error: "bad_request", message: `Unknown field: ${extra.slice(0, 40)}.` }, 400);
-  }
-  const parsed = parseStepRequest(body);
+  const read = await readBody(c, STEP_KEYS);
+  if ("error" in read) return c.json({ error: "bad_request", message: read.error }, 400);
+  const parsed = parseStepRequest(read.body);
   if ("error" in parsed) return c.json({ error: "bad_request", message: parsed.error }, 400);
   if (!SHOPPER_PATHS.has(parsed.path)) {
     return c.json({ status: "error", code: "path_not_available", message: "That path isn't available.", screen: null });
@@ -149,6 +155,30 @@ proxyRoutes.post("/v1/builder/step", async (c) => {
   const facts = data.facts[parsed.market];
   const step = nextStep({ flow: published.flow, path: parsed.path, facts, chosen: parsed.chosen, enabledPaths: data.settings.enabledPaths });
   return c.json(await toShopperStep(db, step, facts, published.flow.settings.showCounts));
+});
+
+/**
+ * P9 "See other options" for one part of a kit the shopper was shown.
+ * Body: { path, market, chosen, kit, part }. The kit is found again from the
+ * answers (it must be one of the three shown); offered only when Settings →
+ * Assembled kits is "Shown to shoppers".
+ */
+proxyRoutes.post("/v1/builder/options", async (c) => {
+  const read = await readBody(c, OPTIONS_KEYS);
+  if ("error" in read) return c.json({ error: "bad_request", message: read.error }, 400);
+  const parsed = parseOptionsRequest(read.body);
+  if ("error" in parsed) return c.json({ error: "bad_request", message: parsed.error }, 400);
+  if (!SHOPPER_PATHS.has(parsed.path)) return c.json({ status: "error", code: "path_not_available", message: "That path isn't available." });
+  const db = c.env.DB;
+  const [published, data] = await Promise.all([getPublishedFlow(db), getFactsData(db)]);
+  if (data.settings.assembledKits !== "live") return c.json({ status: "unavailable", message: OPTIONS_UNAVAILABLE });
+  const facts = data.facts[parsed.market];
+  const step = nextStep({ flow: published.flow, path: parsed.path, facts, chosen: parsed.chosen, enabledPaths: data.settings.enabledPaths });
+  const out = await otherOptionsFor(db, step, facts, parsed.kit, parsed.part, "shopper");
+  if (out.kind === "unavailable") return c.json({ status: "unavailable", message: OPTIONS_UNAVAILABLE });
+  if (out.kind === "not_results") return c.json({ status: "error", code: "not_results", message: "These answers don't end with results yet." });
+  if (out.kind === "kit_not_shown") return c.json({ status: "error", code: "kit_not_shown", message: "That kit isn't one of your results." });
+  return c.json(toShopperOptions(out.result));
 });
 
 proxyRoutes.all("*", (c) => refuse(c, 404, "not_found", "Not found."));

@@ -6,6 +6,7 @@ import { num } from "../../lib/format";
 import { Checkbox } from "../../components/Checkbox";
 import { useApi } from "../../lib/useApi";
 import { Compare } from "./Compare";
+import { OtherOptions } from "./OtherOptions";
 import { SOURCE_LABEL, type ChosenAnswer, type Screen, type StepResponse, type TrailStep } from "./types";
 
 // Kit tester "Question by question" (R11): the shopper's questions one at a
@@ -308,6 +309,7 @@ export function QuestionByQuestion({ startCompare = false }: { startCompare?: bo
       )}
 
       {!compare && r && step?.status === "results" && <Results r={r} />}
+      {!compare && r && step?.status === "results" && r.results && r.results.ranked.length > 0 && <OtherOptions r={r} />}
       {!compare && screen && step?.status !== "error" && <Trail s={screen} />}
     </>
   );

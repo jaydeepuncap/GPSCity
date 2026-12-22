@@ -74,7 +74,7 @@ function deviceCheck(kit: EngineKit, a: Answers, catalog: Catalog): { ok: boolea
   return { ok: true, bestFit: false, reason: { rule: "device", text: "No device chosen." } };
 }
 
-function vehicleCheck(kit: EngineKit, a: Answers): { ok: boolean; reason: Reason; bestFit: boolean } | null {
+export function vehicleCheck(kit: Pick<EngineKit, "sku" | "vehicles" | "hasVehicleList">, a: Answers): { ok: boolean; reason: Reason; bestFit: boolean } | null {
   if (!a.vehicle) return null;
   const v = a.vehicle;
   const name = `${v.year} ${v.make} ${v.model}`;

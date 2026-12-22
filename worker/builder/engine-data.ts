@@ -14,11 +14,13 @@ import { buildCatalog } from "../../engine/catalog";
 import { DEFAULT_RULES, type ConnectionRules } from "../../engine/rules";
 import { kitsUsingPart } from "../../engine/rank";
 import { runEngine, type EngineOutput } from "../../engine/run";
+import { otherOptions, type SwapResult } from "../../engine/swap";
 import type { Audience } from "../../engine/assemble";
 import {
   DEFAULT_RANKING,
   DEFAULT_SETTINGS,
   type Answers,
+  type Candidate,
   type CatalogInput,
   type CorrectionInput,
   type DeviceFit,
@@ -263,6 +265,13 @@ export async function runBuilder(db: D1Database, answers: Answers, audience: Aud
     };
   }
 
+  const { catalog, sales, settings, rules, ranking, pins } = await loadEngineInputs(db, importId, answers, overrides);
+  const out = runEngine({ catalog, sales, answers, settings, rules, ranking, pins, audience });
+  return { ...out, liveImportId: importId, ignoredCorrections: catalog.ignoredCorrections };
+}
+
+/** Everything the engine reads for these answers (shared by runBuilder and runSwap). */
+async function loadEngineInputs(db: D1Database, importId: string, answers: Answers, overrides: BuilderOverrides = {}) {
   const [core, fit, corrections, sales, settings, rules, ranking, pins] = await Promise.all([
     loadCore(db, importId),
     loadFit(db, importId, answers),
@@ -273,15 +282,32 @@ export async function runBuilder(db: D1Database, answers: Answers, audience: Aud
     overrides.ranking ?? setting<unknown>(db, RANKING_KEY).then(mergeRanking),
     overrides.pins ?? loadPins(db),
   ]);
-
   const products = core.map((p) => {
     const d = fit.devices.get(p.sku);
     const v = fit.vehicles.get(p.sku);
     return d || v ? { ...p, devices: d ?? [], vehicles: v ?? [] } : p;
   });
-  const catalog = buildCatalog(products, corrections);
-  const out = runEngine({ catalog, sales, answers, settings, rules, ranking, pins, audience });
-  return { ...out, liveImportId: importId, ignoredCorrections: catalog.ignoredCorrections };
+  return { catalog: buildCatalog(products, corrections), sales, settings, rules, ranking, pins };
+}
+
+/**
+ * P9 "See other options" for one part of a result kit, on the stored data.
+ * `audience` decides who may see swaps: they follow Settings → Assembled kits
+ * ("live": everyone; "tester_only": the Kit tester; "off": nobody).
+ */
+export async function runSwap(
+  db: D1Database,
+  answers: Answers,
+  kit: Candidate,
+  partSku: string,
+  audience: Audience,
+): Promise<SwapResult | { unavailable: true }> {
+  const importId = await getLiveImportId(db, "shopify");
+  if (!importId) return { unavailable: true };
+  const inputs = await loadEngineInputs(db, importId, answers);
+  const mode = inputs.settings.assembledKits;
+  if (!(mode === "live" || (mode === "tester_only" && audience === "tester"))) return { unavailable: true };
+  return otherOptions({ kit, partSku, answers, ...inputs });
 }
 
 /**

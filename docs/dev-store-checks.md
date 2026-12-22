@@ -175,6 +175,7 @@ approved. Changed or replayed requests are covered by the automatic tests
 | A.3 | Open `https://development-gpscity.uncap.workers.dev/proxy/v1/ping` directly | 401: "This request didn't come through GPS City's store." | |
 | A.4 | Reload A.1 quickly more than 60 times in a minute | Eventually "Too many requests. Please wait a moment and try again." Note whether it happened per browser or for everyone: ______ (whether Shopify passes on the shopper's address) | |
 | A.5 | Shopify admin → Settings → Apps → the app → **App Proxy URL** → **Customize URL**: change the subpath to `ram-test`, open `/apps/ram-test/v1/ping`, then change it back | Works at the new address | |
+| A.6 | Kit tester → Question by question, answer to the end → **See other options (preview)**: choose a kit and its arm, **Show other options** | A "Preview only" note, then up to 10 arms with "Why it fits" (each join named), or a plain "No other part…" message. Choosing another kit clears the answer | |
 
 ## Known open items (not failures)
 
