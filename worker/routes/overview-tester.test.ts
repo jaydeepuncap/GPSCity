@@ -9,7 +9,9 @@ import { upsertVariantRows } from "../matching/bulk";
 import { clearEngineCache, runBuilder } from "../builder/engine-data";
 import { importRoutes } from "./imports";
 import { overviewRoutes } from "./overview";
-import { parseAnswers, testerRoutes } from "./tester";
+import { clearFactsCache } from "../builder/question-facts-data";
+import { clearQuestionFlowCache } from "../builder/question-flow-store";
+import { parseAnswers, parseStepRequest, testerRoutes } from "./tester";
 
 // Local D1 + R2 with MADE-UP data; the last block counts choices from RAM's real
 // file (local only). The session check is stubbed as in the other route tests.
@@ -150,6 +152,120 @@ describe("Overview, Kit tester and file list routes (made-up data)", () => {
 });
 
 // ---- Real file: the choice lists (local only) ----
+describe("Kit tester: question by question (made-up data)", () => {
+  let local: LocalDb;
+  let api: ReturnType<typeof appFor>;
+  const sm = (sku: string, n: number, metafields: unknown[]) => p(sku, String(500 + n), metafields);
+  const phoneKit = (sku: string, n: number, model: string, spot: string) =>
+    sm(sku, n, [mf("solution_type", "Complete kits"), mf("device_make_model", `Phone>Acme>${model}`), mf("vehicle", `Car & Truck>${spot}`), mf("mount_function", "Suction Cup")]);
+  const products = [
+    phoneKit("KIT-1", 1, "Phone 11", "Windshield"),
+    phoneKit("KIT-2", 2, "Phone 11", "Windshield"),
+    phoneKit("KIT-3", 3, "Phone 11", "Dashboard"),
+    phoneKit("KIT-4", 4, "Phone 11", "Dashboard"),
+    phoneKit("KIT-5", 5, "Phone 12", "Dashboard"),
+    sm("ARM-1", 6, [mf("solution_type", "Components"), mf("part_type", "Socket Arm"), mf("@ball_and_arm", { ball_size: "B", socket_arm_length: "Medium" })]),
+  ];
+  const variant = (n: number, sku: string) => [`gid://shopify/ProductVariant/${n}`, `gid://shopify/Product/${n}`, `h-${n}`, sku, "RAM Mount", "ACTIVE", `G${n}`, null, sku, null, 1, "20", "25", null];
+  const ask = (chosen: Array<[string, string]>, path = "device", market = "US") =>
+    api.post("/api/tester/step", { path, market, chosen: chosen.map(([question, option]) => ({ question, option })) });
+
+  beforeAll(async () => {
+    local = await openLocalDb();
+    clearEngineCache();
+    clearFactsCache();
+    clearQuestionFlowCache();
+    api = appFor(local);
+    await upsertVariantRows(local.db, products.map((x, i) => variant(i + 1, x.variants[0].sku)) as never, Date.now());
+    const feedText = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: products.length }, products });
+    const r = await runImport(local.db, new Response(feedText).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
+    expect(r.status).toBe("live");
+  }, 60_000);
+  afterAll(async () => {
+    await local?.close();
+    clearEngineCache();
+    clearFactsCache();
+    clearQuestionFlowCache();
+  });
+
+  test("the first screen: automatic answers in the breadcrumb, then the first real question with counts", async () => {
+    const r = await ask([]);
+    expect(r.status).toBe(200);
+    expect(r.json.flow).toEqual({ version: 1, source: "database" });
+    expect(r.json.step.status).toBe("question");
+    expect(r.json.step.breadcrumb.map((c: any) => `${c.label}${c.automatic ? " [auto]" : ""}`)).toEqual(["Phone [auto]", "Acme [auto]"]);
+    expect(r.json.step.question).toMatchObject({ id: "model", title: "Select Make and Model of Your Device" });
+    expect(r.json.step.question.options).toEqual([
+      { id: "phone-11", label: "Phone 11", kits: 4 },
+      { id: "phone-12", label: "Phone 12", kits: 1 },
+    ]);
+    expect(r.json.step.trail.find((t: any) => t.question === "device_type")).toMatchObject({ outcome: "automatic" });
+    expect(r.json.results).toBeNull();
+    expect(typeof r.json.tookMs).toBe("number");
+  });
+
+  test("answers lead on; the trail says why a question was answered automatically; Go Back gives the earlier answers", async () => {
+    const r = await ask([["model", "phone-11"]]);
+    expect(r.json.step.question).toMatchObject({ id: "spot" });
+    expect(r.json.step.question.options.map((o: any) => `${o.label} (${o.kits})`)).toEqual(["Dashboard (2)", "Windshield (2)", "Not sure / show all (4)"]);
+    expect(r.json.step.question.options.map((o: any) => o.id)).toEqual(["car-and-truck--dashboard", "car-and-truck--windshield", "not-sure"]);
+    expect(r.json.step.trail.find((t: any) => t.question === "where")).toMatchObject({
+      outcome: "automatic",
+      answer: "Car & Truck",
+      reason: 'Only one answer is possible: "Car & Truck" (all 4 kits).',
+    });
+    expect(r.json.step.back).toEqual([]);
+  });
+
+  test("at the end: the Builder's results, limited to the kits the questions ended with", async () => {
+    const r = await ask([["model", "phone-11"], ["spot", "car-and-truck--windshield"]]);
+    expect(r.json.step.status).toBe("results");
+    expect(r.json.step.kitSkus).toEqual(["KIT-1", "KIT-2"]);
+    expect(r.json.results.ranked.map((k: any) => k.sku).sort()).toEqual(["KIT-1", "KIT-2"]);
+    const direct = await runBuilder(local.db, r.json.step.builderAnswers[0], "shopper");
+    const directSkus = [...direct.ranked.map((k) => k.sku), ...direct.duplicates.map((d) => d.sku)];
+    for (const k of r.json.results.ranked) expect(directSkus).toContain(k.sku);
+    expect(r.json.parts).toBeNull();
+  });
+
+  test("early stop: with 3 or fewer kits left, results come straight away", async () => {
+    const r = await ask([["model", "phone-12"]]);
+    expect(r.json.step.status).toBe("results");
+    expect(r.json.results.ranked.map((k: any) => k.sku)).toEqual(["KIT-5"]);
+  });
+
+  test("Canada uses the Canada list", async () => {
+    const r = await ask([], "device", "CA");
+    expect(r.json.request.market).toBe("CA");
+    expect(r.json.step.question.options.map((o: any) => o.kits)).toEqual([4, 1]);
+  });
+
+  test("the Component path follows Settings: off, so refused like a shopper would be", async () => {
+    const r = await ask([], "component");
+    expect(r.status).toBe(200);
+    expect(r.json.step).toMatchObject({ status: "error", code: "path_not_available" });
+    expect(r.json.results).toBeNull();
+    expect(r.json.parts).toBeNull();
+  });
+
+  test("a wrong answer comes back as a clear error with the last screen that works", async () => {
+    const r = await ask([["model", "phone-99"]]);
+    expect(r.status).toBe(200);
+    expect(r.json.step).toMatchObject({ status: "error", code: "invalid_answer" });
+  });
+
+  test("bad requests are refused in plain English", async () => {
+    expect((await api.post("/api/tester/step", { path: "device", market: "UK" })).json).toEqual({ error: "bad_request", message: "market must be US or CA." });
+    expect((await api.post("/api/tester/step", { path: "device", market: "US", chosen: "phone" })).status).toBe(400);
+    expect(parseStepRequest({ path: "device", market: "US", chosen: [{ question: "model" }] })).toEqual({ error: "Each answer needs a question id and an answer id." });
+    expect(parseStepRequest({ path: "device", market: "US", chosen: Array.from({ length: 31 }, () => ({ question: "a", option: "b" })) })).toEqual({
+      error: "chosen can hold at most 30 answers.",
+    });
+    expect(parseStepRequest({ path: "", market: "US" })).toEqual({ error: "path must be a path name, e.g. device." });
+    expect(parseStepRequest({ path: "device", market: "US" })).toEqual({ path: "device", market: "US", chosen: [] });
+  });
+});
+
 const ramFile = process.env.RAM_FEED_FILE;
 describe.skipIf(!ramFile || !existsSync(ramFile))("tester choices from RAM's real file (RAM_FEED_FILE)", () => {
   test(
