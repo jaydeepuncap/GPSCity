@@ -173,6 +173,10 @@ interface Ctx {
   same: Map<FactId, Map<string, string>>;
   /** Device type offers an answer for devices with no type */
   noValue: boolean;
+  /** Changes whenever device-type spellings or "no type" change (for prepared device data) */
+  typeSig: string;
+  /** Staff hides for one device: device (make + model) → kit and part SKUs hidden for it */
+  hidden: Map<string, Set<string>>;
 }
 
 const NO_SAME = new Map<string, string>();
@@ -185,14 +189,43 @@ function typeKeys(types: string[], ctx: Ctx, same: Map<string, string>): string[
   return ctx.noValue ? [NO_VALUE_KEY] : [];
 }
 
-/** The devices of a kit that match the device answers so far (optionally ignoring one of them). */
-function matchingDevices(kit: KitFacts, st: State, ctx: Ctx, ignore?: keyof State["dev"]): KitDevice[] {
+/** A kit's device, with its comparison values worked out once. */
+interface PrepDevice {
+  d: KitDevice;
+  make: string;
+  base: string;
+  withCase: boolean;
+  types: string[];
+  /** make + full model, for staff hides */
+  key: string;
+}
+const prepCache = new WeakMap<KitFacts, { sig: string; devices: PrepDevice[] }>();
+const deviceKey = (make: string, model: string) => `${canon(make)}\u0000${canon(model)}`;
+
+function prepDevices(kit: KitFacts, ctx: Ctx): PrepDevice[] {
+  const hit = prepCache.get(kit);
+  if (hit && hit.sig === ctx.typeSig) return hit.devices;
   const same = sameAsFor(ctx, "device.type");
-  return kit.devices.filter((d) => {
-    if (st.dev.type !== undefined && ignore !== "type" && !typeKeys(d.types, ctx, same).includes(st.dev.type)) return false;
-    if (st.dev.make !== undefined && ignore !== "make" && canon(d.make) !== st.dev.make) return false;
-    if (st.dev.model !== undefined && ignore !== "model" && canon(baseModel(d.model)) !== st.dev.model) return false;
-    if (st.dev.withCase !== undefined && ignore !== "withCase" && hasCase(d.model) !== st.dev.withCase) return false;
+  const devices = kit.devices.map((d) => ({
+    d,
+    make: canon(d.make),
+    base: canon(baseModel(d.model)),
+    withCase: hasCase(d.model),
+    types: typeKeys(d.types, ctx, same),
+    key: deviceKey(d.make, d.model),
+  }));
+  prepCache.set(kit, { sig: ctx.typeSig, devices });
+  return devices;
+}
+
+/** The devices of a kit that match the device answers so far (optionally ignoring one of them). */
+function matchingDevices(kit: KitFacts, st: State, ctx: Ctx, ignore?: keyof State["dev"]): PrepDevice[] {
+  const { type, make, model, withCase } = st.dev;
+  return prepDevices(kit, ctx).filter((p) => {
+    if (type !== undefined && ignore !== "type" && !p.types.includes(type)) return false;
+    if (make !== undefined && ignore !== "make" && p.make !== make) return false;
+    if (model !== undefined && ignore !== "model" && p.base !== model) return false;
+    if (withCase !== undefined && ignore !== "withCase" && p.withCase !== withCase) return false;
     return true;
   });
 }
@@ -212,13 +245,12 @@ function vehicleEntries(kit: KitFacts, st: State, ignore?: keyof State["vehicle"
   });
 }
 
-function hiddenForDevices(kit: KitFacts, devices: KitDevice[], facts: FactsList): boolean {
-  if (!devices.length) return false;
-  return devices.every((d) =>
-    facts.deviceHides.some(
-      (h) => h.device && canon(h.device.make) === canon(d.make) && canon(h.device.model) === canon(d.model) && (h.kitSku === kit.sku || kit.parts.includes(h.kitSku)),
-    ),
-  );
+function hiddenForDevices(kit: KitFacts, devices: PrepDevice[], ctx: Ctx): boolean {
+  if (!devices.length || !ctx.hidden.size) return false;
+  return devices.every((p) => {
+    const skus = ctx.hidden.get(p.key);
+    return !!skus && (skus.has(kit.sku) || kit.parts.some((x) => skus.has(x)));
+  });
 }
 
 /** Does an item match every answer so far? */
@@ -235,7 +267,7 @@ function matches(item: Item, st: State, ctx: Ctx): boolean {
   if (devFiltered) {
     // Hidden by staff for every device these answers can still lead to → out.
     const ds = matchingDevices(k, st, ctx);
-    if (!ds.length || hiddenForDevices(k, ds, ctx.facts)) return false;
+    if (!ds.length || hiddenForDevices(k, ds, ctx)) return false;
   }
   if (st.vehicleDeviceType !== undefined) {
     if (!typeKeys(k.deviceTypes, ctx, sameAsFor(ctx, "device.type")).includes(st.vehicleDeviceType)) return false;
@@ -292,7 +324,7 @@ function valuesOf(fact: FactId, item: Item, st: State, ctx: Ctx): Value[] {
     case "device.type": {
       const same = sameAsFor(ctx, fact);
       if (ctx.deviceMode) {
-        for (const d of matchingDevices(k, st, ctx, "type")) {
+        for (const { d } of matchingDevices(k, st, ctx, "type")) {
           if (d.types.length) for (const t of d.types) out.push({ key: canon(mapped(t, same)), staffKey: mapped(t, same), display: mapped(t, same) });
           else if (typeKeys([], ctx, same).length) out.push({ key: NO_VALUE_KEY, staffKey: NO_VALUE_KEY, display: "" });
         }
@@ -303,16 +335,16 @@ function valuesOf(fact: FactId, item: Item, st: State, ctx: Ctx): Value[] {
       break;
     }
     case "device.make":
-      for (const d of matchingDevices(k, st, ctx, "make")) out.push({ key: canon(d.make), staffKey: d.make.trim(), display: d.make.trim() });
+      for (const { d } of matchingDevices(k, st, ctx, "make")) out.push({ key: canon(d.make), staffKey: d.make.trim(), display: d.make.trim() });
       break;
     case "device.model":
-      for (const d of matchingDevices(k, st, ctx, "model")) {
+      for (const { d } of matchingDevices(k, st, ctx, "model")) {
         const b = baseModel(d.model);
         out.push({ key: canon(b), staffKey: b, display: b, scope: canon(d.make) });
       }
       break;
     case "device.withCase":
-      for (const d of matchingDevices(k, st, ctx, "withCase")) {
+      for (const { d } of matchingDevices(k, st, ctx, "withCase")) {
         const w = hasCase(d.model) ? "with" : "without";
         out.push({ key: w, staffKey: w, display: FACTS["device.withCase"].fixedValues![w] });
       }
@@ -464,7 +496,8 @@ function buildOptions(q: FlowQuestion, items: Item[], st: State, ctx: Ctx): Buil
     const label = key === NO_VALUE_KEY ? (q.answers.noValueOption?.en ?? "") : (staffLabel(q, staffKey) ?? display);
     // Count exactly the kits this answer leads to (after hides for one device, etc.):
     // an answer whose count would be 0 is never offered.
-    const leadsTo = g.items.filter((it) => matches(it, apply(st, fact, { key }, ctx), ctx));
+    const nextSt = apply(st, fact, { key }, ctx);
+    const leadsTo = g.items.filter((it) => matches(it, nextSt, ctx));
     if (!leadsTo.length) continue;
     all.push({ id: ids.get(key) ?? slug(key), key, staffKey, label, kits: leadsTo.length, items: leadsTo, area: g.v.area });
   }
@@ -594,7 +627,7 @@ function toBuilderAnswers(st: State, items: Item[], ctx: Ctx): Answers[] {
 
   if (st.dev.model === undefined) return [base];
   const versions = new Map<string, { make: string; model: string }>();
-  for (const k of kits) for (const d of matchingDevices(k, st, ctx)) versions.set(`${canon(d.make)}\u0000${canon(d.model)}`, { make: d.make.trim(), model: d.model.trim() });
+  for (const k of kits) for (const { d } of matchingDevices(k, st, ctx)) versions.set(`${canon(d.make)}\u0000${canon(d.model)}`, { make: d.make.trim(), model: d.model.trim() });
   if (!versions.size) return [base];
   return [...versions.values()].sort((a, b) => byText(a.model, b.model)).map((device) => ({ ...base, device }));
 }
@@ -622,7 +655,14 @@ export function nextStep(input: StepInput): StepResult {
       path.questions.map((q) => [q.uses, new Map(Object.entries(q.answers.sameAs ?? {}).map(([from, to]) => [canon(from), to]))] as const),
     ),
     noValue: !!path.questions.find((q) => q.uses === "device.type")?.answers.noValueOption,
+    typeSig: JSON.stringify([path.questions.find((q) => q.uses === "device.type")?.answers.sameAs ?? {}, !!path.questions.find((q) => q.uses === "device.type")?.answers.noValueOption]),
+    hidden: new Map(),
   };
+  for (const h of input.facts.deviceHides) {
+    if (!h.device) continue;
+    const key = deviceKey(h.device.make, h.device.model);
+    ctx.hidden.set(key, (ctx.hidden.get(key) ?? new Set()).add(h.kitSku));
+  }
 
   const componentPath = path.questions.some((q) => q.uses.startsWith("component."));
   let items: Item[] = componentPath ? [...input.facts.components] : [...input.facts.kits];
