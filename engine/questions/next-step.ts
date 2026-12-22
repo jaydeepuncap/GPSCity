@@ -1,0 +1,757 @@
+// Question flow (R4a): which question the shopper sees next, and which answers
+// it offers. Runs the five rules after every answer:
+//
+//  1. Narrow: keep only the kits (or, on the Component path, parts) that match
+//     every answer so far.
+//  2. Take the next question in the path's list (hidden questions are not asked).
+//  3. Offer an answer only if at least one kit sits behind it, with its count.
+//  4. Skip a question no kit has information for, or one where every answer
+//     leaves the same kits. Select the answer automatically when only one is
+//     possible (and still show it in the breadcrumb).
+//  5. Stop when the list ends, or when few enough kits are left (setting).
+//
+// Nothing is stored: the shopper's own answers come in with every request, so
+// a refresh or a shared link rebuilds the same screen. Automatic answers are
+// worked out again each time, so "Go Back" (drop the last answer the shopper
+// chose) takes them back too. The same answers always give the same screen:
+// every order ends in an A–Z tie-break.
+
+import { FACTS, type FactId, type FlowPath, type FlowQuestion, type QuestionFlow } from "./flow";
+import type { ComponentFacts, FactsList, KitFacts, KitDevice } from "./facts";
+import type { Answers } from "../types";
+
+/* ---------------- Input and output ---------------- */
+
+export interface ChosenAnswer {
+  question: string;
+  option: string;
+}
+
+export interface StepInput {
+  flow: QuestionFlow;
+  path: string;
+  facts: FactsList;
+  /** Answers the shopper chose, in order (never the automatic ones) */
+  chosen: ChosenAnswer[];
+  /** Paths switched on in Settings */
+  enabledPaths: string[];
+}
+
+export interface StepOption {
+  id: string;
+  label: string;
+  kits: number;
+}
+
+export interface Crumb {
+  question: string;
+  questionTitle: string;
+  option: string;
+  label: string;
+  automatic: boolean;
+}
+
+/** What happened at each question, for the Kit tester. */
+export interface TrailStep {
+  question: string;
+  title: string;
+  outcome: "asked" | "automatic" | "skipped" | "hidden" | "not_reached";
+  /** Plain-English reason for automatic, skipped, hidden and not reached */
+  reason?: string;
+  options?: StepOption[];
+  /** The answer chosen (asked) or selected automatically */
+  answer?: string;
+  kitsBefore?: number;
+}
+
+interface StepBase {
+  path: string;
+  breadcrumb: Crumb[];
+  trail: TrailStep[];
+  kitsLeft: number;
+  /** SKUs of the kits (or parts) left, A–Z */
+  kitSkus: string[];
+  /** The shopper's answers without the last one ("Go Back"); null on the first question */
+  back: ChosenAnswer[] | null;
+  /**
+   * The same answers in the Builder's own terms, for the results. One entry,
+   * or one per device version when "with case or without" wasn't settled.
+   * Results must also be limited to kitSkus (the questions can narrow more
+   * finely than the Builder's answers can say).
+   */
+  builderAnswers: Answers[];
+}
+
+export interface QuestionStep extends StepBase {
+  status: "question";
+  question: { id: string; title: string; help: string | null; options: StepOption[] };
+}
+
+export interface ResultsStep extends StepBase {
+  status: "results";
+  /** Why the questions stopped, in plain English */
+  reason: string;
+}
+
+export type ErrorCode = "path_not_available" | "unknown_question" | "invalid_answer" | "answer_no_longer_available" | "too_many_answers";
+
+export interface ErrorStep {
+  status: "error";
+  code: ErrorCode;
+  message: string;
+  /** The last screen that still works (for "answer no longer available"), so a shopper is never stuck */
+  screen: QuestionStep | ResultsStep | null;
+}
+
+export type StepResult = QuestionStep | ResultsStep | ErrorStep;
+
+export const NOT_SURE = "not-sure";
+export const NO_TYPE = "no-type";
+export const MAX_ANSWERS = 30;
+const MAX_YEAR_SPAN = 100;
+
+/* ---------------- Small helpers ---------------- */
+
+const canon = (s: string) => s.trim().toLowerCase();
+const CASE_SUFFIX = /\s+with case$/i;
+const baseModel = (model: string) => model.trim().replace(CASE_SUFFIX, "");
+const hasCase = (model: string) => CASE_SUFFIX.test(model.trim());
+const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+const byText = (a: string, b: string) => collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+const WHOLE_BRAND = /^all\b/i;
+
+/** A short, readable id for a page address, e.g. "Car & Truck" → "car-and-truck". */
+export function slug(text: string): string {
+  const s = text
+    .replace(/[\u2122\u00ae\u00a9]/g, "") // ™ ® ©
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60)
+    .replace(/-+$/g, "");
+  return s || "x";
+}
+
+/** 4-character fingerprint, used only when two answers would get the same id. */
+function shortHash(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36).slice(-4).padStart(4, "0");
+}
+
+type Item = KitFacts | ComponentFacts;
+const isKit = (i: Item): i is KitFacts => "devices" in i;
+
+/* ---------------- The shopper's state so far ---------------- */
+
+interface State {
+  /** Device path: the device filters chosen so far (canonical) */
+  dev: { type?: string; make?: string; model?: string; withCase?: boolean };
+  /** Vehicle path: a device type answer, in the Builder's "device type only" sense */
+  vehicleDeviceType?: string;
+  vehicle: { year?: number; make?: string; model?: string };
+  area?: string;
+  spot?: { area: string; spot: string };
+  noDrilling?: boolean;
+  component: { group?: string; size?: string; length?: string };
+}
+
+interface Ctx {
+  flow: QuestionFlow;
+  path: FlowPath;
+  facts: FactsList;
+  /** Device path (Type > Make > Model): device type comes from the device list */
+  deviceMode: boolean;
+  groupOf: Map<string, string>;
+  /** "Same as" spellings per question fact (canonical from → to) */
+  same: Map<FactId, Map<string, string>>;
+  /** Device type offers an answer for devices with no type */
+  noValue: boolean;
+}
+
+const NO_SAME = new Map<string, string>();
+const sameAsFor = (ctx: Ctx, fact: FactId): Map<string, string> => ctx.same.get(fact) ?? NO_SAME;
+const mapped = (v: string, same: Map<string, string>) => same.get(canon(v)) ?? v;
+const NO_VALUE_KEY = "\u0000no-type";
+
+function typeKeys(types: string[], ctx: Ctx, same: Map<string, string>): string[] {
+  if (types.length) return [...new Set(types.map((t) => canon(mapped(t, same))))];
+  return ctx.noValue ? [NO_VALUE_KEY] : [];
+}
+
+/** The devices of a kit that match the device answers so far (optionally ignoring one of them). */
+function matchingDevices(kit: KitFacts, st: State, ctx: Ctx, ignore?: keyof State["dev"]): KitDevice[] {
+  const same = sameAsFor(ctx, "device.type");
+  return kit.devices.filter((d) => {
+    if (st.dev.type !== undefined && ignore !== "type" && !typeKeys(d.types, ctx, same).includes(st.dev.type)) return false;
+    if (st.dev.make !== undefined && ignore !== "make" && canon(d.make) !== st.dev.make) return false;
+    if (st.dev.model !== undefined && ignore !== "model" && canon(baseModel(d.model)) !== st.dev.model) return false;
+    if (st.dev.withCase !== undefined && ignore !== "withCase" && hasCase(d.model) !== st.dev.withCase) return false;
+    return true;
+  });
+}
+
+function vehicleEntries(kit: KitFacts, st: State, ignore?: keyof State["vehicle"]) {
+  return kit.vehicles.filter((v) => {
+    if (v.yearFrom === null || v.yearTo === null) return false; // no year: can't match a Year answer (never guessed)
+    if (st.vehicle.year !== undefined && ignore !== "year" && (st.vehicle.year < v.yearFrom || st.vehicle.year > v.yearTo)) return false;
+    if (st.vehicle.make !== undefined && ignore !== "make" && canon(v.make) !== st.vehicle.make) return false;
+    if (st.vehicle.model !== undefined && ignore !== "model") {
+      const m = st.vehicle.model;
+      const entry = canon(v.model);
+      if (m.startsWith("*")) return entry === m.slice(1);
+      if (entry !== m && !WHOLE_BRAND.test(v.model.trim())) return false;
+    }
+    return true;
+  });
+}
+
+function hiddenForDevices(kit: KitFacts, devices: KitDevice[], facts: FactsList): boolean {
+  if (!devices.length) return false;
+  return devices.every((d) =>
+    facts.deviceHides.some(
+      (h) => h.device && canon(h.device.make) === canon(d.make) && canon(h.device.model) === canon(d.model) && (h.kitSku === kit.sku || kit.parts.includes(h.kitSku)),
+    ),
+  );
+}
+
+/** Does an item match every answer so far? */
+function matches(item: Item, st: State, ctx: Ctx): boolean {
+  if (!isKit(item)) {
+    const c = st.component;
+    if (c.group !== undefined && !item.partTypes.some((t) => ctx.groupOf.get(t) === c.group)) return false;
+    if (c.size !== undefined && canon(item.ballSize ?? "") !== c.size) return false;
+    if (c.length !== undefined && canon(item.armLength ?? "") !== c.length) return false;
+    return true;
+  }
+  const k = item;
+  const devFiltered = st.dev.type !== undefined || st.dev.make !== undefined || st.dev.model !== undefined || st.dev.withCase !== undefined;
+  if (devFiltered) {
+    // Hidden by staff for every device these answers can still lead to → out.
+    const ds = matchingDevices(k, st, ctx);
+    if (!ds.length || hiddenForDevices(k, ds, ctx.facts)) return false;
+  }
+  if (st.vehicleDeviceType !== undefined) {
+    if (!typeKeys(k.deviceTypes, ctx, sameAsFor(ctx, "device.type")).includes(st.vehicleDeviceType)) return false;
+  }
+  if (st.vehicle.year !== undefined || st.vehicle.make !== undefined || st.vehicle.model !== undefined) {
+    if (!vehicleEntries(k, st).length) return false;
+  }
+  if (st.area !== undefined && !k.locations.some((l) => canon(mapped(l.area, sameAsFor(ctx, "location.area"))) === st.area)) return false;
+  if (st.spot !== undefined) {
+    const s = st.spot;
+    const areaSame = sameAsFor(ctx, "location.area");
+    const spotSame = sameAsFor(ctx, "location.spot");
+    if (!k.locations.some((l) => l.spot && canon(mapped(l.area, areaSame)) === s.area && canon(mapped(l.spot, spotSame)) === s.spot)) return false;
+  }
+  if (st.noDrilling && !k.noDrilling) return false;
+  return true;
+}
+
+/* ---------------- Answers a question can have ---------------- */
+
+interface Value {
+  key: string;
+  /** The RAM value staff wording, pins and hides are keyed by */
+  staffKey: string;
+  display: string;
+  /** Scope for ids (models are unique within a make) */
+  scope?: string;
+  /** Part of the id (e.g. a spot's place) */
+  idPrefix?: string;
+  /** A spot's place, as RAM spells it */
+  area?: string;
+}
+
+/** The answers one item gives to a question, given the answers so far. */
+function valuesOf(fact: FactId, item: Item, st: State, ctx: Ctx): Value[] {
+  const out: Value[] = [];
+  if (!isKit(item)) {
+    if (fact === "component.group") {
+      for (const t of item.partTypes) {
+        const g = ctx.groupOf.get(t);
+        if (g) out.push({ key: g, staffKey: g, display: ctx.flow.componentGroups.find((x) => x.id === g)!.name.en });
+      }
+    } else if (fact === "component.size" && item.ballSize) {
+      const v = mapped(item.ballSize, sameAsFor(ctx, fact));
+      out.push({ key: canon(v), staffKey: v, display: v });
+    } else if (fact === "component.length" && item.armLength) {
+      const v = mapped(item.armLength, sameAsFor(ctx, fact));
+      out.push({ key: canon(v), staffKey: v, display: v });
+    }
+    return out;
+  }
+  const k = item;
+  switch (fact) {
+    case "device.type": {
+      const same = sameAsFor(ctx, fact);
+      if (ctx.deviceMode) {
+        for (const d of matchingDevices(k, st, ctx, "type")) {
+          if (d.types.length) for (const t of d.types) out.push({ key: canon(mapped(t, same)), staffKey: mapped(t, same), display: mapped(t, same) });
+          else if (typeKeys([], ctx, same).length) out.push({ key: NO_VALUE_KEY, staffKey: NO_VALUE_KEY, display: "" });
+        }
+      } else {
+        if (k.deviceTypes.length) for (const t of k.deviceTypes) out.push({ key: canon(mapped(t, same)), staffKey: mapped(t, same), display: mapped(t, same) });
+        else if (typeKeys([], ctx, same).length) out.push({ key: NO_VALUE_KEY, staffKey: NO_VALUE_KEY, display: "" });
+      }
+      break;
+    }
+    case "device.make":
+      for (const d of matchingDevices(k, st, ctx, "make")) out.push({ key: canon(d.make), staffKey: d.make.trim(), display: d.make.trim() });
+      break;
+    case "device.model":
+      for (const d of matchingDevices(k, st, ctx, "model")) {
+        const b = baseModel(d.model);
+        out.push({ key: canon(b), staffKey: b, display: b, scope: canon(d.make) });
+      }
+      break;
+    case "device.withCase":
+      for (const d of matchingDevices(k, st, ctx, "withCase")) {
+        const w = hasCase(d.model) ? "with" : "without";
+        out.push({ key: w, staffKey: w, display: FACTS["device.withCase"].fixedValues![w] });
+      }
+      break;
+    case "location.area": {
+      const same = sameAsFor(ctx, fact);
+      for (const l of k.locations) {
+        const a = mapped(l.area, same).trim();
+        out.push({ key: canon(a), staffKey: a, display: a });
+      }
+      break;
+    }
+    case "location.spot": {
+      const areaSame = sameAsFor(ctx, "location.area");
+      const same = sameAsFor(ctx, fact);
+      for (const l of k.locations) {
+        if (!l.spot || !l.spot.trim()) continue;
+        const a = mapped(l.area, areaSame).trim();
+        if (st.area !== undefined && canon(a) !== st.area) continue;
+        const s = mapped(l.spot, same).trim();
+        out.push({ key: `${canon(a)}>${canon(s)}`, staffKey: s, display: s, scope: canon(a), idPrefix: slug(a), area: a });
+      }
+      break;
+    }
+    case "drilling":
+      out.push({ key: "ok", staffKey: "ok", display: FACTS.drilling.fixedValues!.ok });
+      if (k.noDrilling) out.push({ key: "no", staffKey: "no", display: FACTS.drilling.fixedValues!.no });
+      break;
+    case "vehicle.year":
+      for (const v of vehicleEntries(k, st, "year")) {
+        if (v.yearTo! - v.yearFrom! > MAX_YEAR_SPAN) continue;
+        for (let y = v.yearFrom!; y <= v.yearTo!; y++) out.push({ key: String(y), staffKey: String(y), display: String(y) });
+      }
+      break;
+    case "vehicle.make":
+      for (const v of vehicleEntries(k, st, "make")) out.push({ key: canon(v.make), staffKey: v.make.trim(), display: v.make.trim() });
+      break;
+    case "vehicle.model":
+      for (const v of vehicleEntries(k, st, "model")) {
+        const whole = WHOLE_BRAND.test(v.model.trim());
+        out.push({ key: (whole ? "*" : "") + canon(v.model), staffKey: v.model.trim(), display: v.model.trim(), scope: canon(v.make) });
+      }
+      break;
+    default:
+      break;
+  }
+  return out;
+}
+
+/* ---------------- Stable ids for answers ---------------- */
+
+const idCache = new WeakMap<FactsList, Map<string, Map<string, string>>>();
+
+/**
+ * Ids are worked out from EVERY value in the facts list (not only the ones
+ * left), so an answer keeps the same id whatever was answered before. Two
+ * values that would share an id both get a short fingerprint added.
+ */
+function idsFor(fact: FactId, ctx: Ctx): Map<string, string> {
+  let byFact = idCache.get(ctx.facts);
+  if (!byFact) idCache.set(ctx.facts, (byFact = new Map()));
+  const cacheKey = `${ctx.path.id}|${fact}|${JSON.stringify(ctx.path.questions.find((q) => q.uses === fact)?.answers.sameAs ?? {})}|${JSON.stringify(ctx.flow.componentGroups)}`;
+  const hit = byFact.get(cacheKey);
+  if (hit) return hit;
+
+  const empty: State = { dev: {}, vehicle: {}, component: {} };
+  const items: Item[] = fact.startsWith("component.") ? ctx.facts.components : ctx.facts.kits;
+  const values = new Map<string, Value>();
+  for (const it of items) for (const v of valuesOf(fact, it, empty, ctx)) if (!values.has(v.key)) values.set(v.key, v);
+  const base = (v: Value) => (v.idPrefix ? `${v.idPrefix}--` : "") + slug(v.display || v.key);
+  const groups = new Map<string, string[]>();
+  for (const [key, v] of values) {
+    const g = `${v.scope ?? ""}\u0000${base(v)}`;
+    groups.set(g, [...(groups.get(g) ?? []), key]);
+  }
+  const ids = new Map<string, string>();
+  for (const [key, v] of values) {
+    const clash = (groups.get(`${v.scope ?? ""}\u0000${base(v)}`) ?? []).length > 1;
+    // Answers the app defines itself (drilling, case) and component groups keep their own short ids.
+    const own = FACTS[fact].fixedValues !== undefined || fact === "component.group";
+    ids.set(key, key === NO_VALUE_KEY ? NO_TYPE : own ? key : clash ? `${base(v)}-${shortHash(key)}` : base(v));
+  }
+  byFact.set(cacheKey, ids);
+  return ids;
+}
+
+/* ---------------- One question ---------------- */
+
+interface BuiltOption extends StepOption {
+  key: string;
+  staffKey: string;
+  items: Item[];
+  notSure?: boolean;
+  area?: string;
+}
+
+interface Built {
+  /** Answers with kits, before staff hides (for "no information") */
+  anyValue: boolean;
+  options: BuiltOption[];
+  /** "Not sure / show all", when it keeps more kits than any other answer */
+  notSure: BuiltOption | null;
+}
+
+function staffLabel(q: FlowQuestion, staffKey: string): string | null {
+  const want = canon(staffKey);
+  for (const [k, t] of Object.entries(q.answers.labels)) if (canon(k) === want && t.en.trim()) return t.en.trim();
+  return null;
+}
+const inList = (list: string[], staffKey: string) => list.some((x) => canon(x) === canon(staffKey));
+
+function buildOptions(q: FlowQuestion, items: Item[], st: State, ctx: Ctx): Built {
+  const fact = q.uses;
+  const groups = new Map<string, { v: Value; items: Item[]; displays: string[] }>();
+  const wholeBrand: Item[] = [];
+  for (const it of items) {
+    const seen = new Set<string>();
+    for (const v of valuesOf(fact, it, st, ctx)) {
+      if (seen.has(v.key)) continue;
+      seen.add(v.key);
+      if (fact === "vehicle.model" && v.key.startsWith("*")) wholeBrand.push(it);
+      const g = groups.get(v.key) ?? { v, items: [], displays: [] };
+      g.items.push(it);
+      g.displays.push(v.display);
+      groups.set(v.key, g);
+    }
+  }
+  // "All Kenworth Trucks"-style entries fit every model of that make: count
+  // them under each model, and offer them on their own only when there is no model.
+  if (fact === "vehicle.model") {
+    const specific = [...groups.keys()].filter((k) => !k.startsWith("*"));
+    if (specific.length) {
+      for (const k of [...groups.keys()]) if (k.startsWith("*")) groups.delete(k);
+      for (const k of specific) {
+        const g = groups.get(k)!;
+        for (const it of wholeBrand) if (!g.items.includes(it)) g.items.push(it);
+      }
+    }
+  }
+
+  const ids = idsFor(fact, ctx);
+  const all: BuiltOption[] = [];
+  for (const [key, g] of groups) {
+    // The spelling shown: the most common one, then A–Z (deterministic).
+    const tally = new Map<string, number>();
+    for (const d of g.displays) tally.set(d, (tally.get(d) ?? 0) + 1);
+    const display = [...tally.entries()].sort((a, b) => b[1] - a[1] || byText(a[0], b[0]))[0][0];
+    const staffKey = key === NO_VALUE_KEY ? NO_VALUE_KEY : g.v.staffKey;
+    const label = key === NO_VALUE_KEY ? (q.answers.noValueOption?.en ?? "") : (staffLabel(q, staffKey) ?? display);
+    // Count exactly the kits this answer leads to (after hides for one device, etc.):
+    // an answer whose count would be 0 is never offered.
+    const leadsTo = g.items.filter((it) => matches(it, apply(st, fact, { key }, ctx), ctx));
+    if (!leadsTo.length) continue;
+    all.push({ id: ids.get(key) ?? slug(key), key, staffKey, label, kits: leadsTo.length, items: leadsTo, area: g.v.area });
+  }
+
+  // Exact spot without a chosen place: name the place when spots come from more than one.
+  if (fact === "location.spot" && st.area === undefined) {
+    const places = new Set(all.map((o) => o.key.split(">")[0]));
+    if (places.size > 1) {
+      const whereQ = ctx.path.questions.find((x) => x.uses === "location.area");
+      for (const o of all) if (o.area) o.label = `${o.label} (${(whereQ && staffLabel(whereQ, o.area)) ?? o.area})`;
+    }
+  }
+
+  const visible = all.filter((o) => !(o.key === NO_VALUE_KEY ? false : inList(q.answers.hidden, o.staffKey)));
+  sortOptions(q, visible);
+
+  let notSure: BuiltOption | null = null;
+  if (q.notSure && all.length) {
+    const most = visible.reduce((m, o) => Math.max(m, o.kits), 0);
+    if (items.length > most) notSure = { id: NOT_SURE, key: NOT_SURE, staffKey: NOT_SURE, label: q.notSureLabel?.en ?? "Not sure / show all", kits: items.length, items, notSure: true };
+  }
+  return { anyValue: all.length > 0, options: visible, notSure };
+}
+
+function sortOptions(q: FlowQuestion, options: BuiltOption[]) {
+  const pins = q.answers.pinned.map(canon);
+  const pinPos = (o: BuiltOption) => {
+    const i = pins.indexOf(canon(o.staffKey));
+    return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  const last = (o: BuiltOption) => (o.key === NO_VALUE_KEY ? 1 : 0);
+  const mode = q.answers.sort;
+  options.sort((a, b) => {
+    if (mode === "pinned_then_count" || mode === "pinned_then_az") {
+      const p = pinPos(a) - pinPos(b);
+      if (p) return p;
+    }
+    const l = last(a) - last(b);
+    if (l) return l;
+    if (mode === "pinned_then_count" || mode === "count") {
+      const c = b.kits - a.kits;
+      if (c) return c;
+    }
+    if (mode === "newest_year") {
+      const y = Number(b.key) - Number(a.key);
+      if (y) return y;
+    }
+    return byText(a.label, b.label) || byText(a.id, b.id);
+  });
+}
+
+/** Chain questions (device type/make/model, year/make/model): asked even when kits are the same, because later lists depend on them. */
+const CHAIN_FACTS = new Set<FactId>(["device.type", "device.make", "device.model", "vehicle.year", "vehicle.make", "vehicle.model"]);
+
+function apply(st: State, fact: FactId, opt: { key: string; notSure?: boolean }, ctx: Ctx): State {
+  const next: State = { ...st, dev: { ...st.dev }, vehicle: { ...st.vehicle }, component: { ...st.component } };
+  if (opt.notSure) return next;
+  switch (fact) {
+    case "device.type":
+      if (ctx.deviceMode) next.dev.type = opt.key;
+      else next.vehicleDeviceType = opt.key;
+      break;
+    case "device.make":
+      next.dev.make = opt.key;
+      break;
+    case "device.model":
+      next.dev.model = opt.key;
+      break;
+    case "device.withCase":
+      next.dev.withCase = opt.key === "with";
+      break;
+    case "location.area":
+      next.area = opt.key;
+      break;
+    case "location.spot": {
+      const [area, spot] = opt.key.split(">");
+      next.spot = { area, spot };
+      break;
+    }
+    case "drilling":
+      if (opt.key === "no") next.noDrilling = true;
+      break;
+    case "vehicle.year":
+      next.vehicle.year = Number(opt.key);
+      break;
+    case "vehicle.make":
+      next.vehicle.make = opt.key;
+      break;
+    case "vehicle.model":
+      next.vehicle.model = opt.key;
+      break;
+    case "component.group":
+      next.component.group = opt.key;
+      break;
+    case "component.size":
+      next.component.size = opt.key;
+      break;
+    case "component.length":
+      next.component.length = opt.key;
+      break;
+  }
+  return next;
+}
+
+/* ---------------- The Builder's answers, for the results ---------------- */
+
+function toBuilderAnswers(st: State, items: Item[], ctx: Ctx): Answers[] {
+  const base: Answers = { path: ctx.path.id as Answers["path"], market: ctx.facts.market };
+  const kits = items.filter(isKit);
+  const { year, make, model } = st.vehicle;
+  if (year !== undefined && make !== undefined && model !== undefined) {
+    const entries = kits.flatMap((k) => vehicleEntries(k, st));
+    const entry = entries.find((v) => canon(v.model) === model.replace(/^\*/, "")) ?? entries[0];
+    if (entry) base.vehicle = { year, make: entry.make.trim(), model: entry.model.trim() };
+  }
+  if (st.vehicleDeviceType !== undefined && st.vehicleDeviceType !== NO_VALUE_KEY) {
+    const t = kits.flatMap((k) => k.deviceTypes).find((x) => canon(mapped(x, sameAsFor(ctx, "device.type"))) === st.vehicleDeviceType);
+    if (t) base.deviceType = t;
+  }
+  const loc = st.spot ?? (st.area !== undefined ? { area: st.area, spot: null } : null);
+  if (loc) {
+    const l = kits.flatMap((k) => k.locations).find((x) => canon(x.area) === loc.area && (loc.spot === null || canon(x.spot ?? "") === loc.spot));
+    if (l) base.location = { area: l.area, spot: loc.spot === null ? null : l.spot };
+  }
+  if (st.noDrilling) base.drillingOk = false;
+  else if (ctx.path.questions.some((q) => q.uses === "drilling")) base.drillingOk = null;
+
+  if (st.dev.model === undefined) return [base];
+  const versions = new Map<string, { make: string; model: string }>();
+  for (const k of kits) for (const d of matchingDevices(k, st, ctx)) versions.set(`${canon(d.make)}\u0000${canon(d.model)}`, { make: d.make.trim(), model: d.model.trim() });
+  if (!versions.size) return [base];
+  return [...versions.values()].sort((a, b) => byText(a.model, b.model)).map((device) => ({ ...base, device }));
+}
+
+/* ---------------- The five rules ---------------- */
+
+const err = (code: ErrorCode, message: string, screen: QuestionStep | ResultsStep | null = null): ErrorStep => ({ status: "error", code, message, screen });
+
+export function nextStep(input: StepInput): StepResult {
+  const path = input.flow.paths.find((p) => p.id === input.path);
+  if (!path || !input.enabledPaths.includes(input.path)) {
+    return err("path_not_available", `The "${input.path}" path isn't available.`);
+  }
+  if (input.chosen.length > MAX_ANSWERS) return err("too_many_answers", `At most ${MAX_ANSWERS} answers can be sent.`);
+
+  const groupOf = new Map<string, string>();
+  for (const g of input.flow.componentGroups) for (const l of g.ramLabels) groupOf.set(l, g.id);
+  const ctx: Ctx = {
+    flow: input.flow,
+    path,
+    facts: input.facts,
+    deviceMode: path.questions.some((q) => q.uses === "device.make"),
+    groupOf,
+    same: new Map(
+      path.questions.map((q) => [q.uses, new Map(Object.entries(q.answers.sameAs ?? {}).map(([from, to]) => [canon(from), to]))] as const),
+    ),
+    noValue: !!path.questions.find((q) => q.uses === "device.type")?.answers.noValueOption,
+  };
+
+  const componentPath = path.questions.some((q) => q.uses.startsWith("component."));
+  let items: Item[] = componentPath ? [...input.facts.components] : [...input.facts.kits];
+  let st: State = { dev: {}, vehicle: {}, component: {} };
+  const breadcrumb: Crumb[] = [];
+  const trail: TrailStep[] = [];
+  const stopAt = input.flow.settings.stopAtKits;
+  let used = 0;
+
+  const finish = <T extends QuestionStep | ResultsStep>(step: Omit<T, keyof StepBase>): T =>
+    ({
+      ...step,
+      path: path.id,
+      breadcrumb,
+      trail,
+      kitsLeft: items.length,
+      kitSkus: items.map((i) => i.sku).sort(),
+      back: input.chosen.length ? input.chosen.slice(0, -1) : null,
+      builderAnswers: toBuilderAnswers(st, items, ctx),
+    }) as T;
+
+  /** The screen for the answers before index i, for "no longer available" errors. */
+  const screenBefore = (i: number) => {
+    const s = nextStep({ ...input, chosen: input.chosen.slice(0, i) });
+    return s.status === "error" ? null : s;
+  };
+
+  const pathIds = new Set(path.questions.map((q) => q.id));
+  for (const c of input.chosen) {
+    if (typeof c?.question !== "string" || typeof c?.option !== "string") return err("invalid_answer", "An answer isn't in the right format.");
+    if (!pathIds.has(c.question)) return err("unknown_question", `"${c.question}" isn't a question on the ${path.label.en} path.`);
+  }
+
+  const questions = path.questions;
+  for (let qi = 0; qi < questions.length; qi++) {
+    const q = questions[qi];
+    const title = q.title.en;
+
+    if (!q.shown) {
+      trail.push({ question: q.id, title, outcome: "hidden", reason: "Hidden on the Question flow screen." });
+      continue;
+    }
+
+    // Rule 5: stop early.
+    if (items.length === 0 || (stopAt > 0 && items.length <= stopAt)) {
+      for (const rest of questions.slice(qi)) {
+        trail.push({ question: rest.id, title: rest.title.en, outcome: rest.shown ? "not_reached" : "hidden", reason: rest.shown ? "The questions stopped earlier." : "Hidden on the Question flow screen." });
+      }
+      if (used < input.chosen.length) {
+        return err("answer_no_longer_available", "Some answers no longer apply: the list was shortened.", screenBefore(used));
+      }
+      const reason = items.length === 0 ? "No kits are left." : `Only ${items.length} kit${items.length === 1 ? " is" : "s are"} left (stop at ${stopAt} or fewer).`;
+      return finish<ResultsStep>({ status: "results", reason });
+    }
+
+    const built = buildOptions(q, items, st, ctx);
+    const kitsBefore = items.length;
+    const offered = [...built.options, ...(built.notSure ? [built.notSure] : [])];
+
+    // Rule 4: skip a question nobody has information for, or that changes nothing.
+    let skipReason: string | null = null;
+    if (!built.anyValue) {
+      skipReason =
+        items.length === 1
+          ? `The kit left doesn't have "${FACTS[q.uses].name}" in RAM's data.`
+          : `None of the ${items.length} kits left has "${FACTS[q.uses].name}" in RAM's data.`;
+    }
+    else if (offered.length === 0) skipReason = "Every answer is hidden on the Question flow screen.";
+    else if (!CHAIN_FACTS.has(q.uses) && offered.length > 1 && offered.every((o) => o.kits === items.length)) {
+      skipReason = `Every answer leaves the same ${items.length} kits, so asking wouldn't change anything.`;
+    }
+    if (skipReason) {
+      trail.push({ question: q.id, title, outcome: "skipped", reason: skipReason, kitsBefore });
+      if (used < input.chosen.length && input.chosen[used].question === q.id) {
+        return err("answer_no_longer_available", `"${title}" is no longer asked for these answers.`, screenBefore(used));
+      }
+      continue;
+    }
+
+    // Rule 4: only one answer possible → select it automatically.
+    if (offered.length === 1 && q.autoSelect) {
+      const o = offered[0];
+      const reason =
+        o.kits === items.length
+          ? `Only one answer is possible: "${o.label}" (all ${items.length} kits).`
+          : `Only one answer has kits: "${o.label}" (${o.kits} of ${items.length} kits).`;
+      if (used < input.chosen.length && input.chosen[used].question === q.id) {
+        return err("answer_no_longer_available", `"${title}" is now answered automatically.`, screenBefore(used));
+      }
+      st = apply(st, q.uses, o, ctx);
+      items = o.items.filter((it) => matches(it, st, ctx));
+      breadcrumb.push({ question: q.id, questionTitle: title, option: o.id, label: o.label, automatic: true });
+      trail.push({ question: q.id, title, outcome: "automatic", reason, answer: o.label, options: offered.map(publicOption), kitsBefore });
+      continue;
+    }
+
+    // Rules 2 and 3: ask it.
+    const answer = input.chosen[used];
+    if (!answer) {
+      trail.push({ question: q.id, title, outcome: "asked", options: offered.map(publicOption), kitsBefore });
+      for (const rest of questions.slice(qi + 1)) {
+        trail.push({ question: rest.id, title: rest.title.en, outcome: rest.shown ? "not_reached" : "hidden", reason: rest.shown ? "Waiting for the answer above." : "Hidden on the Question flow screen." });
+      }
+      return finish<QuestionStep>({
+        status: "question",
+        question: { id: q.id, title, help: q.help?.en?.trim() || null, options: offered.map(publicOption) },
+      });
+    }
+    if (answer.question !== q.id) {
+      return err("answer_no_longer_available", `The answers don't follow the questions any more ("${title}" comes next).`, screenBefore(used));
+    }
+    const chosenOpt = offered.find((o) => o.id === answer.option);
+    if (!chosenOpt) {
+      const known = answer.option === NOT_SURE || answer.option === NO_TYPE || [...idsFor(q.uses, ctx).values()].includes(answer.option);
+      return known
+        ? err("answer_no_longer_available", `"${answer.option}" is no longer an answer to "${title}".`, screenBefore(used))
+        : err("invalid_answer", `"${answer.option}" isn't an answer to "${title}".`);
+    }
+    used++;
+    st = apply(st, q.uses, chosenOpt, ctx);
+    items = chosenOpt.items.filter((it) => matches(it, st, ctx));
+    breadcrumb.push({ question: q.id, questionTitle: title, option: chosenOpt.id, label: chosenOpt.label, automatic: false });
+    trail.push({ question: q.id, title, outcome: "asked", answer: chosenOpt.label, options: offered.map(publicOption), kitsBefore });
+  }
+
+  if (used < input.chosen.length) {
+    return err("answer_no_longer_available", "Some answers no longer apply.", screenBefore(used));
+  }
+  return finish<ResultsStep>({ status: "results", reason: "Every question has been answered." });
+}
+
+const publicOption = (o: BuiltOption): StepOption => ({ id: o.id, label: o.label, kits: o.kits });
