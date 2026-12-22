@@ -6,6 +6,7 @@ import { TextField } from "../components/TextField";
 import { ApiError, apiSend, showSaveBar } from "../lib/api";
 import { when, who } from "../lib/format";
 import { useApi } from "../lib/useApi";
+import { ComponentMap } from "./question-flow/ComponentMap";
 import { EditQuestion } from "./question-flow/EditQuestion";
 import type { QuestionFlowResponse } from "./question-flow/types";
 
@@ -143,24 +144,7 @@ function PathView({
         </s-table>
         {editQ && <EditQuestion key={editQ.id} q={editQ} name={FACTS[editQ.uses].name} pathId={path.id} revision={revision} onChange={onQuestion} onClose={() => setEditing(null)} />}
       </s-stack>
-      {path.id === "component" && (
-        <s-section heading="Component types">
-          <s-table>
-            <s-table-header-row>
-              <s-table-header listSlot="primary">Shoppers see</s-table-header>
-              <s-table-header>RAM's part types in it</s-table-header>
-            </s-table-header-row>
-            <s-table-body>
-              {flow.componentGroups.map((g) => (
-                <s-table-row key={g.id}>
-                  <s-table-cell>{g.name.en}</s-table-cell>
-                  <s-table-cell>{g.ramLabels.join(", ")}</s-table-cell>
-                </s-table-row>
-              ))}
-            </s-table-body>
-          </s-table>
-        </s-section>
-      )}
+      {path.id === "component" && <ComponentMap flow={flow} onFlow={onFlow} revision={revision} />}
     </s-section>
   );
 }

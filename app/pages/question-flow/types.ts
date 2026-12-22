@@ -1,5 +1,6 @@
 // Shapes used by the Question flow screen (worker/routes/question-flow.ts).
 import type { AdminAnswer, AdminAnswers } from "../../../engine/questions/answers";
+import type { ComponentMap } from "../../../engine/questions/component-map";
 import type { QuestionFlow } from "../../../engine/questions/flow";
 
 export type { QuestionFlow };
@@ -26,3 +27,5 @@ export interface AnswersResponse {
   offset: number;
   search: string;
 }
+
+export type ComponentTypesResponse = ComponentMap & { from: "draft" | "live"; market: "US" | "CA" };
