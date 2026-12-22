@@ -8,6 +8,10 @@
 //                                   (or the live list when there's no draft):
 //                                   kits, wording, pin, hide, "only here" counts;
 //                                   long lists searched and paged
+//   GET /api/question-flow/component-types?market=US
+//                                 → RAM part types per component group in the
+//                                   draft (or live list), with parts GPS City
+//                                   sells, and the part types in no group
 //   PUT /api/question-flow/draft  → save the draft: { flow, expectedRevision }.
 //                                   Checked first (plain-English problems, nothing
 //                                   saved); refused if someone saved a newer draft.
@@ -21,6 +25,7 @@ import { getDraft, getPublishedFlow, saveDraft } from "../builder/question-flow-
 import { getFactsData } from "../builder/question-facts-data";
 import { getLiveImportId } from "../import/write";
 import { adminAnswers, pageAnswers } from "../../engine/questions/answers";
+import { componentMap } from "../../engine/questions/component-map";
 import type { FactId } from "../../engine/questions/flow";
 import type { Market } from "../../engine/types";
 
@@ -114,4 +119,13 @@ questionFlowRoutes.get("/answers", async (c) => {
     offset: long ? offset : 0,
     search: long ? search : "",
   });
+});
+
+questionFlowRoutes.get("/component-types", async (c) => {
+  const market = (c.req.query("market") ?? "US") as Market;
+  if (market !== "US" && market !== "CA") return c.json({ error: "bad_request", message: "market must be US or CA." }, 400);
+  const db = c.env.DB;
+  const [live, draft, data] = await Promise.all([getPublishedFlow(db), getDraft(db), getFactsData(db)]);
+  const flow = draft.draft?.flow ?? live.flow;
+  return c.json({ from: draft.draft ? "draft" : "live", market, ...componentMap(flow, data.facts[market]) });
 });

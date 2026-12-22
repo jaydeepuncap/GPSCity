@@ -9,6 +9,7 @@ import { clearEngineCache } from "../builder/engine-data";
 import { runImport } from "../import/run";
 import { upsertVariantRows } from "../matching/bulk";
 import { questionFlowRoutes } from "./question-flow";
+import { overviewRoutes } from "./overview";
 
 // Local D1 with every migration applied. The session check is stubbed as in the
 // other route tests: the staff user id comes from a header here.
@@ -20,6 +21,7 @@ app.use("*", async (c, next) => {
   await next();
 });
 app.route("/api/question-flow", questionFlowRoutes);
+app.route("/api/overview", overviewRoutes);
 const call = async (method: string, path: string, body?: unknown, staff = "101") => {
   const r = await app.request(
     path,
@@ -144,6 +146,9 @@ describe("answers of one question (made-up import)", () => {
     // In RAM's data, but GPS City doesn't sell it: its place has no kits on offer.
     kitP("KIT-4", 4, "Phone 12", "Aircraft>Yoke"),
   ];
+  // Loose parts (Component path): one in a default group, two in none, one GPS City doesn't sell.
+  const partP = (sku: string, n: number, type: string) => ({ handle: sku, title: sku, tags: [], variants: [{ sku, barcode: String(800 + n), price: "1", metafields: [mf("solution_type", "Components"), mf("part_type", type)] }] });
+  const parts = [partP("ARM-1", 1, "Socket Arm"), partP("HITCH-1", 2, "Hitch Mount"), partP("HITCH-2", 3, "Hitch Mount"), partP("CLAMP-1", 4, "Clamp")];
   const variant = (n: number, sku: string) => [`gid://shopify/ProductVariant/${n}`, `gid://shopify/Product/${n}`, `h-${n}`, sku, "RAM Mount", "ACTIVE", `G${n}`, null, sku, null, 1, "20", "25", null];
 
   beforeAll(async () => {
@@ -151,8 +156,9 @@ describe("answers of one question (made-up import)", () => {
     clearEngineCache();
     clearFactsCache();
     clearQuestionFlowCache();
-    await upsertVariantRows(local.db, products.slice(0, 3).map((x, i) => variant(i + 1, x.variants[0].sku)) as never, Date.now());
-    const feedText = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: products.length }, products });
+    await upsertVariantRows(local.db, [...products.slice(0, 3), ...parts.slice(0, 3)].map((x, i) => variant(i + 1, x.variants[0].sku)) as never, Date.now());
+    const all = [...products, ...parts];
+    const feedText = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: all.length }, products: all });
     const r = await runImport(local.db, new Response(feedText).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
     expect(r.status).toBe("live");
   }, 60_000);
@@ -184,6 +190,27 @@ describe("answers of one question (made-up import)", () => {
     const r = await call("GET", "/api/question-flow/answers?path=device&question=model&search=12&limit=1");
     expect(r.json).toMatchObject({ total: 1, offset: 0, search: "12" });
     expect(r.json.answers.map((a: any) => `${a.label} [${a.context.join()}] (${a.kits})`)).toEqual(["Phone 12 [Acme] (1)"]);
+  });
+
+  test("component types: each group's RAM part types with parts sold, and the part types in no group", async () => {
+    const r = await call("GET", "/api/question-flow/component-types");
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ from: "live", market: "US", parts: 3, unmappedParts: 2, noType: 0 });
+    expect(r.json.groups.find((g: any) => g.id === "socket_arm")).toEqual({ id: "socket_arm", name: "Socket Arm", labels: [{ label: "Socket Arm", parts: 1 }], parts: 1 });
+    // "Clamp" is only on a part GPS City doesn't sell, so it isn't listed.
+    expect(r.json.unmapped).toEqual([{ label: "Hitch Mount", parts: 2 }]);
+    expect((await call("GET", "/api/question-flow/component-types?market=UK")).status).toBe(400);
+  });
+
+  test("the Overview says when RAM part types are in no group, with a link to Question flow", async () => {
+    const text = '1 RAM part type isn\'t in a component group ("Hitch Mount"), so shoppers can\'t find those 2 parts by type.';
+    // The Component path is off by default: a quieter note.
+    let r = await call("GET", "/api/overview");
+    expect(r.json.attention).toContainEqual({ level: "info", text: `${text} This matters once the Component path is switched on.`, screen: "question-flow" });
+    await local.db.prepare("INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('engine_settings', ?, 0)").bind(JSON.stringify({ enabledPaths: ["device", "component"] })).run();
+    r = await call("GET", "/api/overview");
+    expect(r.json.attention).toContainEqual({ level: "warning", text, screen: "question-flow" });
+    await local.db.prepare("DELETE FROM settings WHERE key = 'engine_settings'").run();
   });
 
   test("bad requests are refused in plain English", async () => {

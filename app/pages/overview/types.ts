@@ -41,7 +41,7 @@ export interface ProductReadInfo {
 export interface AttentionItem {
   level: "critical" | "warning" | "info";
   text: string;
-  screen: "imports" | "matching" | "settings" | null;
+  screen: "imports" | "matching" | "settings" | "question-flow" | null;
 }
 
 export interface OverviewData {

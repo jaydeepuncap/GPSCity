@@ -10,6 +10,11 @@ import type { HonoEnv } from "../env";
 import { getLiveImportId } from "../import/write";
 import { MATCHING_SUMMARY_KEY, type MatchingSummary } from "../matching/relink";
 import { NIGHTLY_LAST_KEY, type NightlyResult } from "../nightly";
+import { getFactsData } from "../builder/question-facts-data";
+import { ENGINE_SETTINGS_KEY, mergeSettings, setting } from "../builder/engine-data";
+import type { EngineSettings } from "../../engine/types";
+import { getPublishedFlow } from "../builder/question-flow-store";
+import { componentMap, unmappedMessage } from "../../engine/questions/component-map";
 
 const DAY = 24 * 60 * 60 * 1000;
 /** RAM refreshes nightly: warn when the live data is older than this. */
@@ -72,7 +77,7 @@ export interface Attention {
   level: "critical" | "warning" | "info";
   text: string;
   /** Which screen fixes it */
-  screen: "imports" | "matching" | "settings" | null;
+  screen: "imports" | "matching" | "settings" | "question-flow" | null;
 }
 
 export const overviewRoutes = new Hono<HonoEnv>();
@@ -129,6 +134,17 @@ overviewRoutes.get("/", async (c) => {
     attention.push({ level: "critical", text: `The last read of GPS City's products from Shopify failed${read.error ? `: ${read.error}` : "."}`, screen: "matching" });
   } else if (now - read.started_at > STALE_PRODUCT_READ_DAYS * DAY) {
     attention.push({ level: "warning", text: `GPS City's products were last read from Shopify ${days(now - read.started_at)} days ago.`, screen: "matching" });
+  }
+  // RAM part types in no component group, in the list shoppers use (the published one).
+  if (live) {
+    try {
+      const [flow, data] = await Promise.all([getPublishedFlow(db), getFactsData(db, now)]);
+      const text = unmappedMessage(componentMap(flow.flow, data.facts.US));
+      const on = mergeSettings(await setting<Partial<EngineSettings>>(db, ENGINE_SETTINGS_KEY)).enabledPaths.includes("component");
+      if (text) attention.push(on ? { level: "warning", text, screen: "question-flow" } : { level: "info", text: `${text} This matters once the Component path is switched on.`, screen: "question-flow" });
+    } catch (e) {
+      console.error("overview: component map", e);
+    }
   }
   if (matching) {
     if (matching.ramSkusLinkedTwice > 0) {

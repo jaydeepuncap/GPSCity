@@ -10,6 +10,7 @@ const SCREEN_PATH: Record<string, { href: string; label: string }> = {
   imports: { href: "/imports", label: "Open RAM updates" },
   matching: { href: "/products", label: "Open Products" },
   settings: { href: "/settings", label: "Open Settings" },
+  "question-flow": { href: "/question-flow", label: "Open Question flow" },
 };
 const TONE: Record<AttentionItem["level"], "critical" | "warning" | "info"> = { critical: "critical", warning: "warning", info: "info" };
 
