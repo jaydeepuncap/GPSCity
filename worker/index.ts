@@ -15,6 +15,7 @@ import { rulesRoutes } from "./routes/rules";
 import { settingsRoutes } from "./routes/settings";
 import { isNightlyHour, runNightly } from "./nightly";
 import { testerRoutes } from "./routes/tester";
+import { questionFlowRoutes } from "./routes/question-flow";
 
 /**
  * Serve the built admin SPA from the ASSETS binding, injecting the public
@@ -103,6 +104,9 @@ app.route("/api/rules", rulesRoutes);
 
 // Settings (Builder options, import limits, alert email, RAM vendor names, API key set or not). Session-token protected.
 app.route("/api/settings", settingsRoutes);
+
+// Question list (admin screen 9): live list, draft. Session-token protected.
+app.route("/api/question-flow", questionFlowRoutes);
 
 // Unknown API paths: JSON 404 (never fall through to the SPA HTML).
 app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));

@@ -105,3 +105,100 @@ export async function getPublishedFlow(db: D1Database, now: number = Date.now())
   cache = { value, readAt: now };
   return value;
 }
+
+/* ---------------- The draft staff are editing (admin screen 9) ---------------- */
+//
+// One draft at a time (row id 1). Saving it never changes what shoppers see:
+// only Publish does. Every save is checked by the same checker as the live
+// list, and carries the revision it was based on, so two staff editing at
+// once can't silently overwrite each other.
+
+export interface DraftFlow {
+  flow: QuestionFlow;
+  /** The published version this draft started from */
+  basedOnVersion: number;
+  /** Goes up by one on every save */
+  revision: number;
+  updatedBy: string;
+  updatedAt: number;
+}
+
+interface DraftRow {
+  flow_json: string;
+  based_on_version: number;
+  revision: number;
+  updated_by: string;
+  updated_at: number;
+}
+
+/**
+ * The current draft, or null when there is none. A stored draft that fails the
+ * checker is reported (with its revision, so it can be saved over), never used.
+ */
+export async function getDraft(db: D1Database): Promise<{ draft: DraftFlow | null; problems: string[]; revision: number }> {
+  const row = await db
+    .prepare("SELECT flow_json, based_on_version, revision, updated_by, updated_at FROM question_flow_draft WHERE id = 1")
+    .first<DraftRow>();
+  if (!row) return { draft: null, problems: [], revision: 0 };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(row.flow_json);
+  } catch {
+    parsed = null;
+  }
+  const checked = checkFlow(parsed);
+  if (!checked.ok) {
+    logFailure("question-flow:draft", new Error("The saved draft fails the checker"), { problems: checked.problems.slice(0, 10) });
+    return { draft: null, problems: checked.problems, revision: row.revision };
+  }
+  return {
+    draft: { flow: checked.flow, basedOnVersion: row.based_on_version, revision: row.revision, updatedBy: row.updated_by, updatedAt: row.updated_at },
+    problems: [],
+    revision: row.revision,
+  };
+}
+
+export type SaveDraftResult =
+  | { status: "saved"; draft: DraftFlow }
+  | { status: "invalid"; problems: string[] }
+  | { status: "conflict"; current: { revision: number; updatedBy: string; updatedAt: number } | null };
+
+/**
+ * Save the draft. `expectedRevision` is the revision the editor started from:
+ * 0 when there was no draft yet. If the stored draft has moved on (or a draft
+ * appeared meanwhile), nothing is saved and "conflict" is returned.
+ */
+export async function saveDraft(db: D1Database, input: { flow: unknown; expectedRevision: number; staffId: string }, now: number = Date.now()): Promise<SaveDraftResult> {
+  const checked = checkFlow(input.flow);
+  if (!checked.ok) return { status: "invalid", problems: checked.problems };
+  const json = JSON.stringify(checked.flow);
+
+  let changed: number;
+  if (input.expectedRevision === 0) {
+    // A new draft starts from the version that is published right now (read fresh, not from memory).
+    const live = await readLatest(db);
+    const basedOn = live?.version ?? 1;
+    const r = await db
+      .prepare(
+        `INSERT INTO question_flow_draft (id, flow_json, based_on_version, revision, updated_by, updated_at)
+         SELECT 1, ?, ?, 1, ?, ? WHERE NOT EXISTS (SELECT 1 FROM question_flow_draft WHERE id = 1)`,
+      )
+      .bind(json, basedOn, input.staffId, now)
+      .run();
+    changed = r.meta.changes ?? 0;
+  } else {
+    const r = await db
+      .prepare("UPDATE question_flow_draft SET flow_json = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = 1 AND revision = ?")
+      .bind(json, input.staffId, now, input.expectedRevision)
+      .run();
+    changed = r.meta.changes ?? 0;
+  }
+
+  if (!changed) {
+    const row = await db.prepare("SELECT revision, updated_by, updated_at FROM question_flow_draft WHERE id = 1").first<{ revision: number; updated_by: string; updated_at: number }>();
+    return { status: "conflict", current: row ? { revision: row.revision, updatedBy: row.updated_by, updatedAt: row.updated_at } : null };
+  }
+  const saved = await getDraft(db);
+  if (!saved.draft) throw new Error("The draft just saved could not be read back");
+  return { status: "saved", draft: saved.draft };
+}
