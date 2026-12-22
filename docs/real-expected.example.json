@@ -1,0 +1,6 @@
+{
+  "_about": "MADE-UP VALUES. Copy to a private real-expected.json next to the real files (never in the repository) and fill in the real answers. Point REAL_EXPECTED_FILE at it.",
+  "feed": {
+    "products": 1234
+  }
+}

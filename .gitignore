@@ -39,5 +39,8 @@ matrixify*
 *.sqlite
 *.sqlite3
 *.db
-# ...except made-up test data, which is safe to share.
+# The real-file tests' expected answers (counts and examples from the real data).
+real-expected*.json
+# ...except made-up test data and the made-up example, which are safe to share.
 !/engine/tests/fixtures/**
+!/docs/real-expected.example.json

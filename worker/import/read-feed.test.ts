@@ -1,12 +1,14 @@
 import { createReadStream, existsSync } from "node:fs";
 import { Readable } from "node:stream";
 import { describe, expect, test } from "vitest";
+import { realExpected } from "../test-support/real-expected";
 import { normaliseProduct, type RawRamProduct } from "./normalise";
 import { readFeed } from "./read-feed";
 
 // MADE-UP feed files only, except the last test, which reads RAM's real file
 // from a path on the developer's own computer (RAM_FEED_FILE) and is skipped
-// when it isn't there (e.g. GitHub CI). Client data never enters the repo.
+// when it isn't there (e.g. GitHub CI). Client data never enters the repo:
+// its expected answers come from the private REAL_EXPECTED_FILE.
 
 const fakeProduct = (sku: string, title = "RAM® Test Mount™") => ({
   handle: sku,
@@ -118,8 +120,8 @@ describe.skipIf(!haveRealFile)("RAM's real feed file (RAM_FEED_FILE)", () => {
       );
       expect(result.problems).toEqual([]);
       expect(result.complete).toBe(true);
-      expect(result.header?.totalProducts).toBe(5117);
-      expect(result.productsSeen).toBe(5117);
+      expect(result.header?.totalProducts).toBe(realExpected("feed.products"));
+      expect(result.productsSeen).toBe(realExpected("feed.products"));
       expect(cleanErrors).toBe(0);
     },
     120_000,

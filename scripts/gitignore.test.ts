@@ -46,6 +46,8 @@ describe.skipIf(!inGit)("the 'never save' list (.gitignore)", () => {
       "certs/shopify.pem",
       "private.key",
       "local-copy.sqlite",
+      "real-expected.json",
+      "worker/test-support/real-expected-2026.json",
     ];
     expect(ignored(blocked)).toEqual(blocked);
   });
@@ -59,6 +61,8 @@ describe.skipIf(!inGit)("the 'never save' list (.gitignore)", () => {
       "package.json",
       "engine/tests/fixtures/made-up-feed.json",
       "engine/tests/fixtures/made-up-products.csv",
+      "docs/real-expected.example.json",
+      "worker/test-support/real-expected.ts",
     ];
     expect(ignored(kept)).toEqual([]);
   });
