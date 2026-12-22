@@ -35,6 +35,7 @@ export const AVAILABILITY: Record<Availability, { label: string; tone: Tone }> =
   special_order: { label: "Special order", tone: "caution" },
   discontinued: { label: "Discontinued", tone: "critical" },
   not_sold: { label: "Not sold", tone: "neutral" },
+  not_active: { label: "Not Active in Shopify", tone: "caution" },
   no_ram_match: { label: "No RAM match", tone: "info" },
 };
 

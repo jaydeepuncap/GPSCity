@@ -71,6 +71,30 @@ describe("combined filters", () => {
     expect(skus((await f.get("/api/products?filter=sold&gps=discontinued")).json)).toEqual(["BASE-1"]);
   });
 
+  // P1: a RAM product linked only to Shopify products that aren't Active is not sold.
+  test("draft or archived in Shopify: 'Not Active in Shopify', counted as not sold everywhere", async () => {
+    const setStatus = (sku: string, status: string) =>
+      f.local.db
+        .prepare("UPDATE shopify_products SET status = ? WHERE id IN (SELECT v.product_id FROM product_links l JOIN shopify_variants v ON v.variant_id = l.variant_id WHERE l.ram_sku = ?)")
+        .bind(status, sku)
+        .run();
+    await setStatus("KIT-1", "DRAFT");
+    await setStatus("BASE-1", "ARCHIVED"); // its "discontinued" flag no longer counts either
+    const all = await f.get("/api/products");
+    expect(all.json.choiceCounts.gps).toEqual({ sold: 0, special_order: 1, discontinued: 0, not_sold: 66 });
+    expect(skus((await f.get("/api/products?gps=sold,discontinued")).json)).toEqual([]);
+    const notSold = await f.get("/api/products?gps=not_sold&type=kits");
+    expect(skus(notSold.json)).toEqual(["KIT-1", "KIT-2"]);
+    expect(notSold.json.rows.map((r: any) => r.availability)).toEqual(["not_active", "not_sold"]);
+    expect((await f.get("/api/products?filter=sold")).json.total).toBe(1); // only ARM-1 (special order) is still sold
+    const csv = (await f.get("/api/products/export?type=kits")).text;
+    expect(csv.split("\n").find((l) => l.startsWith('"KIT-1"'))).toContain('"Not Active in Shopify"');
+
+    await setStatus("KIT-1", "ACTIVE");
+    await setStatus("BASE-1", "ACTIVE");
+    expect((await f.get("/api/products")).json.choiceCounts.gps).toEqual({ sold: 1, special_order: 1, discontinued: 1, not_sold: 64 });
+  });
+
   test("bad choices are refused, not ignored", async () => {
     expect((await f.get("/api/products?type=kitz")).status).toBe(400);
     expect((await f.get("/api/products?gps=sold;DROP")).status).toBe(400);

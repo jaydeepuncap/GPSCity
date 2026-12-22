@@ -32,6 +32,7 @@ const AVAILABILITY: Record<ProductRow["availability"], string> = {
   special_order: "Special order",
   discontinued: "Discontinued",
   not_sold: "Not sold",
+  not_active: "Not Active in Shopify",
   no_ram_match: "No RAM match",
 };
 const DRILLING: Record<string, string> = { required: "Yes", not_needed: "No", unknown: "Unknown" };

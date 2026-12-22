@@ -51,7 +51,8 @@ export const FILTER_GROUPS = {
     sold: "avail = 'sold'",
     special_order: "avail = 'special_order'",
     discontinued: "avail = 'discontinued'",
-    not_sold: "avail = 'not_sold'",
+    // P1: linked only to products that aren't Active in Shopify = not sold.
+    not_sold: "avail IN ('not_sold', 'not_active')",
   },
   attention: {
     problems: "problem = 1",
@@ -101,7 +102,8 @@ function groupsWhere(groups: GroupChoices, skip?: FilterGroup): string {
 export const LINK_PROBLEMS = ["duplicate_mpn", "duplicate_barcode", "mpn_barcode_conflict", "ram_sku_linked_twice", "manual_sku_not_in_feed"] as const;
 const hasLinkProblem = (col: string) => `(${LINK_PROBLEMS.map((c) => `instr('|' || ${col} || '|', '|${c}|') > 0`).join(" OR ")})`;
 
-export type Availability = "sold" | "special_order" | "discontinued" | "not_sold" | "no_ram_match";
+/** not_active (P1): linked only to Shopify products that aren't Active (draft, archived, unlisted): not sold. */
+export type Availability = "sold" | "special_order" | "discontinued" | "not_sold" | "not_active" | "no_ram_match";
 
 export interface LinkedProduct {
   variantId: string;
@@ -196,10 +198,15 @@ function typeLabel(part: EnginePart | undefined, solutionType: string | null): s
   return labels.length ? labels.join(" / ") : solutionType ?? "Part";
 }
 
-/** Same rule as the Builder (worker/builder/engine-data.ts): discontinued beats special order beats sold. */
+/**
+ * Same rule as the Builder (worker/builder/engine-data.ts): only ACTIVE Shopify
+ * products count (P1); then discontinued beats special order beats sold.
+ */
 function availabilityOf(linked: LinkedProduct[]): Availability {
   if (!linked.length) return "not_sold";
-  const av = linked.map((l) => (l.availability ?? "").trim().toLowerCase());
+  const active = linked.filter((l) => (l.status ?? "").trim().toLowerCase() === "active");
+  if (!active.length) return "not_active";
+  const av = active.map((l) => (l.availability ?? "").trim().toLowerCase());
   if (av.includes("discontinued")) return "discontinued";
   if (av.includes("special_order")) return "special_order";
   return "sold";
@@ -218,12 +225,16 @@ export const GPS_ONLY_LINK = "(l.ram_sku IS NULL OR l.ram_sku NOT IN (SELECT sku
  * flags the filters need, already narrowed by the search (?2 = LIKE pattern,
  * or NULL for no search).
  */
+/** P1: an ACTIVE Shopify product (Shopify sends ACTIVE, the CSV loader "Active"). */
+const ACTIVE = "lower(trim(coalesce(p.status, ''))) = 'active'";
+
 const ROWS_CTE = `
 WITH rows AS (
   SELECT 'ram' AS kind, i.sku AS sku, NULL AS variant_id, v.title AS title, v.solution_type AS st,
          (SELECT CASE WHEN count(*) = 0 THEN 'not_sold'
-                      WHEN sum(lower(trim(coalesce(p.availability, ''))) = 'discontinued') > 0 THEN 'discontinued'
-                      WHEN sum(lower(trim(coalesce(p.availability, ''))) = 'special_order') > 0 THEN 'special_order'
+                      WHEN sum(${ACTIVE}) = 0 THEN 'not_active'
+                      WHEN sum(${ACTIVE} AND lower(trim(coalesce(p.availability, ''))) = 'discontinued') > 0 THEN 'discontinued'
+                      WHEN sum(${ACTIVE} AND lower(trim(coalesce(p.availability, ''))) = 'special_order') > 0 THEN 'special_order'
                       ELSE 'sold' END
           FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0
           JOIN shopify_products p ON p.id = sv.product_id WHERE l.ram_sku = i.sku) AS avail,
@@ -250,8 +261,8 @@ const FILTER_SQL: Record<Filter, string> = {
   all: "1 = 1",
   kits: "kind = 'ram' AND st = 'Complete kits'",
   parts: "kind = 'ram' AND coalesce(st, '') <> 'Complete kits'",
-  sold: "kind = 'ram' AND avail <> 'not_sold'",
-  not_sold: "kind = 'ram' AND avail = 'not_sold'",
+  sold: "kind = 'ram' AND avail NOT IN ('not_sold', 'not_active')",
+  not_sold: "kind = 'ram' AND avail IN ('not_sold', 'not_active')",
   gps_only: "kind = 'gps'",
   problems: "problem = 1",
   corrected: "corrected = 1",
