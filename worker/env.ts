@@ -34,6 +34,13 @@ export interface Env {
   // `wrangler secret put RAM_API_KEY`. Never stored in the database, never
   // logged, never sent to the browser: the Settings screen only says set / not set.
   RAM_API_KEY?: string;
+  // Only while the client secret is being rotated: the PREVIOUS secret, so app
+  // proxy requests signed with it still pass (lib/app-proxy.ts). Remove after.
+  SHOPIFY_API_SECRET_OLD?: string;
+
+  // P7: Cloudflare's rate limit for storefront (app proxy) requests (wrangler.toml
+  // [[ratelimits]]). Approximate, counted per Cloudflare location.
+  PROXY_RATE_LIMIT?: RateLimit;
 }
 
 export type HonoEnv = {
@@ -45,5 +52,8 @@ export type HonoEnv = {
     shopDomain?: string;
     // Shopify user ID of the staff member (session token `sub`), for "who did it".
     staffUserId?: string;
+    // Set by routes/proxy.ts after Shopify's app proxy signature is verified.
+    // customerId comes ONLY from the signed logged_in_customer_id (null = guest).
+    proxy?: { shop: string; customerId: string | null; pathPrefix: string };
   };
 };

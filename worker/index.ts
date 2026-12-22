@@ -16,6 +16,7 @@ import { settingsRoutes } from "./routes/settings";
 import { isNightlyHour, runNightly } from "./nightly";
 import { testerRoutes } from "./routes/tester";
 import { questionFlowRoutes } from "./routes/question-flow";
+import { proxyRoutes } from "./routes/proxy";
 
 /**
  * Serve the built admin SPA from the ASSETS binding, injecting the public
@@ -53,6 +54,10 @@ app.onError((err, c) => {
 
 // Shopify webhooks (HMAC-verified inside the route; no session token).
 app.route("/webhooks", webhookRoutes);
+
+// P7: storefront requests through Shopify's app proxy. Signature-verified inside
+// the route (no session token: shoppers aren't signed in to the admin).
+app.route("/proxy", proxyRoutes);
 
 // Health check — confirms the Worker is running. Public (no session token).
 app.get("/api/health", (c) => c.json({ ok: true }));
@@ -102,7 +107,7 @@ app.route("/api/products", productRoutes);
 // Rules and ranking: connection rules, ranking order, pins/hides, preview. Session-token protected.
 app.route("/api/rules", rulesRoutes);
 
-// Settings (Builder options, import limits, alert email, RAM vendor names, API key set or not). Session-token protected.
+// Settings (Builder options, import limits, RAM vendor names, API key set or not). Session-token protected.
 app.route("/api/settings", settingsRoutes);
 
 // Question list (admin screen 9): live list, draft. Session-token protected.

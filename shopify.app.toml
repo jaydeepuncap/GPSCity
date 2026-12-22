@@ -18,8 +18,10 @@ automatically_update_urls_on_dev = false
 # Least privilege: only what approved features need.
 #   read_products: RAM Builder product matching (R2) reads products, variants,
 #   the MPN metafield and availability, and receives products/* webhooks.
+#   write_app_proxy: required by Shopify to set up the app proxy below (P7);
+#   it gives no access to store data.
 #   https://shopify.dev/docs/api/usage/access-scopes
-scopes = "read_products"
+scopes = "read_products,write_app_proxy"
 use_legacy_install_flow = false
 
 [auth]
@@ -69,3 +71,19 @@ uri = "/webhooks"
 
 [pos]
 embedded = false
+
+# P7: the storefront door. Shoppers reach the app on the store's own website at
+# /apps/ram-builder/…; Shopify signs each request and forwards it to
+# application_url + /proxy/… (worker/routes/proxy.ts). Staff can change the
+# prefix and subpath in the Shopify admin, so the app reads path_prefix instead
+# of assuming this address. https://shopify.dev/docs/apps/build/online-store/app-proxies
+[app_proxy]
+url = "/proxy"
+prefix = "apps"
+subpath = "ram-builder"
+
+# Required since 8 Dec 2026 for apps with an app proxy. The app loads nothing
+# from, and sends nothing to, other servers on the storefront: an empty list
+# is the declaration. https://shopify.dev/docs/apps/build/cli-for-apps/app-configuration
+[network_access]
+allowed_sources = []

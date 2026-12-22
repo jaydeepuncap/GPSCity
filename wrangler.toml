@@ -33,8 +33,9 @@ run_worker_first = true
 [vars]
 SHOPIFY_APP_URL = "https://gpscity.uncap.workers.dev"
 # Access scopes: least privilege; must match [access_scopes] in shopify.app.toml.
-# read_products = RAM Builder product matching (R2).
-SHOPIFY_SCOPES = "read_products"
+# read_products = RAM Builder product matching (R2); write_app_proxy = the
+# storefront door (P7, no store data).
+SHOPIFY_SCOPES = "read_products,write_app_proxy"
 SHOPIFY_API_VERSION = "2026-10"
 ENVIRONMENT = "production"
 # The ONE store this app serves: GPS City's store, e.g. "gpscity.myshopify.com".
@@ -83,7 +84,7 @@ bucket_name = "gpscity-ram-feeds"
 # settings; bindings/vars for previews must be declared under [previews].
 [previews.vars]
 SHOPIFY_APP_URL = "https://development-gpscity.uncap.workers.dev"
-SHOPIFY_SCOPES = "read_products"
+SHOPIFY_SCOPES = "read_products,write_app_proxy"
 SHOPIFY_API_VERSION = "2026-10"
 ENVIRONMENT = "development"
 # The dev store's address, e.g. "gpscity-dev.myshopify.com". Empty = every store refused.
@@ -103,3 +104,25 @@ database_id = "11111111-1111-1111-1111-111111111111"
 [[previews.r2_buckets]]
 binding = "RAM_FEEDS"
 bucket_name = "gpscity-ram-feeds-dev"
+
+# P7: speed limit for storefront (app proxy) requests: 60 a minute per shopper.
+# Approximate and counted per Cloudflare location (Cloudflare's docs), which is
+# fine for slowing scripted abuse. namespace_id is a number of our choosing,
+# different for production and Previews so their counts never mix.
+# https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
+[[ratelimits]]
+name = "PROXY_RATE_LIMIT"
+namespace_id = "7301"
+
+  [ratelimits.simple]
+  limit = 60
+  period = 60
+
+# Previews don't inherit it: https://developers.cloudflare.com/workers/previews/resources/
+[[previews.ratelimits]]
+name = "PROXY_RATE_LIMIT"
+namespace_id = "7302"
+
+  [previews.ratelimits.simple]
+  limit = 60
+  period = 60

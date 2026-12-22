@@ -1,0 +1,109 @@
+import { Hono } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import type { HonoEnv } from "../env";
+import { verifyAppProxy } from "../lib/app-proxy";
+import { isAllowedShop } from "../lib/shopify";
+
+/**
+ * P7: the storefront door (Shopify app proxy). Shoppers reach it on GPS City's
+ * own website, at the address set in shopify.app.toml [app_proxy] (e.g.
+ * /apps/ram-builder/…); Shopify signs each request and forwards it here, to
+ * /proxy/…. No shopper screen uses it yet.
+ *
+ * Every request passes these checks, in this order, before any route runs:
+ *   1. size of the query (4 KB) and the method (GET, POST)
+ *   2. Shopify's signature (lib/app-proxy.ts): wrong/missing/old → 401
+ *   3. GPS City's store only (ALLOWED_SHOP_DOMAIN; empty → everything refused)
+ *   4. speed limit per shopper (Cloudflare rate limit, approximate)
+ *   5. body size (16 KB)
+ * Answers are JSON, never cached, and carry no staff data.
+ *
+ * The customer is c.get("proxy").customerId: from Shopify's SIGNED
+ * logged_in_customer_id only. A customer ID sent by the browser (header, body,
+ * any other parameter) is never read.
+ *
+ * Routes, all under /v1 (a later incompatible change becomes /v2):
+ *   GET  /v1/ping              is the door working (this step)
+ *   P8   /v1/builder/…         paths, next question, results
+ *   P9   /v1/builder/options   "See other options"
+ *   P10  /v1/parts/search      part-number search
+ *   P11  /v1/cart/check        check before add to cart
+ *   P12  /v1/saved-kits…       saved kits (logged-in customers only)
+ *   reserved: /v1/devices/…    Search by Device (OUT OF SCOPE – needs Nil's approval)
+ */
+
+export const PROXY_MAX_QUERY_BYTES = 4 * 1024;
+export const PROXY_MAX_BODY_BYTES = 16 * 1024;
+const METHODS = new Set(["GET", "POST"]);
+
+const refuse = (c: Context<HonoEnv>, status: 401 | 403 | 404 | 405 | 413 | 414 | 429 | 500, error: string, message: string) =>
+  c.json({ error, message }, status);
+
+/** No caching (answers can be about one customer), no sniffing, not indexed. */
+const proxyHeaders: MiddlewareHandler<HonoEnv> = async (c, next) => {
+  await next();
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("X-Robots-Tag", "noindex");
+};
+
+const shapeCheck: MiddlewareHandler<HonoEnv> = async (c, next) => {
+  if (new URL(c.req.url).search.length > PROXY_MAX_QUERY_BYTES) {
+    return refuse(c, 414, "too_long", "That request is too long.");
+  }
+  if (!METHODS.has(c.req.method)) {
+    c.header("Allow", "GET, POST");
+    return refuse(c, 405, "method_not_allowed", "That kind of request isn't supported.");
+  }
+  return next();
+};
+
+const signatureCheck: MiddlewareHandler<HonoEnv> = async (c, next) => {
+  const rawQuery = new URL(c.req.url).search.replace(/^\?/, "");
+  const check = await verifyAppProxy(rawQuery, { current: c.env.SHOPIFY_API_SECRET, old: c.env.SHOPIFY_API_SECRET_OLD });
+  if (!check.ok) {
+    // The reason only: never the query (it holds the customer ID and signature).
+    console.warn(`[proxy] refused (${check.status}): ${check.reason}`);
+    return check.status === 500
+      ? refuse(c, 500, "internal_error", "Something went wrong.")
+      : refuse(c, 401, "unauthorized", "This request didn't come through GPS City's store.");
+  }
+  if (!isAllowedShop(c.env, check.shop)) {
+    console.warn("[proxy] refused (403): not the allowed store");
+    return refuse(c, 403, "wrong_store", "This app is only for GPS City's store.");
+  }
+  if (check.secretUsed === "old") console.warn("[proxy] signed with the OLD client secret");
+  c.set("proxy", { shop: check.shop, customerId: check.customerId, pathPrefix: check.pathPrefix });
+  return next();
+};
+
+/**
+ * Per shopper: Shopify passes the shopper's IP address in X-Forwarded-For
+ * (needs checking on the dev store); without it, one shared limit for the store.
+ * Without the rate-limit setting (local tests), no limit.
+ */
+const speedLimit: MiddlewareHandler<HonoEnv> = async (c, next) => {
+  const limiter = c.env.PROXY_RATE_LIMIT;
+  if (!limiter) return next();
+  const ip = (c.req.header("X-Forwarded-For") ?? "").split(",")[0].trim().slice(0, 64);
+  const { success } = await limiter.limit({ key: `${c.get("proxy")!.shop}|${ip || "store"}` });
+  if (!success) {
+    c.header("Retry-After", "60");
+    return refuse(c, 429, "busy", "Too many requests. Please wait a moment and try again.");
+  }
+  return next();
+};
+
+const sizeLimit = bodyLimit({
+  maxSize: PROXY_MAX_BODY_BYTES,
+  onError: (c) => c.json({ error: "too_large", message: "That's too much data for one request." }, 413),
+});
+
+export const proxyRoutes = new Hono<HonoEnv>();
+proxyRoutes.use("*", proxyHeaders, shapeCheck, signatureCheck, speedLimit, sizeLimit);
+
+/** Is the door working? Says whether a customer is logged in, never who. */
+proxyRoutes.get("/v1/ping", (c) => c.json({ ok: true, loggedIn: c.get("proxy")!.customerId !== null }));
+
+proxyRoutes.all("*", (c) => refuse(c, 404, "not_found", "Not found."));

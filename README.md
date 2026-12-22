@@ -87,8 +87,9 @@ Custom app (single client store, not the App Store). Two Shopify CLI config file
 | `shopify.app.toml`             | GPSCity         | https://gpscity.uncap.workers.dev              |
 
 Before first use, fill in each file's `client_id` (public, not a secret) and the
-dev file's `dev_store_url`. The app asks for one access scope, `read_products`,
-and its webhook subscriptions (app uninstalled, privacy requests, product
+dev file's `dev_store_url`. The app asks for two access scopes: `read_products`,
+and `write_app_proxy` (needed only to set up the storefront door, the app proxy,
+P7; it gives no access to store data). Its webhook subscriptions (app uninstalled, privacy requests, product
 changes, product export finished) are listed in each file's `[webhooks]` section.
 
 ```bash

@@ -122,14 +122,27 @@ npm run deploy:shopify:dev
 ```
 
 This is `shopify app deploy`, which releases `shopify.app.development.toml`
-(address, access scope, webhooks) as a new app version. Shopify no longer
+(address, access scopes, webhooks, the app proxy) as a new app version. Shopify no longer
 supports `shopify app config push`, so the old `config:push:*` scripts were removed
 ([App configuration](https://shopify.dev/docs/apps/build/cli-for-apps/app-configuration),
 [Deploy app versions](https://shopify.dev/docs/apps/launch/deployment/deploy-app-versions)).
 
-Then install or open the app on the dev store and approve **"View products"**,
-the only access it asks for (`read_products`,
-[access scopes](https://shopify.dev/docs/api/usage/access-scopes)).
+Then install or open the app on the dev store and approve the two accesses it
+asks for: `read_products` ("View products") and `write_app_proxy` (lets the app
+set up its storefront door; no store data)
+([access scopes](https://shopify.dev/docs/api/usage/access-scopes)). Until the
+store approves a newly added access, every admin request fetches a new Shopify
+token: it still works, only more slowly, so approve it straight after releasing.
+
+The release also sets up the **app proxy** (the storefront door, P7): shoppers
+reach the app at `https://<store>/apps/ram-builder/…`, which Shopify signs and
+forwards to the Worker's `/proxy/…`. Check it: open
+`https://<dev store>/apps/ram-builder/v1/ping` in a browser. It should show
+`{"ok":true,"loggedIn":false}` (and `true` when logged in as a test customer).
+The same address on `development-gpscity.uncap.workers.dev/proxy/v1/ping`
+directly must say "This request didn't come through GPS City's store." Staff
+can rename the `/apps/ram-builder` part in Shopify (Settings → Apps → the app → App Proxy URL →
+Customize URL); the app follows the new name.
 
 **Done when:** the app opens in the dev store's admin and Overview says
 "Connected to … Store access is working".
@@ -216,7 +229,8 @@ and webhooks").
    npm run deploy:shopify:prod
    ```
 
-4. GPS City's staff open the app and approve "View products". Then switch on
+4. GPS City's staff open the app and approve its two accesses ("View
+   products", and the app proxy permission). Then switch on
    bulk operations and set up the IP allowlist test (step 7) for the production
    app.
 5. First data as in step 8. Upload a file to production storage only with

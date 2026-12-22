@@ -162,6 +162,20 @@ Start with no draft (if the page says "You're looking at a draft", press
 | Q.17 | Make a change, save, then **Discard draft** → **Delete the draft** | The draft is gone; the page shows the live list | |
 | Q.18 | Two browser tabs: save a draft in one, then save in the other | The second tab is told someone else saved first and nothing is overwritten | |
 
+## 11. Storefront door (app proxy, P7)
+
+Needs the dev app released (`npm run deploy:shopify:dev`) and its accesses
+approved. Changed or replayed requests are covered by the automatic tests
+(`worker/lib/app-proxy.test.ts`, `worker/routes/proxy.test.ts`).
+
+| # | Do this | Expected | Pass / Fail |
+|---|---|---|---|
+| A.1 | In a private browser window, open `https://<dev store>/apps/ram-builder/v1/ping` | `{"ok":true,"loggedIn":false}` | |
+| A.2 | Log in as a **test** customer on the dev store, open the same address | `{"ok":true,"loggedIn":true}` (no customer number shown) | |
+| A.3 | Open `https://development-gpscity.uncap.workers.dev/proxy/v1/ping` directly | 401: "This request didn't come through GPS City's store." | |
+| A.4 | Reload A.1 quickly more than 60 times in a minute | Eventually "Too many requests. Please wait a moment and try again." Note whether it happened per browser or for everyone: ______ (whether Shopify passes on the shopper's address) | |
+| A.5 | Shopify admin → Settings → Apps → the app → **App Proxy URL** → **Customize URL**: change the subpath to `ram-test`, open `/apps/ram-test/v1/ping`, then change it back | Works at the new address | |
+
 ## Known open items (not failures)
 
 - Shopify's real styling couldn't be loaded in the automatic checks, so the look
