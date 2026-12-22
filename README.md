@@ -177,7 +177,7 @@ npm run import:file -- /path/to/RAM-Shopify-Feed.json --local
 ```
 
 `--local` loads the file into your local database and prints the result and
-counts (5,117 products, 1,893 kits, … for the 28 Oct 2026 file). Without
+counts. Without
 `--local` the file is uploaded to the **development** R2 storage and its file
 name is printed; start the import from the app. `--production` uploads to
 production storage (only with Nil's OK). The command takes `.json` files only
