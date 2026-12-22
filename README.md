@@ -274,7 +274,7 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   `app/pages/rules/`, `app/pages/tester/TesterForm.tsx`; preview address
   `POST /api/rules/preview` (`{ rules?, ranking?, answers?, sample?: false }`).
 - **Final checks (R.4):** on a copy of the real data the Export matched the list
-  for 10 filter mixes (5,688 rows for everything), with no cell able to run as a
+  for 10 filter mixes, with no cell able to run as a
   formula; list ~0.3 s, product page ~0.1 s, an edit ~0.2 s, a link change ~1.3 s,
   the full Export ~1.2 s (local machine). What can only be checked inside the
   Shopify admin is in [`docs/dev-store-checks.md`](docs/dev-store-checks.md).
