@@ -73,6 +73,7 @@ export function applyUpdate(cur: Current, body: unknown): { next: Current } | { 
         }
         case "hideLegacy":
         case "nearDuplicateByArm":
+        case "otherOptions":
           if (typeof v !== "boolean") return { error: `${k} must be on or off.` };
           next.builder[k] = v;
           break;

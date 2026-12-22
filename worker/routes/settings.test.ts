@@ -60,7 +60,7 @@ afterAll(async () => {
 describe("Settings routes", () => {
   test("defaults, mounting methods from RAM's data, paths with scope, and API key 'not set'", async () => {
     const r = await call("GET", "/api/settings");
-    expect(r.json.builder).toEqual({ enabledPaths: ["device", "vehicle"], hideLegacy: true, specialOrder: "show", drillMethods: ["Drill-Down"], assembledKits: "tester_only", nearDuplicateByArm: true });
+    expect(r.json.builder).toEqual({ enabledPaths: ["device", "vehicle"], hideLegacy: true, specialOrder: "show", drillMethods: ["Drill-Down"], assembledKits: "tester_only", otherOptions: false, nearDuplicateByArm: true });
     expect(r.json.importLimits).toEqual({ maxDropPercent: 5, maxBadProductPercent: 1, maxBrokenRefIncrease: 50, keepImports: 14 });
     expect([r.json.ramVendors, r.json.ramApiKeySet]).toEqual([["RAM Mount"], false]);
     expect(r.json).not.toHaveProperty("alertEmail"); // alert emails dropped for now (P3 skipped)
@@ -100,6 +100,13 @@ describe("Settings routes", () => {
     expect(again.status).toBe("live");
   });
 
+  test("See other options has its own setting: saving it doesn't change assembled kits", async () => {
+    await call("PUT", "/api/settings", { builder: { otherOptions: true } });
+    expect((await call("GET", "/api/settings")).json.builder).toMatchObject({ otherOptions: true, assembledKits: "tester_only" });
+    await call("PUT", "/api/settings", { builder: { otherOptions: false } });
+    expect((await call("GET", "/api/settings")).json.builder.otherOptions).toBe(false);
+  });
+
   test("everything saved is audited with before and after", async () => {
     await call("PUT", "/api/settings", { ramVendors: ["RAM Mount", "RAM Mounts"] });
     const got = await call("GET", "/api/settings");
@@ -114,6 +121,7 @@ describe("Settings routes", () => {
     expect(await bad({ builder: { enabledPaths: ["device", "component"] } })).toBe("The Component path stays off until its scope is confirmed (OUT OF SCOPE – needs Nil's approval).");
     expect(await bad({ builder: { enabledPaths: [] } })).toBe("Switch on at least one path.");
     expect(await bad({ builder: { assembledKits: "sometimes" } })).toBe("Assembled kits must be off, Kit tester only, or shown to shoppers.");
+    expect(await bad({ builder: { otherOptions: "yes" } })).toBe("otherOptions must be on or off.");
     expect(await bad({ builder: { price: 1 } })).toBe("Unknown Builder setting: price.");
     expect(await bad({ importLimits: { maxDropPercent: -1 } })).toBe("The largest allowed drop must be between 0 and 100%.");
     expect(await bad({ importLimits: { keepImports: 0.5 } })).toBe("Imports kept must be a whole number from 1 to 60.");

@@ -199,6 +199,7 @@ export function mergeSettings(stored: Partial<EngineSettings> | null): EngineSet
   if (stored.specialOrder === "show" || stored.specialOrder === "hide") s.specialOrder = stored.specialOrder;
   if (Array.isArray(stored.drillMethods) && stored.drillMethods.every((m) => typeof m === "string")) s.drillMethods = stored.drillMethods;
   if (stored.assembledKits === "off" || stored.assembledKits === "tester_only" || stored.assembledKits === "live") s.assembledKits = stored.assembledKits;
+  if (typeof stored.otherOptions === "boolean") s.otherOptions = stored.otherOptions;
   if (typeof stored.nearDuplicateByArm === "boolean") s.nearDuplicateByArm = stored.nearDuplicateByArm;
   return s;
 }
@@ -292,8 +293,8 @@ async function loadEngineInputs(db: D1Database, importId: string, answers: Answe
 
 /**
  * P9 "See other options" for one part of a result kit, on the stored data.
- * `audience` decides who may see swaps: they follow Settings → Assembled kits
- * ("live": everyone; "tester_only": the Kit tester; "off": nobody).
+ * Shoppers get swaps only while Settings → "See other options" is on; the Kit
+ * tester can always preview them. Independent of Settings → Assembled kits.
  */
 export async function runSwap(
   db: D1Database,
@@ -305,8 +306,7 @@ export async function runSwap(
   const importId = await getLiveImportId(db, "shopify");
   if (!importId) return { unavailable: true };
   const inputs = await loadEngineInputs(db, importId, answers);
-  const mode = inputs.settings.assembledKits;
-  if (!(mode === "live" || (mode === "tester_only" && audience === "tester"))) return { unavailable: true };
+  if (audience === "shopper" && !inputs.settings.otherOptions) return { unavailable: true };
   return otherOptions({ kit, partSku, answers, ...inputs });
 }
 

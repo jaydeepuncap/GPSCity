@@ -136,6 +136,8 @@ export interface EngineSettings {
   drillMethods: string[];
   /** Kits we assemble from loose parts (path c): off, Kit tester only (default), or live */
   assembledKits: "off" | "tester_only" | "live";
+  /** Shoppers may swap a part of a kit ("See other options"). Off by default; the Kit tester can always preview it. */
+  otherOptions: boolean;
   /** Treat two options whose parts differ only in the arm as near-duplicates (default: true) */
   nearDuplicateByArm: boolean;
 }
@@ -146,6 +148,7 @@ export const DEFAULT_SETTINGS: EngineSettings = {
   specialOrder: "show",
   drillMethods: ["Drill-Down"],
   assembledKits: "tester_only",
+  otherOptions: false,
   nearDuplicateByArm: true,
 };
 

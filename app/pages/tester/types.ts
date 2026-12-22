@@ -139,7 +139,7 @@ export type OptionsResponse =
   | { available: false; message: string }
   | {
       available: true;
-      /** false while Settings → Assembled kits is "Kit tester only" */
+      /** false while Settings → "See other options" is off for shoppers */
       shoppersSeeThem: boolean;
       kit: { sku: string; title: string };
       replaces: string;

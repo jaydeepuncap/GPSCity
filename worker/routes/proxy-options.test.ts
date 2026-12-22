@@ -56,10 +56,10 @@ describe("See other options (made-up data)", () => {
     const r = await staff.request("/api/tester/options", { method: "POST", headers: json, body: JSON.stringify(body) }, env);
     return { status: r.status, json: (await r.json()) as any };
   };
-  const setAssembled = async (mode: "off" | "tester_only" | "live") => {
+  const save = async (value: { otherOptions?: boolean; assembledKits?: "off" | "tester_only" | "live" }) => {
     await local.db
       .prepare("INSERT INTO settings (key, value_json, updated_by, updated_at) VALUES (?, ?, 'test', 0) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json")
-      .bind(ENGINE_SETTINGS_KEY, JSON.stringify({ assembledKits: mode }))
+      .bind(ENGINE_SETTINGS_KEY, JSON.stringify(value))
       .run();
     clearEngineCache();
     clearFactsCache();
@@ -93,7 +93,7 @@ describe("See other options (made-up data)", () => {
     clearQuestionFlowCache();
   });
 
-  test("assembled kits for the Kit tester only (the default): shoppers are told 'not available yet'; staff can preview", async () => {
+  test("off (the default): shoppers are told 'not available yet'; staff can preview", async () => {
     const s = await shopper("options", ask());
     expect(s.json).toEqual({ status: "unavailable", message: "Other options aren't available yet." });
     const t = await tester(ask());
@@ -102,7 +102,7 @@ describe("See other options (made-up data)", () => {
   });
 
   test("shown to shoppers: the same options, in the same order, with safe fields only", async () => {
-    await setAssembled("live");
+    await save({ otherOptions: true });
     const s = await shopper("options", ask());
     const t = await tester(ask());
     expect(s.json.status).toBe("options");
@@ -139,11 +139,19 @@ describe("See other options (made-up data)", () => {
     expect((await shopper("options", ask({ chosen: [{ question: "model", option: "phone-99" }] }))).json.code).toBe("not_results");
   });
 
-  test("switched off: nobody gets other options", async () => {
-    await setAssembled("off");
-    expect((await shopper("options", ask())).json.status).toBe("unavailable");
-    expect((await tester(ask())).json).toEqual({ available: false, message: 'Other options are off: Settings → Assembled kits is "Off".' });
-    await setAssembled("tester_only");
+  test("its own setting: the assembled kits setting doesn't switch it on or off; staff can always preview", async () => {
+    const paths = async () => ((await (await worker.fetch(new Request(`https://app.example.test/proxy/v1/builder/paths?${signed()}`), env, ctx)).json()) as any).otherOptions;
+    for (const assembledKits of ["off", "tester_only", "live"] as const) {
+      await save({ assembledKits, otherOptions: false });
+      expect((await shopper("options", ask())).json.status, assembledKits).toBe("unavailable");
+      expect(await paths()).toBe(false);
+      expect((await tester(ask())).json, assembledKits).toMatchObject({ available: true, shoppersSeeThem: false, found: 2 });
+      await save({ assembledKits, otherOptions: true });
+      expect((await shopper("options", ask())).json, assembledKits).toMatchObject({ status: "options", options: [{ sku: "ARM-3" }, { sku: "ARM-2" }] });
+      expect(await paths()).toBe(true);
+      expect((await tester(ask())).json.shoppersSeeThem).toBe(true);
+    }
+    await save({});
   });
 
   test("bad requests are refused in plain English", async () => {

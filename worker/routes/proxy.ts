@@ -162,12 +162,12 @@ async function readBody(c: Context<HonoEnv>, allowed: Set<string>): Promise<{ bo
   return { body };
 }
 
-/** The paths a shopper can start, in the published list's order. */
+/** The paths a shopper can start, in the published list's order, and whether to show "See other options". */
 proxyRoutes.get("/v1/builder/paths", async (c) => {
   const [published, data] = await Promise.all([getPublishedFlow(c.env.DB), getFactsData(c.env.DB)]);
   const on = new Set<string>(data.settings.enabledPaths);
   const paths = published.flow.paths.filter((p) => on.has(p.id) && SHOPPER_PATHS.has(p.id)).map((p) => ({ id: p.id, label: p.label.en }));
-  return c.json({ paths, showCounts: published.flow.settings.showCounts });
+  return c.json({ paths, showCounts: published.flow.settings.showCounts, otherOptions: data.settings.otherOptions });
 });
 
 /**
@@ -193,7 +193,7 @@ proxyRoutes.post("/v1/builder/step", async (c) => {
  * P9 "See other options" for one part of a kit the shopper was shown.
  * Body: { path, market, chosen, kit, part }. The kit is found again from the
  * answers (it must be one of the three shown); offered only when Settings →
- * Assembled kits is "Shown to shoppers".
+ * "See other options" is on.
  */
 proxyRoutes.post("/v1/builder/options", async (c) => {
   const read = await readBody(c, OPTIONS_KEYS);
@@ -203,7 +203,7 @@ proxyRoutes.post("/v1/builder/options", async (c) => {
   if (!SHOPPER_PATHS.has(parsed.path)) return c.json({ status: "error", code: "path_not_available", message: "That path isn't available." });
   const db = c.env.DB;
   const [published, data] = await Promise.all([getPublishedFlow(db), getFactsData(db)]);
-  if (data.settings.assembledKits !== "live") return c.json({ status: "unavailable", message: OPTIONS_UNAVAILABLE });
+  if (!data.settings.otherOptions) return c.json({ status: "unavailable", message: OPTIONS_UNAVAILABLE });
   const facts = data.facts[parsed.market];
   const step = nextStep({ flow: published.flow, path: parsed.path, facts, chosen: parsed.chosen, enabledPaths: data.settings.enabledPaths });
   const out = await otherOptionsFor(db, step, facts, parsed.kit, parsed.part, "shopper");

@@ -278,7 +278,7 @@ export function parseOptionsRequest(body: unknown): (StepRequest & { kit: string
   return { ...step, kit, part };
 }
 
-/** P9 staff preview: other options for a part of any kit in the list (follows Settings → Assembled kits). */
+/** P9 staff preview: other options for a part of any kit in the list (always available to staff). */
 testerRoutes.post("/options", async (c) => {
   const parsed = parseOptionsRequest(await c.req.json().catch(() => null));
   if ("error" in parsed) return c.json({ error: "bad_request", message: parsed.error }, 400);
@@ -290,7 +290,7 @@ testerRoutes.post("/options", async (c) => {
   if (out.kind === "not_results") return c.json({ error: "not_results", message: "These answers don't end with results yet." }, 409);
   if (out.kind === "kit_not_shown") return c.json({ error: "kit_not_found", message: `${parsed.kit} isn't in the results for these answers.` }, 404);
   if (out.kind === "unavailable") {
-    return c.json({ available: false, message: 'Other options are off: Settings → Assembled kits is "Off".' });
+    return c.json({ available: false, message: "RAM's product data hasn't been imported yet." });
   }
-  return c.json({ available: true, shoppersSeeThem: data.settings.assembledKits === "live", kit: { sku: out.kit.sku, title: out.kit.title }, ...out.result });
+  return c.json({ available: true, shoppersSeeThem: data.settings.otherOptions, kit: { sku: out.kit.sku, title: out.kit.title }, ...out.result });
 });

@@ -157,7 +157,7 @@ export type OptionsOutcome =
  * Other options for one part of a kit the questions ended with. The kit is
  * found again on the server (never taken from the browser): for shoppers it
  * must be one of the three they were shown; the Kit tester may use any kit in
- * its list. Whether swaps are offered follows Settings → Assembled kits.
+ * its list. Shoppers get swaps only while Settings → "See other options" is on.
  */
 export async function otherOptionsFor(
   db: D1Database,

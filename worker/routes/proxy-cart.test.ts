@@ -67,10 +67,10 @@ describe("check before add to cart (made-up data)", () => {
   };
   const check = (body: Record<string, unknown>) => post("cart/check", body);
   const kit = (over: Record<string, unknown> = {}) => ({ kind: "kit", path: "device", market: "US", chosen, kit: "KIT-1", ...over });
-  const setAssembled = async (mode: string) => {
+  const setOtherOptions = async (on: boolean) => {
     await local.db
       .prepare("INSERT INTO settings (key, value_json, updated_by, updated_at) VALUES (?, ?, 'test', 0) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json")
-      .bind(ENGINE_SETTINGS_KEY, JSON.stringify({ assembledKits: mode }))
+      .bind(ENGINE_SETTINGS_KEY, JSON.stringify({ otherOptions: on }))
       .run();
     clearEngineCache();
     clearFactsCache();
@@ -159,12 +159,12 @@ describe("check before add to cart (made-up data)", () => {
   test("a swapped kit: only while other options are shown to shoppers, and only a real option", async () => {
     const swap = { kind: "swap", path: "device", market: "US", chosen, kit: "KIT-1", part: "ARM-1", replacement: "ARM-3" };
     expect((await check(swap)).json.message).toBe("Other options aren't available yet.");
-    await setAssembled("live");
+    await setOtherOptions(true);
     const r = await check(swap);
     expect(r.json.lines.map((l: any) => l.sku)).toEqual(["HOLDER-1", "ARM-3", "BASE-1"]);
     expect(r.json.lines[0].properties).toEqual({ _kit: "KIT-1 with ARM-3 instead of ARM-1" });
     expect((await check({ ...swap, replacement: "ARM-C" })).json.problems[0].sku).toBe("ARM-C"); // doesn't connect: never an option
-    await setAssembled("tester_only");
+    await setOtherOptions(false);
   });
 
   test("a part from search: one line without a _kit label; Call us rules as in search", async () => {

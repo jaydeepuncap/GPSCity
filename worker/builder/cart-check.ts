@@ -125,7 +125,7 @@ export async function checkCart(db: D1Database, req: CartRequest, live: LiveVari
       lines = kit.lines;
       kitLabel = kit.sku;
     } else {
-      if (data.settings.assembledKits !== "live") return fail("Other options aren't available yet.");
+      if (!data.settings.otherOptions) return fail("Other options aren't available yet.");
       const out = await otherOptionsFor(db, step, facts, req.kit, req.part, "shopper");
       const option = out.kind === "ok" ? out.result.options.find((o) => o.sku === req.replacement) : undefined;
       if (!option) return fail(NOT_OFFERED, req.replacement);

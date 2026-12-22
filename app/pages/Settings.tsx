@@ -14,6 +14,7 @@ interface Builder {
   specialOrder: "show" | "hide";
   drillMethods: string[];
   assembledKits: "off" | "tester_only" | "live";
+  otherOptions: boolean;
   nearDuplicateByArm: boolean;
 }
 interface Limits {
@@ -126,6 +127,17 @@ export function Settings() {
           {builder.assembledKits === "live" && (
             <s-banner tone="warning">
               <s-paragraph>Only show assembled kits to shoppers after GPS City's product team has approved the connection rules.</s-paragraph>
+            </s-banner>
+          )}
+          <Checkbox
+            label="Let shoppers swap a part (“See other options”)"
+            details="Shoppers can change one part of a kit for another part that is proven to connect. Staff can always preview this in the Kit tester. Separate from assembled kits above."
+            checked={builder.otherOptions}
+            onChange={(on) => set("otherOptions", on)}
+          />
+          {builder.otherOptions && (
+            <s-banner tone="warning">
+              <s-paragraph>Swaps use the connection rules. Only switch this on after GPS City's product team has approved those rules.</s-paragraph>
             </s-banner>
           )}
           <Checkbox

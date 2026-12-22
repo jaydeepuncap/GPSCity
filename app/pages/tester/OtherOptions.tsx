@@ -6,8 +6,8 @@ import { num } from "../../lib/format";
 import { roleText, type OptionsResponse, type StepResponse } from "./types";
 
 // Kit tester: preview "See other options" (P9) for one part of a result kit.
-// Same rules as the storefront (engine/swap.ts); who sees them follows
-// Settings → Assembled kits.
+// Same rules as the storefront (engine/swap.ts). Staff can always preview;
+// shoppers see them only while Settings → "See other options" is on.
 
 const SWAPPABLE = ["holder", "plate", "arm", "base"];
 const stock = (v: boolean | null) => (v === true ? "In stock" : v === false ? "Out of stock" : "Not known");
@@ -75,7 +75,7 @@ export function OtherOptions({ r }: { r: StepResponse }) {
 function OptionsResult({ data }: { data: OptionsResponse }) {
   if (!data.available) {
     return (
-      <s-banner tone="info" heading="Other options are off" data-options-result="off">
+      <s-banner tone="info" heading="Other options aren't available" data-options-result="off">
         <s-paragraph>{data.message}</s-paragraph>
       </s-banner>
     );
@@ -84,7 +84,7 @@ function OptionsResult({ data }: { data: OptionsResponse }) {
     <s-stack gap="base" data-options-result="on">
       {!data.shoppersSeeThem && (
         <s-banner tone="info">
-          <s-paragraph>Preview only: shoppers see other options when Settings → Assembled kits is "Shown to shoppers".</s-paragraph>
+          <s-paragraph>Preview only: shoppers don't see other options until “Let shoppers swap a part” is switched on in Settings.</s-paragraph>
         </s-banner>
       )}
       {data.refused ? (

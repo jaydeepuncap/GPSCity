@@ -29,7 +29,7 @@ const DRAFT_TITLE = "MADE-UP DRAFT-ONLY QUESTION TITLE";
 const ALLOWED_KEYS = new Set([
   "status", "path", "breadcrumb", "question", "questionTitle", "option", "label", "automatic", "back",
   "id", "title", "help", "options", "kits", "noKit", "rank", "sku", "soldAs", "parts", "roles", "lines",
-  "variantId", "labels", "whyItFits", "code", "message", "screen", "paths", "showCounts",
+  "variantId", "labels", "whyItFits", "code", "message", "screen", "paths", "showCounts", "otherOptions",
 ]);
 function keysOf(x: unknown, into = new Set<string>()): Set<string> {
   if (Array.isArray(x)) for (const v of x) keysOf(v, into);

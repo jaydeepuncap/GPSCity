@@ -442,10 +442,12 @@ the kit must be sold on its own (a swap buys the kit as parts). Holders must fit
 the device; bases must suit the location, drilling answer and vehicle. Pole
 kits can't be changed. The kit is found again from the answers (one of the
 three the shopper was shown), never taken from the browser. Shoppers get other
-options only when **Settings → Assembled kits** is "Shown to shoppers" (Uncap's
+options only while **Settings → Let shoppers swap a part** is on (off by default, Uncap's
 decision: swaps use the same connection rules); staff can preview them in the
-Kit tester (Question by question → See other options) while it is "Kit tester
-only".
+Kit tester (Question by question → See other options) at any time. This is
+separate from **Settings → Assembled kits**: neither changes the other.
+`GET /v1/builder/paths` returns `otherOptions`, so the screens know whether to
+show the link.
 
 A kit answer has its rank and label (Best Option, Option 2, Option 3), parts
 with roles, cart lines (Shopify variant IDs), labels such as "Special order"
