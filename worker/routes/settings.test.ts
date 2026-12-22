@@ -62,7 +62,8 @@ describe("Settings routes", () => {
     const r = await call("GET", "/api/settings");
     expect(r.json.builder).toEqual({ enabledPaths: ["device", "vehicle"], hideLegacy: true, specialOrder: "show", drillMethods: ["Drill-Down"], assembledKits: "tester_only", nearDuplicateByArm: true });
     expect(r.json.importLimits).toEqual({ maxDropPercent: 5, maxBadProductPercent: 1, maxBrokenRefIncrease: 50, keepImports: 14 });
-    expect([r.json.alertEmail, r.json.ramVendors, r.json.ramApiKeySet]).toEqual(["", ["RAM Mount"], false]);
+    expect([r.json.ramVendors, r.json.ramApiKeySet]).toEqual([["RAM Mount"], false]);
+    expect(r.json).not.toHaveProperty("alertEmail"); // alert emails dropped for now (P3 skipped)
     expect(r.json.mountMethods.map((m: any) => m.method).sort()).toEqual(["Suction Cup", "Track"]);
     expect(r.json.paths.filter((x: any) => x.inScope).map((x: any) => x.id)).toEqual(["device", "vehicle"]);
   });
@@ -72,7 +73,7 @@ describe("Settings routes", () => {
     const r = await call("GET", "/api/settings");
     expect(r.json.ramApiKeySet).toBe(true);
     expect(r.text).not.toContain(FAKE_KEY);
-    const put = await call("PUT", "/api/settings", { alertEmail: "alerts@example.com" });
+    const put = await call("PUT", "/api/settings", { ramVendors: ["RAM Mount"] });
     expect(put.text).not.toContain(FAKE_KEY);
     const audit = await local.db.prepare("SELECT details_json FROM audit_log WHERE action = 'settings.save'").all<{ details_json: string }>();
     for (const a of audit.results) expect(a.details_json).not.toContain(FAKE_KEY);
@@ -100,9 +101,9 @@ describe("Settings routes", () => {
   });
 
   test("everything saved is audited with before and after", async () => {
-    await call("PUT", "/api/settings", { ramVendors: ["RAM Mount", "RAM Mounts"], alertEmail: "ops@example.com" });
+    await call("PUT", "/api/settings", { ramVendors: ["RAM Mount", "RAM Mounts"] });
     const got = await call("GET", "/api/settings");
-    expect([got.json.ramVendors, got.json.alertEmail]).toEqual([["RAM Mount", "RAM Mounts"], "ops@example.com"]);
+    expect(got.json.ramVendors).toEqual(["RAM Mount", "RAM Mounts"]);
     const last = await local.db.prepare("SELECT actor, details_json FROM audit_log WHERE action = 'settings.save' ORDER BY at DESC, rowid DESC LIMIT 1").first<{ actor: string; details_json: string }>();
     expect(last?.actor).toBe("staff-42");
     expect(JSON.parse(last!.details_json).after.ramVendors).toEqual(["RAM Mount", "RAM Mounts"]);
@@ -116,7 +117,7 @@ describe("Settings routes", () => {
     expect(await bad({ builder: { price: 1 } })).toBe("Unknown Builder setting: price.");
     expect(await bad({ importLimits: { maxDropPercent: -1 } })).toBe("The largest allowed drop must be between 0 and 100%.");
     expect(await bad({ importLimits: { keepImports: 0.5 } })).toBe("Imports kept must be a whole number from 1 to 60.");
-    expect(await bad({ alertEmail: "not-an-email" })).toBe("The alert email doesn't look like an email address.");
+    expect(await bad({ alertEmail: "ops@example.com" })).toBe("Unknown setting: alertEmail."); // P3 skipped
     expect(await bad({ ramVendors: [] })).toBe("Give between 1 and 10 vendor names, e.g. RAM Mount.");
     expect(await bad({ apiKey: "x" })).toBe("Unknown setting: apiKey.");
   });

@@ -17,8 +17,6 @@ import { RAM_VENDORS_KEY } from "../matching/relink";
 import { createRamClient, d1RamLimiter, RamApiError, type RamLimiter } from "../ram/client";
 import type { EngineSettings, PathName } from "../../engine/types";
 
-export const ALERT_EMAIL_KEY = "alert_email";
-
 /** Paths approved for v1. The others stay off until the scope is confirmed. */
 const IN_SCOPE_PATHS: PathName[] = ["device", "vehicle"];
 const ALL_PATHS: Array<{ id: PathName; label: string }> = [
@@ -28,7 +26,6 @@ const ALL_PATHS: Array<{ id: PathName; label: string }> = [
   { id: "push_to_talk", label: "Push-to-Talk" },
   { id: "other", label: "Other" },
 ];
-const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 
 async function save(db: D1Database, key: string, value: unknown, actor: string) {
   await db
@@ -45,7 +42,6 @@ async function current(db: D1Database) {
   return {
     builder: mergeSettings(await setting<Partial<EngineSettings>>(db, ENGINE_SETTINGS_KEY)),
     importLimits: mergeLimits(await setting<unknown>(db, IMPORT_LIMITS_KEY)),
-    alertEmail: (await setting<string>(db, ALERT_EMAIL_KEY)) ?? "",
     ramVendors: Array.isArray(vendors) && vendors.length && vendors.every((v) => typeof v === "string") ? (vendors as string[]) : DEFAULT_RAM_VENDORS,
   };
 }
@@ -56,8 +52,10 @@ type Current = Awaited<ReturnType<typeof current>>;
 export function applyUpdate(cur: Current, body: unknown): { next: Current } | { error: string } {
   if (typeof body !== "object" || body === null || Array.isArray(body)) return { error: "Send the settings as JSON." };
   const b = body as Record<string, unknown>;
-  for (const k of Object.keys(b)) if (!["builder", "importLimits", "alertEmail", "ramVendors"].includes(k)) return { error: `Unknown setting: ${k}.` };
-  const next: Current = { builder: { ...cur.builder }, importLimits: { ...cur.importLimits }, alertEmail: cur.alertEmail, ramVendors: [...cur.ramVendors] };
+  // Alert emails were dropped for now at Nil's request (P3 skipped), so
+  // "alertEmail" is an unknown setting; an address saved earlier is ignored.
+  for (const k of Object.keys(b)) if (!["builder", "importLimits", "ramVendors"].includes(k)) return { error: `Unknown setting: ${k}.` };
+  const next: Current = { builder: { ...cur.builder }, importLimits: { ...cur.importLimits }, ramVendors: [...cur.ramVendors] };
 
   if (b.builder !== undefined) {
     if (typeof b.builder !== "object" || b.builder === null) return { error: "builder must be an object." };
@@ -113,12 +111,6 @@ export function applyUpdate(cur: Current, body: unknown): { next: Current } | { 
     }
   }
 
-  if (b.alertEmail !== undefined) {
-    const e = typeof b.alertEmail === "string" ? b.alertEmail.trim() : null;
-    if (e === null || (e !== "" && (e.length > 254 || !EMAIL.test(e)))) return { error: "The alert email doesn't look like an email address." };
-    next.alertEmail = e;
-  }
-
   if (b.ramVendors !== undefined) {
     const v = b.ramVendors;
     if (!Array.isArray(v) || !v.length || v.length > 10 || !v.every((x) => typeof x === "string" && x.trim() && x.length <= 100)) {
@@ -165,7 +157,6 @@ settingsRoutes.put("/", async (c) => {
   const next = r.next;
   if (JSON.stringify(next.builder) !== JSON.stringify(before.builder)) await save(db, ENGINE_SETTINGS_KEY, next.builder, who);
   if (JSON.stringify(next.importLimits) !== JSON.stringify(before.importLimits)) await save(db, IMPORT_LIMITS_KEY, next.importLimits, who);
-  if (next.alertEmail !== before.alertEmail) await save(db, ALERT_EMAIL_KEY, next.alertEmail, who);
   if (JSON.stringify(next.ramVendors) !== JSON.stringify(before.ramVendors)) await save(db, RAM_VENDORS_KEY, next.ramVendors, who);
   await db
     .prepare("INSERT INTO audit_log (id, actor, action, target, details_json, at) VALUES (?, ?, 'settings.save', NULL, ?, ?)")

@@ -284,8 +284,10 @@ answer to make it pass without Uncap's OK.
 
 **Not built (OUT OF SCOPE, each needs Uncap's approval first)**
 - The storefront Builder (what shoppers use).
-- **Alert emails.** The Settings screen saves an alert email address, but **no
-  email is sent** yet: sending needs an email service, which may be paid.
+- **Alert emails (dropped for now, Uncap's decision).** Nothing is emailed, and
+  Settings no longer has an alert address. Nightly problems show on Overview →
+  Needs attention. If wanted later, Cloudflare Email Sending to one verified
+  address is free (it was in public beta in Dec 2026).
 - GPS City's product price on the product page.
 - A one-time download link, if Shopify's admin blocks the CSV Export.
 - Clearing old RAM files from R2 storage. Old imports are tidied from the

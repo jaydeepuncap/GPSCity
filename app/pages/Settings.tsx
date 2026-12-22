@@ -25,7 +25,6 @@ interface Limits {
 interface SettingsResponse {
   builder: Builder;
   importLimits: Limits;
-  alertEmail: string;
   ramVendors: string[];
   defaults: { importLimits: Limits; ramVendors: string[] };
   paths: Array<{ id: string; label: string; inScope: boolean }>;
@@ -40,12 +39,11 @@ const LIMIT_FIELDS: Array<{ key: keyof Limits; label: string; details: string }>
   { key: "keepImports", label: "Imports kept for roll back", details: "Older imports are tidied away. Staff corrections are never removed." },
 ];
 
-/** Settings (R12): Builder options, import limits, alert email, RAM vendor names, API key status. */
+/** Settings (R12): Builder options, import limits, RAM vendor names, API key status. */
 export function Settings() {
   const data = useApi<SettingsResponse>("/settings");
   const [builder, setBuilder] = useState<Builder | null>(null);
   const [limits, setLimits] = useState<Record<keyof Limits, string> | null>(null);
-  const [email, setEmail] = useState("");
   const [vendors, setVendors] = useState("");
   const [state, setState] = useState<{ kind: "idle" } | { kind: "saving" } | { kind: "saved" } | { kind: "error"; message: string }>({ kind: "idle" });
 
@@ -53,11 +51,9 @@ export function Settings() {
     if (data.status !== "ready") return;
     setBuilder(data.data.builder);
     setLimits(Object.fromEntries(Object.entries(data.data.importLimits).map(([k, v]) => [k, String(v)])) as Record<keyof Limits, string>);
-    setEmail(data.data.alertEmail);
     setVendors(data.data.ramVendors.join(", "));
   }, [data.status === "ready" ? data.data : null]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const onEmail = useCallback((v: string) => setEmail(v), []);
   const onVendors = useCallback((v: string) => setVendors(v), []);
   const onLimit = useCallback((k: keyof Limits) => (v: string) => setLimits((l) => (l ? { ...l, [k]: v } : l)), []);
 
@@ -71,7 +67,6 @@ export function Settings() {
   const dirty =
     JSON.stringify(builder) !== JSON.stringify(d.builder) ||
     JSON.stringify(limitNumbers) !== JSON.stringify(d.importLimits) ||
-    email.trim() !== d.alertEmail ||
     JSON.stringify(vendorList) !== JSON.stringify(d.ramVendors);
   const set = <K extends keyof Builder>(k: K, v: Builder[K]) => setBuilder({ ...builder, [k]: v });
   const toggle = (list: string[], item: string, on: boolean) => (on ? [...new Set([...list, item])] : list.filter((x) => x !== item));
@@ -79,7 +74,7 @@ export function Settings() {
   const save = () => {
     for (const f of LIMIT_FIELDS) if (limits[f.key].trim() === "" || !Number.isFinite(limitNumbers[f.key])) return setState({ kind: "error", message: `“${f.label}” must be a number.` });
     setState({ kind: "saving" });
-    apiSend("PUT", "/settings", { builder, importLimits: limitNumbers, alertEmail: email.trim(), ramVendors: vendorList })
+    apiSend("PUT", "/settings", { builder, importLimits: limitNumbers, ramVendors: vendorList })
       .then(() => {
         setState({ kind: "saved" });
         data.reload();
@@ -149,7 +144,6 @@ export function Settings() {
               <TextField key={f.key} label={f.label} details={`${f.details} Default: ${d.defaults.importLimits[f.key]}.`} value={limits[f.key]} onChange={onLimit(f.key)} />
             ))}
           </s-grid>
-          <TextField label="Alert email" value={email} onChange={onEmail} placeholder="e.g. ecommerce@gpscity.com" details="Who is emailed when a nightly import is rejected or fails. Emails start in a later build step." />
           <TextField label="RAM vendor name(s) in Shopify" value={vendors} onChange={onVendors} details={`Products with these vendors are matched to RAM. Separate with commas. Default: ${d.defaults.ramVendors.join(", ")}.`} />
           <s-stack direction="inline" gap="small" alignItems="center">
             <s-text>RAM's API key:</s-text>
