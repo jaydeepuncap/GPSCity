@@ -362,3 +362,22 @@ describe('"with Case" versions RAM gives no type (decision D10)', () => {
     expect(r(go([["device_type", "tablet"], ["case", "with"]])).kitSkus).toEqual(["T-CASE"]);
   });
 });
+
+describe("Component parts RAM gives no size or length (decision D11)", () => {
+  test('are reached through "Not sure / show all" on Size and Length', () => {
+    const cat = buildCatalog([
+      product("B-SIZED", { partTypes: ["Base"], ballSize: "C" }),
+      product("B-NOSIZE", { partTypes: ["Base"] }),
+      product("A-SHORT", { partTypes: ["Socket Arm"], ballSize: "B", armLength: "Short" }),
+      product("A-LONG", { partTypes: ["Socket Arm"], ballSize: "B", armLength: "Long" }),
+      product("A-NOLEN", { partTypes: ["Socket Arm"], ballSize: "B" }),
+    ]);
+    const f = buildFactsList(cat, new Map(["B-SIZED", "B-NOSIZE", "A-SHORT", "A-LONG", "A-NOLEN"].map((s) => [s, sale(s)])), DEFAULT_SETTINGS, [], "US");
+    const go = (chosen: Array<[string, string]>) =>
+      nextStep({ flow: flowWith(), path: "component", facts: f, chosen: chosen.map(([question, option]) => ({ question, option })), enabledPaths: ALL_PATHS });
+    expect(opts(go([["component_type", "base"]]))).toEqual(["C (1)", "Not sure / show all (2)"]);
+    expect(r(go([["component_type", "base"], ["size", "not-sure"]])).kitSkus).toEqual(["B-NOSIZE", "B-SIZED"]);
+    expect(opts(go([["component_type", "socket_arm"]]))).toEqual(["Long (1)", "Short (1)", "Not sure / show all (3)"]); // size B selected automatically
+    expect(r(go([["component_type", "socket_arm"], ["length", "not-sure"]])).kitSkus).toEqual(["A-LONG", "A-NOLEN", "A-SHORT"]);
+  });
+});

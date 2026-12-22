@@ -27,10 +27,10 @@ describe("the default question list (approved 21 Dec 2026)", () => {
     expect(steps("component")).toEqual(["component.group", "component.size", "component.length"]);
   });
 
-  it("offers Not sure / show all on the location questions, stops at 3 kits and hides kit counts", () => {
+  it("offers Not sure / show all on the location questions and on Component size and length (D11, 22 Dec 2026), stops at 3 kits and hides kit counts", () => {
     const f = flow();
     const notSure = f.paths.flatMap((p) => p.questions.filter((q) => q.notSure).map((q) => `${p.id}.${q.uses}`));
-    expect(notSure).toEqual(["device.location.area", "device.location.spot", "vehicle.location.spot"]);
+    expect(notSure).toEqual(["device.location.area", "device.location.spot", "vehicle.location.spot", "component.component.size", "component.component.length"]);
     expect(f.settings).toEqual({ stopAtKits: 3, showCounts: false });
   });
 
