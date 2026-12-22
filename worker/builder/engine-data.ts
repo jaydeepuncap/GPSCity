@@ -25,6 +25,7 @@ import {
   type EngineSettings,
   type PinHide,
   type RankCriterion,
+  type NotActiveStatus,
   type SaleInfo,
   type VehicleFit,
 } from "../../engine/types";
@@ -141,15 +142,23 @@ const toPrice = (v: string | null) => {
 export async function loadSales(db: D1Database): Promise<Map<string, SaleInfo>> {
   const rows = await db
     .prepare(
-      `SELECT l.ram_sku AS ram_sku, v.variant_id AS variant_id, p.availability AS availability, v.available_for_sale AS afs,
+      `SELECT l.ram_sku AS ram_sku, v.variant_id AS variant_id, p.status AS status, p.availability AS availability, v.available_for_sale AS afs,
               v.price_us AS price_us, v.price_ca AS price_ca
        FROM product_links l JOIN shopify_variants v ON v.variant_id = l.variant_id JOIN shopify_products p ON p.id = v.product_id
        WHERE l.ram_sku IS NOT NULL AND v.deleted = 0 ORDER BY v.variant_id`,
     )
-    .all<{ ram_sku: string; variant_id: string; availability: string | null; afs: number | null; price_us: string | null; price_ca: string | null }>();
+    .all<{ ram_sku: string; variant_id: string; status: string | null; availability: string | null; afs: number | null; price_us: string | null; price_ca: string | null }>();
   const sales = new Map<string, SaleInfo>();
   for (const r of rows.results) {
     const s = sales.get(r.ram_sku) ?? { variantIds: [], availability: null, availableForSale: null, price: {} };
+    sales.set(r.ram_sku, s);
+    // P1: only an ACTIVE Shopify product may be offered. Anything else (draft,
+    // archived, unlisted, or no status recorded) is kept only for the reason.
+    const status = notActiveStatus(r.status);
+    if (status) {
+      if (!s.notActive?.includes(status)) s.notActive = [...(s.notActive ?? []), status];
+      continue;
+    }
     s.variantIds.push(r.variant_id);
     const av = (r.availability ?? "").trim().toLowerCase();
     if (av === "discontinued") s.availability = "discontinued";
@@ -157,9 +166,16 @@ export async function loadSales(db: D1Database): Promise<Map<string, SaleInfo>> 
     s.availableForSale = r.afs === null ? s.availableForSale : r.afs === 1;
     s.price = { US: toPrice(r.price_us), CA: toPrice(r.price_ca) };
     // Market ("sold in Canada?") is not known yet (open decision 11): left unknown.
-    sales.set(r.ram_sku, s);
   }
   return sales;
+}
+
+/** null for an ACTIVE product; otherwise why it can't be offered. Shopify sends ACTIVE, the CSV loader "Active". */
+export function notActiveStatus(status: string | null): NotActiveStatus | null {
+  const s = (status ?? "").trim().toLowerCase();
+  if (s === "active") return null;
+  if (s === "draft" || s === "archived" || s === "unlisted") return s;
+  return "unknown";
 }
 
 export async function setting<T>(db: D1Database, key: string): Promise<T | null> {

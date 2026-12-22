@@ -132,7 +132,22 @@ export function drillingCheck(kit: EnginePart, a: Answers, s: EngineSettings): {
 
 /* ---------- what GPS City sells ---------- */
 
+/** Sold = linked to at least one ACTIVE Shopify product (P1: draft, archived and unlisted products are never offered). */
 export const isSold = (sales: Map<string, SaleInfo>, sku: string) => (sales.get(sku)?.variantIds.length ?? 0) > 0;
+
+const NOT_ACTIVE_TEXT: Record<NonNullable<SaleInfo["notActive"]>[number], string> = {
+  draft: "a draft",
+  archived: "archived",
+  unlisted: "unlisted",
+  unknown: "not Active (no status recorded)",
+};
+
+/** "RAM-X is a draft in Shopify." for a SKU linked only to products that aren't Active; null otherwise. */
+export function notActiveReason(sales: Map<string, SaleInfo>, sku: string): string | null {
+  const s = sales.get(sku);
+  if (!s?.notActive?.length || s.variantIds.length) return null;
+  return `${sku} is ${s.notActive.map((x) => NOT_ACTIVE_TEXT[x]).join(" / ")} in Shopify.`;
+}
 
 /** Lines to buy a kit as parts: each part sold, or a kit-inside-a-kit sold as a kit or as its parts. */
 function partLines(kitSku: string, catalog: Catalog, sales: Map<string, SaleInfo>, path: string[] = []): { skus: string[] | null; missing: string[] } {
@@ -229,11 +244,14 @@ export function selectCandidates(
         source = "sold_as_parts";
         lineSkus = pl.skus;
       } else {
+        // P1: name products that are linked but not Active in Shopify.
+        const inactive = [kit.sku, ...pl.missing].map((s) => notActiveReason(sales, s)).filter((x): x is string => !!x);
         fails.push({
           rule: "not_sold",
-          text: kit.components.length
-            ? `GPS City doesn't sell this kit, nor these parts: ${pl.missing.join(", ")}.`
-            : "GPS City doesn't sell this kit, and RAM lists no parts for it.",
+          text:
+            (kit.components.length
+              ? `GPS City doesn't sell this kit, nor these parts: ${pl.missing.join(", ")}.`
+              : "GPS City doesn't sell this kit, and RAM lists no parts for it.") + (inactive.length ? ` ${inactive.join(" ")}` : ""),
         });
       }
     }

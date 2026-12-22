@@ -105,9 +105,17 @@ export interface Answers {
 }
 
 /** What GPS City sells for one RAM SKU, from product matching (R2). */
+/** Why a linked Shopify product can't be offered (P1): only ACTIVE products are sold. */
+export type NotActiveStatus = "draft" | "archived" | "unlisted" | "unknown";
+
 export interface SaleInfo {
-  /** Linked Shopify variants: none = not sold, more than one = linked twice (staff must choose) */
+  /**
+   * Linked Shopify variants of ACTIVE products: none = not sold, more than
+   * one = linked twice (staff must choose).
+   */
   variantIds: string[];
+  /** Linked products that aren't Active in Shopify (draft, archived, …): never offered, kept for the reason */
+  notActive?: NotActiveStatus[];
   /** GPS City's availability field: special order / discontinued / normal */
   availability: "special_order" | "discontinued" | null;
   /** Shopify "available for sale" (in stock or sellable); null = unknown */

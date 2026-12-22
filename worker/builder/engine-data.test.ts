@@ -11,7 +11,8 @@ import { gpsVariantsFromCsv } from "../matching/gps-csv";
 import { buildCatalog } from "../../engine/catalog";
 import { runEngine } from "../../engine/run";
 import type { Answers, SaleInfo } from "../../engine/types";
-import { clearEngineCache, mergeRanking, mergeRules, mergeSettings, runBuilder } from "./engine-data";
+import { clearEngineCache, loadSales, mergeRanking, mergeRules, mergeSettings, notActiveStatus, runBuilder } from "./engine-data";
+import { clearFactsCache, getFactsData } from "./question-facts-data";
 
 // Local D1. MADE-UP feed first; acceptance A–G and K on the real files at the end.
 
@@ -96,6 +97,66 @@ describe("runBuilder on the local database (made-up data)", () => {
     expect(r.ranked.find((c) => c.sku === "KIT-A")?.source).toBe("sold_as_parts");
     await local.db.prepare("UPDATE shopify_variants SET deleted = 0").run();
     await relinkAll(local.db);
+  });
+
+  // P1 (acceptance test 2): only an ACTIVE Shopify product may be offered.
+  test("a draft or archived product is never offered, alone or inside a kit; making it Active brings it back", async () => {
+    const setStatus = (n: number, status: string | null) => local.db.prepare("UPDATE shopify_products SET status = ? WHERE id = ?").bind(status, `gid://shopify/Product/${n}`).run();
+    const factsKits = async () => {
+      clearFactsCache();
+      return (await getFactsData(local.db)).facts.US.kits.map((k) => k.sku).sort();
+    };
+    expect(skus(await runBuilder(local.db, ask, "tester"))).toEqual(["KIT-A"]);
+    expect(await factsKits()).toContain("KIT-A");
+
+    // The kit product is a draft: its parts are all Active, so it is sold as parts.
+    await setStatus(1, "DRAFT");
+    let r = await runBuilder(local.db, ask, "tester");
+    expect(r.ranked.find((c) => c.sku === "KIT-A")?.source).toBe("sold_as_parts");
+    expect(r.ranked.find((c) => c.sku === "KIT-A")?.lines.map((l) => l.sku)).toEqual(["HOLDER-1", "ARM-1", "BASE-1"]);
+
+    // …and one part is archived: no way to buy the kit, and the reason names both.
+    await setStatus(3, "ARCHIVED");
+    r = await runBuilder(local.db, ask, "tester");
+    expect(skus(r)).toEqual([]);
+    expect(r.rejected.find((x) => x.sku === "KIT-A")?.reasons.find((x) => x.rule === "not_sold")?.text).toBe(
+      "GPS City doesn't sell this kit, nor these parts: ARM-1. KIT-A is a draft in Shopify. ARM-1 is archived in Shopify.",
+    );
+    // The question counts use the same rule.
+    expect(await factsKits()).not.toContain("KIT-A");
+
+    // Unlisted and "no status recorded" aren't offered either.
+    await setStatus(3, "UNLISTED");
+    expect(skus(await runBuilder(local.db, ask, "tester"))).toEqual([]);
+    await setStatus(3, null);
+    expect((await runBuilder(local.db, ask, "tester")).rejected.find((x) => x.sku === "KIT-A")?.reasons.find((x) => x.rule === "not_sold")?.text).toContain(
+      "ARM-1 is not Active (no status recorded) in Shopify.",
+    );
+
+    // Active again: back as a kit, and in the question counts.
+    await setStatus(1, "ACTIVE");
+    await setStatus(3, "ACTIVE");
+    r = await runBuilder(local.db, ask, "tester");
+    expect(skus(r)).toEqual(["KIT-A"]);
+    expect(r.ranked[0].source).toBe("sold_as_kit");
+    expect(await factsKits()).toContain("KIT-A");
+  });
+
+  test("only Active products count: the sales record keeps the others for the reason", async () => {
+    await local.db.prepare("UPDATE shopify_products SET status = 'Draft' WHERE id = 'gid://shopify/Product/2'").run(); // the CSV loader's spelling
+    const sales = await loadSales(local.db);
+    expect(sales.get("HOLDER-1")).toMatchObject({ variantIds: [], notActive: ["draft"] });
+    expect(sales.get("KIT-A")).toMatchObject({ variantIds: ["gid://shopify/ProductVariant/1"] });
+    expect(sales.get("KIT-A")?.notActive).toBeUndefined();
+    await local.db.prepare("UPDATE shopify_products SET status = 'ACTIVE' WHERE id = 'gid://shopify/Product/2'").run();
+    expect([notActiveStatus("ACTIVE"), notActiveStatus("Active"), notActiveStatus("ARCHIVED"), notActiveStatus("unlisted"), notActiveStatus(null), notActiveStatus("NEW")]).toEqual([
+      null,
+      null,
+      "archived",
+      "unlisted",
+      "unknown",
+      "unknown",
+    ]);
   });
 
   test("a new import refreshes the cached data", async () => {
