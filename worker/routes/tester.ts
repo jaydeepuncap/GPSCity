@@ -25,9 +25,8 @@ import { getLiveImportId } from "../import/write";
 import { runBuilder } from "../builder/engine-data";
 import { getFactsData } from "../builder/question-facts-data";
 import { getDraft, getPublishedFlow } from "../builder/question-flow-store";
+import { stepResults } from "../builder/shopper-view";
 import { MAX_ANSWERS, nextStep, type ChosenAnswer } from "../../engine/questions/next-step";
-import type { ComponentFacts } from "../../engine/questions/facts";
-import type { Candidate, NearDuplicate } from "../../engine/types";
 import type { Answers, Market, PathName } from "../../engine/types";
 
 const PATHS: PathName[] = ["device", "vehicle", "component", "push_to_talk", "other"];
@@ -243,26 +242,8 @@ testerRoutes.post("/step", async (c) => {
   }
   const step = nextStep({ ...input, chosen });
 
-  // At the end: what a shopper would get, limited to the kits the questions ended with.
-  // The Component path ends with loose parts: they are listed as they are (decision D7).
-  let results: { ranked: Candidate[]; duplicates: NearDuplicate[]; notes: string[] } | null = null;
-  let parts: ComponentFacts[] | null = null;
-  if (step.status === "results" && parsed.path === "component") {
-    const left = new Set(step.kitSkus);
-    parts = data.facts[parsed.market].components.filter((p) => left.has(p.sku));
-  } else if (step.status === "results") {
-    const left = new Set(step.kitSkus);
-    const ranked = new Map<string, Candidate>();
-    const duplicates = new Map<string, NearDuplicate>();
-    const notes = new Set<string>();
-    for (const answers of step.builderAnswers) {
-      const r = await runBuilder(db, answers, "shopper");
-      for (const k of r.ranked) if (left.has(k.sku) && !ranked.has(k.sku)) ranked.set(k.sku, k);
-      for (const d of r.duplicates) if (left.has(d.sku) && !duplicates.has(d.sku)) duplicates.set(d.sku, d);
-      for (const n of r.notes) notes.add(n);
-    }
-    results = { ranked: [...ranked.values()], duplicates: [...duplicates.values()], notes: [...notes] };
-  }
+  // At the end: what a shopper would get (shared with the storefront: builder/shopper-view.ts).
+  const { results, parts } = await stepResults(db, step, parsed.path, data.facts[parsed.market]);
 
   return c.json({
     request: parsed,

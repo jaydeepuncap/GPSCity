@@ -384,6 +384,31 @@ Admin API (session token required):
 The rules the check and the Builder share live in `engine/questions/`
 (`next-step.ts` asks the next question; `dead-ends.ts` walks every answer).
 
+## Storefront door (app proxy): what shoppers' screens can ask
+
+Shoppers reach the app on GPS City's own site at `/apps/ram-builder/…` (staff
+can rename it in Shopify). Shopify signs each request and forwards it to the
+Worker's `/proxy/…` (`worker/routes/proxy.ts`). Every request is checked first:
+Shopify's signature (`worker/lib/app-proxy.ts`, Shopify's documented steps),
+GPS City's store only, sizes, and 60 requests a minute per shopper. The
+customer ID comes only from Shopify's signed `logged_in_customer_id`.
+
+| Address | What it answers |
+|---|---|
+| `GET /v1/ping` | Is the door working (and is a customer logged in: yes/no) |
+| `GET /v1/builder/paths` | The paths a shopper can start (Device, Vehicle) |
+| `POST /v1/builder/step` | `{ path, market: "US" \| "CA", chosen: [{ question, option }] }` → the next question, or up to 3 kits |
+
+A kit answer has its rank and label (Best Option, Option 2, Option 3), parts
+with roles, cart lines (Shopify variant IDs), labels such as "Special order"
+and "why this fits". **Prices come from Shopify on the storefront**; the app
+never sends one. The answer is built by `worker/builder/shopper-view.ts`, which
+the Kit tester's question-by-question view also uses, and copies only allowed
+fields: never prices, staff pins/hides or notes, staff IDs, rejected kits, the
+draft question list or the question trail. Tests:
+`worker/routes/proxy-builder.test.ts` (acceptance tests 5 and 6; with the real
+files it walks a spread of real questions and compares every step).
+
 ## Secrets
 
 Never commit secrets. Locally they live in `.dev.vars` (git-ignored).

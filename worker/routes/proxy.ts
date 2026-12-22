@@ -4,6 +4,11 @@ import { bodyLimit } from "hono/body-limit";
 import type { HonoEnv } from "../env";
 import { verifyAppProxy } from "../lib/app-proxy";
 import { isAllowedShop } from "../lib/shopify";
+import { getFactsData } from "../builder/question-facts-data";
+import { getPublishedFlow } from "../builder/question-flow-store";
+import { toShopperStep } from "../builder/shopper-view";
+import { nextStep } from "../../engine/questions/next-step";
+import { parseStepRequest } from "./tester";
 
 /**
  * P7: the storefront door (Shopify app proxy). Shoppers reach it on GPS City's
@@ -25,7 +30,8 @@ import { isAllowedShop } from "../lib/shopify";
  *
  * Routes, all under /v1 (a later incompatible change becomes /v2):
  *   GET  /v1/ping              is the door working (this step)
- *   P8   /v1/builder/…         paths, next question, results
+ *   GET  /v1/builder/paths     the paths a shopper can start (P8)
+ *   POST /v1/builder/step      next question, or up to 3 kits (P8)
  *   P9   /v1/builder/options   "See other options"
  *   P10  /v1/parts/search      part-number search
  *   P11  /v1/cart/check        check before add to cart
@@ -105,5 +111,44 @@ proxyRoutes.use("*", proxyHeaders, shapeCheck, signatureCheck, speedLimit, sizeL
 
 /** Is the door working? Says whether a customer is logged in, never who. */
 proxyRoutes.get("/v1/ping", (c) => c.json({ ok: true, loggedIn: c.get("proxy")!.customerId !== null }));
+
+/* ---------------- P8: the Builder's questions and results ---------------- */
+
+/** Paths shoppers can use in v1; the others stay off (OUT OF SCOPE – needs Nil's approval). */
+const SHOPPER_PATHS = new Set<string>(["device", "vehicle"]);
+const STEP_KEYS = new Set(["path", "market", "chosen"]);
+
+/** The paths a shopper can start, in the published list's order. */
+proxyRoutes.get("/v1/builder/paths", async (c) => {
+  const [published, data] = await Promise.all([getPublishedFlow(c.env.DB), getFactsData(c.env.DB)]);
+  const on = new Set<string>(data.settings.enabledPaths);
+  const paths = published.flow.paths.filter((p) => on.has(p.id) && SHOPPER_PATHS.has(p.id)).map((p) => ({ id: p.id, label: p.label.en }));
+  return c.json({ paths, showCounts: published.flow.settings.showCounts });
+});
+
+/**
+ * One step of the questions. Body: { path, market: "US" | "CA", chosen: [{ question, option }] }.
+ * Always the PUBLISHED question list (shoppers never get the draft).
+ */
+proxyRoutes.post("/v1/builder/step", async (c) => {
+  if (!(c.req.header("Content-Type") ?? "").toLowerCase().startsWith("application/json")) {
+    return c.json({ error: "bad_request", message: "Send the answers as JSON." }, 400);
+  }
+  const body = await c.req.json().catch(() => null);
+  if (typeof body === "object" && body !== null && !Array.isArray(body)) {
+    const extra = Object.keys(body).find((k) => !STEP_KEYS.has(k));
+    if (extra) return c.json({ error: "bad_request", message: `Unknown field: ${extra.slice(0, 40)}.` }, 400);
+  }
+  const parsed = parseStepRequest(body);
+  if ("error" in parsed) return c.json({ error: "bad_request", message: parsed.error }, 400);
+  if (!SHOPPER_PATHS.has(parsed.path)) {
+    return c.json({ status: "error", code: "path_not_available", message: "That path isn't available.", screen: null });
+  }
+  const db = c.env.DB;
+  const [published, data] = await Promise.all([getPublishedFlow(db), getFactsData(db)]);
+  const facts = data.facts[parsed.market];
+  const step = nextStep({ flow: published.flow, path: parsed.path, facts, chosen: parsed.chosen, enabledPaths: data.settings.enabledPaths });
+  return c.json(await toShopperStep(db, step, facts, published.flow.settings.showCounts));
+});
 
 proxyRoutes.all("*", (c) => refuse(c, 404, "not_found", "Not found."));
