@@ -44,7 +44,7 @@ function signed(extra: string): string {
   return `${q}&signature=${createHmac("sha256", SECRET).update(signedString(parseRawQuery(q)!)).digest("hex")}`;
 }
 
-const ALLOWED_KEYS = new Set(["status", "results", "more", "callUs", "message", "sku", "title", "kind", "match", "sold", "variantId", "labels"]);
+const ALLOWED_KEYS = new Set(["status", "results", "more", "callUs", "message", "sku", "title", "kind", "match", "sold", "variantId", "labels", "soldAs", "lines", "parts", "roles", "usedIn", "kits"]);
 const keysOf = (x: unknown, into = new Set<string>()): Set<string> => {
   if (Array.isArray(x)) for (const y of x) keysOf(y, into);
   else if (x && typeof x === "object") for (const [k, y] of Object.entries(x)) (into.add(k), keysOf(y, into));
@@ -84,6 +84,7 @@ describe("part-number search through the storefront door (made-up data)", () => 
     expect(r.status).toBe(200);
     expect(r.json.results[0]).toEqual({
       sku: "ACME-B-166U", title: "Title of ACME-B-166U", kind: "kit", match: "exact", sold: true, variantId: "gid://shopify/ProductVariant/1", labels: [], callUs: false,
+      soldAs: "kit", lines: [{ sku: "ACME-B-166U", variantId: "gid://shopify/ProductVariant/1" }], parts: [], usedIn: null,
     });
     expect([r.json.status, r.json.callUs, r.json.message]).toEqual(["results", false, null]);
   });

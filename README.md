@@ -401,7 +401,7 @@ customer ID comes only from Shopify's signed `logged_in_customer_id`.
 | `GET /v1/ping` | Is the door working (and is a customer logged in: yes/no) |
 | `GET /v1/builder/paths` | The paths a shopper can start (Device, Vehicle) |
 | `POST /v1/builder/step` | `{ path, market: "US" \| "CA", chosen: [{ question, option }] }` → the next question, or up to 3 kits |
-| `GET /v1/parts/search?q=…` | Part-number search: up to 10 results (exact first, then "starts with"), each with kit or part, sold or not, its cart variant, labels and a "Call us" flag (P10) |
+| `GET /v1/parts/search?q=…` | Part-number search: up to 10 results (exact first, then "starts with"), each with kit or part, sold or not, its cart lines, labels and a "Call us" flag; a kit's parts; the kits a part is used in (P10) |
 | `POST /v1/cart/check` | Just before add to cart: `{ kind: "kit" \| "swap" \| "part", … , quantity }` → the exact cart lines, or no lines and each problem named (P11) |
 | `POST /v1/builder/options` | The step's fields plus `kit` and `part` → "See other options": up to 10 parts that can replace that part (P9) |
 
@@ -411,7 +411,15 @@ if nothing matches, a final "U" is ignored too; at least 3 characters. GPS
 City's own SKUs (from the saved links) also find the RAM part, but are never
 sent. "Call us" when the part isn't sold (no Active product), is discontinued,
 is hidden by staff everywhere, is linked twice, or is special order while
-special orders are hidden; "not found" also says Call us. The search list is
+special orders are hidden; "not found" also says Call us.
+"(Legacy)" products are left out while Settings hides them. A **kit** can be
+bought exactly when the Builder could offer it (`searchKits` asks the Builder's
+own selection): `soldAs` is `"kit"` (one product, `variantId` set) or `"parts"`
+(`variantId` null, one entry in `lines` per part). A kit also returns `parts`;
+a part returns `usedIn`: up to 5 kits GPS City sells that contain it (sold as
+one product first, then in stock) and how many `more`. To add any result, send
+`{ kind: "part", sku }` to `/v1/cart/check`; a kit sold as parts comes back as
+several lines with one `_kit` label. The search list is
 kept in memory for up to a minute (first search about 2 s, then about 20 ms on
 the full data). The real acceptance examples (tests 8–10) are in the private
 answers file, keys `search.test8`–`search.test10`.
