@@ -51,9 +51,9 @@
       "questions": [
         { "id": "component_type", "uses": "component.group", "shown": true, "title": { "en": "Select Component Type" }, "autoSelect": true, "notSure": false,
           "answers": { "sort": "pinned_then_count", "pinned": [], "hidden": [], "labels": {} } },
-        { "id": "size", "uses": "component.size", "shown": true, "title": { "en": "Select Size" }, "autoSelect": true, "notSure": false,
+        { "id": "size", "uses": "component.size", "shown": true, "title": { "en": "Select Size" }, "autoSelect": true, "notSure": true, "notSureLabel": { "en": "Not sure / show all" },
           "answers": { "sort": "pinned_then_az", "pinned": [], "hidden": [], "labels": {} } },
-        { "id": "length", "uses": "component.length", "shown": true, "title": { "en": "Select Length" }, "autoSelect": true, "notSure": false,
+        { "id": "length", "uses": "component.length", "shown": true, "title": { "en": "Select Length" }, "autoSelect": true, "notSure": true, "notSureLabel": { "en": "Not sure / show all" },
           "answers": { "sort": "pinned_then_az", "pinned": [], "hidden": [], "labels": {} } }
       ]
     }
