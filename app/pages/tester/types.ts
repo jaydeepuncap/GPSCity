@@ -68,3 +68,60 @@ export function roleText(roles: string[], poleKit: boolean): string {
   if (!roles.length) return "Part";
   return roles.map((r) => (poleKit && r === "holder" ? "Tray" : ROLE_LABEL[r] ?? r)).join(" / ");
 }
+
+// "Question by question" (POST /api/tester/step; engine/questions/next-step.ts).
+
+export interface ChosenAnswer {
+  question: string;
+  option: string;
+}
+
+export interface StepOption {
+  id: string;
+  label: string;
+  kits: number;
+}
+
+export interface Crumb {
+  question: string;
+  questionTitle: string;
+  option: string;
+  label: string;
+  automatic: boolean;
+}
+
+export interface TrailStep {
+  question: string;
+  title: string;
+  outcome: "asked" | "automatic" | "skipped" | "hidden" | "not_reached";
+  reason?: string;
+  options?: StepOption[];
+  answer?: string;
+  kitsBefore?: number;
+}
+
+interface StepBase {
+  path: string;
+  breadcrumb: Crumb[];
+  trail: TrailStep[];
+  kitsLeft: number;
+  kitSkus: string[];
+  back: ChosenAnswer[] | null;
+}
+
+export type Screen =
+  | (StepBase & { status: "question"; question: { id: string; title: string; help: string | null; options: StepOption[] } })
+  | (StepBase & { status: "results"; reason: string });
+
+export type Step = Screen | { status: "error"; code: string; message: string; screen: Screen | null };
+
+export interface StepResponse {
+  request: { path: string; market: "US" | "CA"; chosen: ChosenAnswer[] };
+  flow: { version: number; source: "database" | "fallback" };
+  liveImportId: string | null;
+  factsNotes: string[];
+  step: Step;
+  results: { ranked: Candidate[]; duplicates: Array<{ sku: string; title: string; duplicateOf: string; why: string }>; notes: string[] } | null;
+  parts: Array<{ sku: string; title: string; labels: string[]; partTypes: string[]; ballSize: string | null; armLength: string | null }> | null;
+  tookMs: number;
+}

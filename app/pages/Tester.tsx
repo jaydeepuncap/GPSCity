@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { Select } from "../components/Select";
 import { ErrorState, Loading, OutsideAdmin } from "../components/states";
 import { apiSend } from "../lib/api";
 import { useApi } from "../lib/useApi";
+import { QuestionByQuestion } from "./tester/QuestionByQuestion";
 import { TesterForm } from "./tester/TesterForm";
 import { TesterResults } from "./tester/TesterResults";
 import type { Answers, Choices, RunResult } from "./tester/types";
@@ -9,6 +11,7 @@ import type { Answers, Choices, RunResult } from "./tester/types";
 /** Kit tester (R11): enter a shopper's answers, see the options, reasons and rejections. */
 export function Tester() {
   const choices = useApi<Choices>("/tester/choices");
+  const [view, setView] = useState<"form" | "questions">("form");
   const [run, setRun] = useState<{ kind: "idle" } | { kind: "running" } | { kind: "done"; result: RunResult } | { kind: "error"; message: string }>({ kind: "idle" });
 
   const onRun = (answers: Answers) => {
@@ -31,11 +34,28 @@ export function Tester() {
       )}
       {choices.status === "ready" && choices.data.liveImportId && (
         <>
-          <s-paragraph>Try any set of shopper answers against today's RAM data and GPS City's products. Assembled kits are shown here even while they're switched off for shoppers.</s-paragraph>
-          <TesterForm choices={choices.data} running={run.kind === "running"} onRun={onRun} />
-          {run.kind === "running" && <Loading what="Testing these answers…" />}
-          {run.kind === "error" && <ErrorState message={run.message} />}
-          {run.kind === "done" && <TesterResults r={run.result} />}
+          <s-section>
+            <Select
+              label="How to test"
+              value={view}
+              onChange={(v) => setView(v === "questions" ? "questions" : "form")}
+              options={[
+                { value: "form", label: "All answers at once" },
+                { value: "questions", label: "Question by question (as a shopper)" },
+              ]}
+            />
+          </s-section>
+          {view === "questions" ? (
+            <QuestionByQuestion />
+          ) : (
+            <>
+              <s-paragraph>Try any set of shopper answers against today's RAM data and GPS City's products. Assembled kits are shown here even while they're switched off for shoppers.</s-paragraph>
+              <TesterForm choices={choices.data} running={run.kind === "running"} onRun={onRun} />
+              {run.kind === "running" && <Loading what="Testing these answers…" />}
+              {run.kind === "error" && <ErrorState message={run.message} />}
+              {run.kind === "done" && <TesterResults r={run.result} />}
+            </>
+          )}
         </>
       )}
     </s-page>
