@@ -303,6 +303,9 @@ export function QuestionFlow() {
                     Shoppers still see version {live.version} (published {when(live.publishedAt)} by {person(live.publishedBy, you)}). This draft was last saved {when(draft.updatedAt)} by{" "}
                     {person(draft.updatedBy, you)}.
                   </s-paragraph>
+                  <s-link href="/tester?view=questions&compare=1" data-preview>
+                    Preview in Kit tester: the draft and the live list side by side
+                  </s-link>
                 </s-banner>
               ) : (
                 <s-banner tone="success" heading={`Shoppers see version ${live.version}`}>

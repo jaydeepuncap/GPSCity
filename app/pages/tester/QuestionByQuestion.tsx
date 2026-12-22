@@ -3,6 +3,9 @@ import { Select } from "../../components/Select";
 import { ErrorState, Loading } from "../../components/states";
 import { apiSend } from "../../lib/api";
 import { num } from "../../lib/format";
+import { Checkbox } from "../../components/Checkbox";
+import { useApi } from "../../lib/useApi";
+import { Compare } from "./Compare";
 import { SOURCE_LABEL, type ChosenAnswer, type Screen, type StepResponse, type TrailStep } from "./types";
 
 // Kit tester "Question by question" (R11): the shopper's questions one at a
@@ -26,12 +29,12 @@ const OUTCOME: Record<TrailStep["outcome"], string> = {
   not_reached: "Not reached",
 };
 
-const plural = (n: number, one: string) => `${num(n)} ${one}${n === 1 ? "" : "s"}`;
+export const plural = (n: number, one: string) => `${num(n)} ${one}${n === 1 ? "" : "s"}`;
 
 /** The shopper's own answers that lead to a screen (automatic answers aren't sent). */
 const chosenFor = (s: Screen): ChosenAnswer[] => s.breadcrumb.filter((c) => !c.automatic).map((c) => ({ question: c.question, option: c.option }));
 
-function Breadcrumb({ s }: { s: Screen }) {
+export function Breadcrumb({ s }: { s: Screen }) {
   if (!s.breadcrumb.length) return <s-text color="subdued">No answers yet.</s-text>;
   return (
     <s-stack direction="inline" gap="small-200" alignItems="center">
@@ -140,7 +143,7 @@ function Results({ r }: { r: StepResponse }) {
   );
 }
 
-function Question({ s, onAnswer }: { s: Extract<Screen, { status: "question" }>; onAnswer: (option: string) => void }) {
+export function Question({ s, onAnswer }: { s: Extract<Screen, { status: "question" }>; onAnswer: (option: string) => void }) {
   const q = s.question;
   const [picked, setPicked] = useState("");
   useEffect(() => setPicked(""), [q.id]);
@@ -174,8 +177,13 @@ function Question({ s, onAnswer }: { s: Extract<Screen, { status: "question" }>;
   );
 }
 
-export function QuestionByQuestion() {
+export function QuestionByQuestion({ startCompare = false }: { startCompare?: boolean }) {
   const [path, setPath] = useState("device");
+  // Draft vs live (admin screen 9): only when a draft is saved.
+  const flows = useApi<{ draft: { revision: number } | null }>("/question-flow");
+  const hasDraft = flows.status === "ready" && !!flows.data.draft;
+  const [compareOn, setCompare] = useState(startCompare);
+  const compare = compareOn && hasDraft;
   const [market, setMarket] = useState<"US" | "CA">("US");
   const [chosen, setChosen] = useState<ChosenAnswer[]>([]);
   const [state, setState] = useState<{ kind: "loading" } | { kind: "ready"; r: StepResponse } | { kind: "error"; message: string }>({ kind: "loading" });
@@ -183,12 +191,13 @@ export function QuestionByQuestion() {
   const latest = useRef(0);
 
   useEffect(() => {
+    if (compare) return; // the comparison asks for itself
     const id = ++latest.current;
     setState({ kind: "loading" });
     apiSend<StepResponse>("POST", "/tester/step", { path, market, chosen }, 60_000)
       .then((r) => id === latest.current && setState({ kind: "ready", r }))
       .catch((e: Error) => id === latest.current && setState({ kind: "error", message: e.message }));
-  }, [path, market, chosen, attempt]);
+  }, [path, market, chosen, attempt, compare]);
 
   const restart = () => setChosen([]);
   const r = state.kind === "ready" ? state.r : null;
@@ -226,7 +235,16 @@ export function QuestionByQuestion() {
               }}
             />
           </s-stack>
-          {r && (
+          {hasDraft && (
+            <Checkbox
+              label="Compare with the draft"
+              details="Try the same answers on the published questions and on the saved draft, side by side. Shoppers only see the published questions."
+              checked={compareOn}
+              onChange={setCompare}
+            />
+          )}
+          {compareOn && flows.status === "ready" && !hasDraft && <s-text color="subdued">There's no saved draft to compare with, so only the published questions are shown.</s-text>}
+          {r && !compare && (
             <s-text color="subdued">
               Question list version {r.flow.version}
               {r.flow.source === "fallback" ? " (the saved list couldn't be read, so the built-in list is used)" : ""} · took {num(r.tookMs)} ms
@@ -240,10 +258,11 @@ export function QuestionByQuestion() {
         </s-stack>
       </s-section>
 
-      {state.kind === "loading" && <Loading what="Working out the next question…" />}
-      {state.kind === "error" && <ErrorState message={state.message} onRetry={() => setAttempt((n) => n + 1)} />}
+      {compare && <Compare key={`${path}|${market}`} path={path} market={market} />}
+      {!compare && state.kind === "loading" && <Loading what="Working out the next question…" />}
+      {!compare && state.kind === "error" && <ErrorState message={state.message} onRetry={() => setAttempt((n) => n + 1)} />}
 
-      {step?.status === "error" && (
+      {!compare && step?.status === "error" && (
         <s-section>
           {step.code === "path_not_available" ? (
             <s-banner tone="info" heading={`The ${PATHS.find((p) => p.value === path)?.label ?? path} path is switched off`}>
@@ -265,7 +284,7 @@ export function QuestionByQuestion() {
         </s-section>
       )}
 
-      {step && step.status !== "error" && screen && (
+      {!compare && step && step.status !== "error" && screen && (
         <s-section heading={step.status === "question" ? `${plural(screen.kitsLeft, screen.path === "component" ? "part" : "kit")} left` : "Finished"}>
           <s-stack gap="base">
             <Breadcrumb s={screen} />
@@ -288,8 +307,8 @@ export function QuestionByQuestion() {
         </s-section>
       )}
 
-      {r && step?.status === "results" && <Results r={r} />}
-      {screen && step?.status !== "error" && <Trail s={screen} />}
+      {!compare && r && step?.status === "results" && <Results r={r} />}
+      {!compare && screen && step?.status !== "error" && <Trail s={screen} />}
     </>
   );
 }

@@ -117,7 +117,14 @@ export type Step = Screen | { status: "error"; code: string; message: string; sc
 
 export interface StepResponse {
   request: { path: string; market: "US" | "CA"; chosen: ChosenAnswer[] };
-  flow: { version: number; source: "database" | "fallback" };
+  /** The published list (version), or the saved draft (version null) */
+  flow: { version: number | null; source: "database" | "fallback" | "draft"; revision?: number; basedOnVersion?: number };
+  /** The answers this list used (with byQuestion: in its own question order) */
+  chosen?: ChosenAnswer[];
+  /** With byQuestion: an answer this list doesn't offer where it asks that question */
+  notOffered?: { question: string; title: string; option: string } | null;
+  /** With byQuestion: questions answered elsewhere that this list didn't ask */
+  unused?: string[];
   liveImportId: string | null;
   factsNotes: string[];
   step: Step;

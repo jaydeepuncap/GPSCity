@@ -12,14 +12,19 @@
 //                               the breadcrumb, why questions were skipped or
 //                               answered automatically, and at the end the
 //                               Builder's results limited to the kits left
-//                               (Component path: the matching loose parts)
+//                               (Component path: the matching loose parts).
+//                               flow: "draft" uses the saved draft instead (admin
+//                               screen 9). byQuestion { questionId: answerId }
+//                               instead of chosen: the answers are applied in the
+//                               order this list asks its questions, so the same
+//                               answers can be tried on the live list and the draft.
 
 import { Hono } from "hono";
 import type { HonoEnv } from "../env";
 import { getLiveImportId } from "../import/write";
 import { runBuilder } from "../builder/engine-data";
 import { getFactsData } from "../builder/question-facts-data";
-import { getPublishedFlow } from "../builder/question-flow-store";
+import { getDraft, getPublishedFlow } from "../builder/question-flow-store";
 import { MAX_ANSWERS, nextStep, type ChosenAnswer } from "../../engine/questions/next-step";
 import type { ComponentFacts } from "../../engine/questions/facts";
 import type { Candidate, NearDuplicate } from "../../engine/types";
@@ -149,7 +154,17 @@ testerRoutes.post("/run", async (c) => {
 });
 
 /** Check the tester's "question by question" request. Answer ids are checked by the question rules themselves. */
-export function parseStepRequest(body: unknown): { path: string; market: Market; chosen: ChosenAnswer[] } | { error: string } {
+export interface StepRequest {
+  path: string;
+  market: Market;
+  chosen: ChosenAnswer[];
+  /** "draft": the saved draft instead of the published list (left out = published) */
+  flow?: "draft";
+  /** Answers by question, applied in the order this list asks them (instead of chosen) */
+  byQuestion?: Record<string, string>;
+}
+
+export function parseStepRequest(body: unknown): StepRequest | { error: string } {
   if (typeof body !== "object" || body === null) return { error: "Send the request as JSON." };
   const b = body as Record<string, unknown>;
   const path = text(b.path, 40);
@@ -166,7 +181,37 @@ export function parseStepRequest(body: unknown): { path: string; market: Market;
     if (!question || !option) return { error: "Each answer needs a question id and an answer id." };
     chosen.push({ question, option });
   }
-  return { path, market: b.market as Market, chosen };
+  const flow = b.flow ?? "live";
+  if (flow !== "live" && flow !== "draft") return { error: 'flow must be "live" or "draft".' };
+  let byQuestion: Record<string, string> | undefined;
+  if (b.byQuestion !== undefined) {
+    if (typeof b.byQuestion !== "object" || b.byQuestion === null || Array.isArray(b.byQuestion)) return { error: "byQuestion must map question ids to answer ids." };
+    if (raw.length) return { error: "Send chosen or byQuestion, not both." };
+    const entries = Object.entries(b.byQuestion as Record<string, unknown>);
+    if (entries.length > MAX_ANSWERS) return { error: `byQuestion can hold at most ${MAX_ANSWERS} answers.` };
+    byQuestion = {};
+    for (const [k, v] of entries) {
+      const question = text(k, 100);
+      const option = text(v, 200);
+      if (!question || !option) return { error: "Each answer needs a question id and an answer id." };
+      byQuestion[question] = option;
+    }
+  }
+  return { path, market: b.market as Market, chosen, ...(flow === "draft" ? { flow } : {}), ...(byQuestion ? { byQuestion } : {}) };
+}
+
+/**
+ * Answers this list won't use: questions it skipped, hid or answered by
+ * itself, or doesn't have. Questions it simply hasn't reached yet aren't
+ * listed (it may ask them later, in its own order).
+ */
+function unusedAnswers(byQuestion: Record<string, string>, chosen: ChosenAnswer[], notOffered: string | undefined, step: ReturnType<typeof nextStep>): string[] {
+  const trail = step.status === "error" ? (step.screen?.trail ?? []) : step.trail;
+  return Object.keys(byQuestion).filter((q) => {
+    if (q === notOffered || chosen.some((c) => c.question === q)) return false;
+    const t = trail.find((x) => x.question === q);
+    return !t || t.outcome === "skipped" || t.outcome === "hidden" || t.outcome === "automatic";
+  });
 }
 
 testerRoutes.post("/step", async (c) => {
@@ -174,8 +219,29 @@ testerRoutes.post("/step", async (c) => {
   if ("error" in parsed) return c.json({ error: "bad_request", message: parsed.error }, 400);
   const started = Date.now();
   const db = c.env.DB;
-  const [published, data] = await Promise.all([getPublishedFlow(db), getFactsData(db)]);
-  const step = nextStep({ flow: published.flow, path: parsed.path, facts: data.facts[parsed.market], chosen: parsed.chosen, enabledPaths: data.settings.enabledPaths });
+  const [published, data, draft] = await Promise.all([getPublishedFlow(db), getFactsData(db), parsed.flow === "draft" ? getDraft(db) : null]);
+  if (parsed.flow === "draft" && !draft?.draft) return c.json({ error: "no_draft", message: "There's no saved draft to try." }, 409);
+  const flow = parsed.flow === "draft" ? draft!.draft!.flow : published.flow;
+  const input = { flow, path: parsed.path, facts: data.facts[parsed.market], enabledPaths: data.settings.enabledPaths };
+
+  // By question: give this list each answer when it asks that question.
+  let chosen = parsed.chosen;
+  let notOffered: { question: string; title: string; option: string } | null = null;
+  if (parsed.byQuestion) {
+    chosen = [];
+    for (let i = 0; i <= MAX_ANSWERS; i++) {
+      const s = nextStep({ ...input, chosen });
+      if (s.status !== "question") break;
+      const want = parsed.byQuestion[s.question.id];
+      if (want === undefined) break;
+      if (!s.question.options.some((o) => o.id === want)) {
+        notOffered = { question: s.question.id, title: s.question.title, option: want };
+        break;
+      }
+      chosen.push({ question: s.question.id, option: want });
+    }
+  }
+  const step = nextStep({ ...input, chosen });
 
   // At the end: what a shopper would get, limited to the kits the questions ended with.
   // The Component path ends with loose parts: they are listed as they are (decision D7).
@@ -200,7 +266,13 @@ testerRoutes.post("/step", async (c) => {
 
   return c.json({
     request: parsed,
-    flow: { version: published.version, source: published.source },
+    flow:
+      parsed.flow === "draft"
+        ? { version: null, source: "draft", revision: draft!.draft!.revision, basedOnVersion: draft!.draft!.basedOnVersion }
+        : { version: published.version, source: published.source },
+    chosen,
+    notOffered,
+    unused: parsed.byQuestion ? unusedAnswers(parsed.byQuestion, chosen, notOffered?.question, step) : [],
     liveImportId: data.liveImportId,
     factsNotes: data.facts[parsed.market].notes,
     step,

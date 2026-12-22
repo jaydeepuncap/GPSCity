@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { Select } from "../components/Select";
 import { ErrorState, Loading, OutsideAdmin } from "../components/states";
 import { apiSend } from "../lib/api";
@@ -11,7 +12,9 @@ import type { Answers, Choices, RunResult } from "./tester/types";
 /** Kit tester (R11): enter a shopper's answers, see the options, reasons and rejections. */
 export function Tester() {
   const choices = useApi<Choices>("/tester/choices");
-  const [view, setView] = useState<"form" | "questions">("form");
+  // "Preview in Kit tester" on the Question flow screen opens ?view=questions&compare=1.
+  const [params] = useSearchParams();
+  const [view, setView] = useState<"form" | "questions">(params.get("view") === "questions" ? "questions" : "form");
   const [run, setRun] = useState<{ kind: "idle" } | { kind: "running" } | { kind: "done"; result: RunResult } | { kind: "error"; message: string }>({ kind: "idle" });
 
   const onRun = (answers: Answers) => {
@@ -46,7 +49,7 @@ export function Tester() {
             />
           </s-section>
           {view === "questions" ? (
-            <QuestionByQuestion />
+            <QuestionByQuestion startCompare={params.get("compare") === "1"} />
           ) : (
             <>
               <s-paragraph>Try any set of shopper answers against today's RAM data and GPS City's products. Assembled kits are shown here even while they're switched off for shoppers.</s-paragraph>

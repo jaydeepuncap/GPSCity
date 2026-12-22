@@ -264,6 +264,61 @@ describe("Kit tester: question by question (made-up data)", () => {
     expect(parseStepRequest({ path: "", market: "US" })).toEqual({ error: "path must be a path name, e.g. device." });
     expect(parseStepRequest({ path: "device", market: "US" })).toEqual({ path: "device", market: "US", chosen: [] });
   });
+
+  /* ---- The live list and the draft side by side (admin screen 9, step 5d) ---- */
+
+  const byQ = (byQuestion: Record<string, string>, flow?: "draft") => api.post("/api/tester/step", { path: "device", market: "US", byQuestion, ...(flow ? { flow } : {}) });
+
+  test("the draft can't be tried when there isn't one", async () => {
+    expect((await byQ({}, "draft")).json).toEqual({ error: "no_draft", message: "There's no saved draft to try." });
+  });
+
+  test("the same answers on both lists: each list uses them in its own order", async () => {
+    // Made-up draft: Exact spot hidden.
+    const draft = structuredClone((await import("../../engine/questions/flow")).defaultFlow());
+    draft.paths[0].questions.find((q) => q.id === "spot")!.shown = false;
+    await local.db
+      .prepare("INSERT INTO question_flow_draft (id, flow_json, based_on_version, revision, updated_by, updated_at) VALUES (1, ?, 1, 3, 'staff-7', 0)")
+      .bind(JSON.stringify(draft))
+      .run();
+    const answers = { model: "phone-11", spot: "car-and-truck--windshield" };
+    const live = (await byQ(answers)).json;
+    expect(live.flow).toEqual({ version: 1, source: "database" });
+    expect(live.chosen).toEqual([
+      { question: "model", option: "phone-11" },
+      { question: "spot", option: "car-and-truck--windshield" },
+    ]);
+    expect(live.step).toMatchObject({ status: "results", kitsLeft: 2 });
+    expect(live).toMatchObject({ notOffered: null, unused: [] });
+
+    const d = (await byQ(answers, "draft")).json;
+    expect(d.flow).toEqual({ version: null, source: "draft", revision: 3, basedOnVersion: 1 });
+    expect(d.chosen).toEqual([{ question: "model", option: "phone-11" }]);
+    expect(d.step).toMatchObject({ status: "results", kitsLeft: 4 });
+    expect(d.unused).toEqual(["spot"]);
+  });
+
+  test("an answer for a question the list hasn't reached yet isn't called unused", async () => {
+    const r = (await byQ({ spot: "car-and-truck--windshield" })).json;
+    expect(r.step).toMatchObject({ status: "question", question: { id: "model" } });
+    expect(r.unused).toEqual([]);
+    expect((await byQ({ colour: "red" })).json.unused).toEqual(["colour"]);
+  });
+
+  test("an answer the list doesn't offer stops there, and says so", async () => {
+    const r = (await byQ({ model: "phone-13" })).json;
+    expect(r.notOffered).toEqual({ question: "model", title: "Select Make and Model of Your Device", option: "phone-13" });
+    expect(r.step).toMatchObject({ status: "question", question: { id: "model" } });
+    await local.db.prepare("DELETE FROM question_flow_draft").run();
+  });
+
+  test("bad comparison requests are refused in plain English", async () => {
+    expect(parseStepRequest({ path: "device", market: "US", flow: "old" })).toEqual({ error: 'flow must be "live" or "draft".' });
+    expect(parseStepRequest({ path: "device", market: "US", byQuestion: ["model"] })).toEqual({ error: "byQuestion must map question ids to answer ids." });
+    expect(parseStepRequest({ path: "device", market: "US", byQuestion: { model: "a" }, chosen: [{ question: "model", option: "a" }] })).toEqual({ error: "Send chosen or byQuestion, not both." });
+    expect(parseStepRequest({ path: "device", market: "US", byQuestion: { model: "" } })).toEqual({ error: "Each answer needs a question id and an answer id." });
+    expect(parseStepRequest({ path: "device", market: "US", flow: "draft", byQuestion: { model: "a" } })).toEqual({ path: "device", market: "US", chosen: [], flow: "draft", byQuestion: { model: "a" } });
+  });
 });
 
 const ramFile = process.env.RAM_FEED_FILE;
