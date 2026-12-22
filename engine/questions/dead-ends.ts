@@ -114,7 +114,7 @@ export function checkDeadEnds(
         }
         if (a.noKits && (a.renamed || a.pinned || a.hidden)) {
           const what = [a.renamed && "wording", a.pinned && "a pin", a.hidden && "a hide"].filter(Boolean).join(", ");
-          findings.push({ level: "warning", path: path.id, question: q.id, text: `${name} has ${what} for "${a.ramValue}", which has no kits right now. RAM may have renamed or removed it.` });
+          findings.push({ level: "warning", path: path.id, question: q.id, text: `${name} has ${what} for "${a.ramValue}". No kit on this path has it right now.` });
         }
       }
     }

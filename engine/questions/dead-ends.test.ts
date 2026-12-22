@@ -124,7 +124,7 @@ describe("the dead-end check (made-up data)", () => {
     expect(r.ok).toBe(true);
     expect(r.findings.map((x) => x.text)).toEqual([
       'Hidden answer "Boat" in "Where will you mount it?" (Where) on the Device path: 2 kits are listed only under it. Shoppers can still reach them through "Not sure / show all".',
-      '"Where will you mount it?" (Where) on the Device path has wording for "Snowmobile", which has no kits right now. RAM may have renamed or removed it.',
+      '"Where will you mount it?" (Where) on the Device path has wording for "Snowmobile". No kit on this path has it right now.',
     ]);
   });
 
