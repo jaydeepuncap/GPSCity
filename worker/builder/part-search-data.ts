@@ -59,6 +59,29 @@ async function getSearchData(db: D1Database, now: number): Promise<SearchData | 
   return cache;
 }
 
+/** Why a part can't be bought online right now ("Call us"), or null when it can. Shared with the cart check. */
+function whyCallUs(data: SearchData, sku: string): string | null {
+  const s = data.sales.get(sku);
+  if (!s || !s.variantIds.length) return `${sku} isn't sold online. Please call us.`;
+  if (s.variantIds.length > 1) return `${sku} can't be added online right now. Please call us.`; // linked twice: staff must choose
+  if (s.availability === "discontinued") return `${sku} is discontinued. Please call us.`;
+  if (s.availability === "special_order" && data.settings.specialOrder === "hide") return `${sku} is special order. Please call us.`;
+  if (data.hidden.has(sku)) return `${sku} isn't sold online. Please call us.`;
+  return null;
+}
+
+/** P11: one part (its exact RAM part number) for the cart, with the same "Call us" rules as search. */
+export async function searchPartForCart(
+  db: D1Database,
+  sku: string,
+  now: number = Date.now(),
+): Promise<{ ok: true; sku: string; variantId: string } | { ok: false; reason: string }> {
+  const data = await getSearchData(db, now);
+  if (!data || !data.info.has(sku)) return { ok: false, reason: `${sku} isn't a part number we know. Please call us.` };
+  const why = whyCallUs(data, sku);
+  return why ? { ok: false, reason: why } : { ok: true, sku, variantId: data.sales.get(sku)!.variantIds[0] };
+}
+
 export interface ShopperSearchResult {
   sku: string;
   title: string;
@@ -97,12 +120,7 @@ export async function searchParts(db: D1Database, query: string, now: number = D
     const info = data.info.get(h.sku)!;
     const s = data.sales.get(h.sku);
     const sold = (s?.variantIds.length ?? 0) > 0;
-    const blocked =
-      !sold ||
-      s!.variantIds.length > 1 || // linked twice: staff must choose
-      s!.availability === "discontinued" ||
-      (s!.availability === "special_order" && data.settings.specialOrder === "hide") ||
-      data.hidden.has(h.sku);
+    const blocked = whyCallUs(data, h.sku) !== null;
     return {
       sku: h.sku,
       title: info.title,

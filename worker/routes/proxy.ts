@@ -1,11 +1,16 @@
 import { Hono } from "hono";
 import type { Context, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import type { HonoEnv } from "../env";
+import type { Env, HonoEnv } from "../env";
 import { verifyAppProxy } from "../lib/app-proxy";
 import { isAllowedShop } from "../lib/shopify";
 import { getFactsData } from "../builder/question-facts-data";
 import { searchParts } from "../builder/part-search-data";
+import { checkCart, parseCartRequest, shopifyLiveVariants, type LiveVariants } from "../builder/cart-check";
+import { makeAdminGql } from "../matching/bulk";
+import { getDb } from "../lib/db";
+import { shops, type ShopRow } from "../lib/schema";
+import { and, eq } from "drizzle-orm";
 import { getPublishedFlow } from "../builder/question-flow-store";
 import { OPTIONS_UNAVAILABLE, otherOptionsFor, toShopperOptions, toShopperStep } from "../builder/shopper-view";
 import { nextStep } from "../../engine/questions/next-step";
@@ -35,7 +40,7 @@ import { parseOptionsRequest, parseStepRequest } from "./tester";
  *   POST /v1/builder/step      next question, or up to 3 kits (P8)
  *   POST /v1/builder/options   "See other options" for one part of a shown kit (P9)
  *   GET  /v1/parts/search?q=   part-number search (P10)
- *   P11  /v1/cart/check        check before add to cart
+ *   POST /v1/cart/check        check before add to cart (P11)
  *   P12  /v1/saved-kits…       saved kits (logged-in customers only)
  *   reserved: /v1/devices/…    Search by Device (OUT OF SCOPE – needs Nil's approval)
  */
@@ -192,6 +197,35 @@ proxyRoutes.get("/v1/parts/search", async (c) => {
   if (q.length !== 1) return c.json({ error: "bad_request", message: "Send one part number as q." }, 400);
   if (q[0].length > MAX_QUERY_CHARS) return c.json({ error: "bad_request", message: `A part number has at most ${MAX_QUERY_CHARS} characters.` }, 400);
   return c.json(await searchParts(c.env.DB, q[0]));
+});
+
+/* ---------------- P11: check before add to cart ---------------- */
+
+/** How the cart check asks Shopify about variants right now. Tests replace `live`. */
+export const cartDeps: { live: (env: Env, shop: ShopRow) => LiveVariants } = {
+  live: (env, shop) => shopifyLiveVariants(makeAdminGql(env, shop)),
+};
+
+/**
+ * Re-check a kit, a swapped kit or a single part on the server and live with
+ * Shopify, just before it goes in the cart. All OK → the exact cart lines;
+ * any problem → no lines at all, each problem named.
+ */
+proxyRoutes.post("/v1/cart/check", async (c) => {
+  if (!(c.req.header("Content-Type") ?? "").toLowerCase().startsWith("application/json")) {
+    return c.json({ error: "bad_request", message: "Send the request as JSON." }, 400);
+  }
+  const parsed = parseCartRequest(await c.req.json().catch(() => null));
+  if ("error" in parsed) return c.json({ error: "bad_request", message: parsed.error }, 400);
+  const domain = c.get("proxy")!.shop;
+  const shop = (await getDb(c.env).query.shops.findFirst({ where: and(eq(shops.isActive, true), eq(shops.domain, domain)) })) as ShopRow | undefined;
+  const live: LiveVariants = shop
+    ? cartDeps.live(c.env, shop)
+    : async () => {
+        throw new Error("the store isn't connected (open the app in the Shopify admin)");
+      };
+  const result = await checkCart(c.env.DB, parsed, live);
+  return c.json(result, !result.ok && result.retry ? 503 : 200);
 });
 
 proxyRoutes.all("*", (c) => refuse(c, 404, "not_found", "Not found."));

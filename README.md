@@ -399,6 +399,7 @@ customer ID comes only from Shopify's signed `logged_in_customer_id`.
 | `GET /v1/builder/paths` | The paths a shopper can start (Device, Vehicle) |
 | `POST /v1/builder/step` | `{ path, market: "US" \| "CA", chosen: [{ question, option }] }` → the next question, or up to 3 kits |
 | `GET /v1/parts/search?q=…` | Part-number search: up to 10 results (exact first, then "starts with"), each with kit or part, sold or not, its cart variant, labels and a "Call us" flag (P10) |
+| `POST /v1/cart/check` | Just before add to cart: `{ kind: "kit" \| "swap" \| "part", … , quantity }` → the exact cart lines, or no lines and each problem named (P11) |
 | `POST /v1/builder/options` | The step's fields plus `kit` and `part` → "See other options": up to 10 parts that can replace that part (P9) |
 
 **Part-number search** (`engine/part-search.ts`, data in
@@ -411,6 +412,17 @@ special orders are hidden; "not found" also says Call us. The search list is
 kept in memory for up to a minute (first search about 2 s, then about 20 ms on
 the full data). The real acceptance examples (tests 8–10) are in the private
 answers file, keys `search.test8`–`search.test10`.
+
+**Check before add to cart** (`worker/builder/cart-check.ts`): the kit, swapped
+kit or part is worked out again on the server from the answers (the browser
+never sends parts or lines), then every variant is checked **live** with
+Shopify (Admin API 2026-10, `nodes` query, `read_products`): it must exist, be
+Active and be available for sale. All OK: plain cart lines (one per part, or one
+for a kit sold as one product) with a hidden `_kit` property naming the kit
+(Uncap's choice). Any problem: no lines at all, each problem named, e.g.
+"ARM-1 is sold out." If Shopify can't be asked, 503 with "Please try again":
+nothing is ever added unchecked. Notes for the theme developer are in
+`docs/handover-developer.md`, Part 5.
 
 **See other options** (`engine/swap.ts`): a replacement must connect, by an
 enabled connection rule, to every part the original connected to; if RAM's data

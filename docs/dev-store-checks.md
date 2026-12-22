@@ -178,6 +178,8 @@ approved. Changed or replayed requests are covered by the automatic tests
 | A.6 | Kit tester → Question by question, answer to the end → **See other options (preview)**: choose a kit and its arm, **Show other options** | A "Preview only" note, then up to 10 arms with "Why it fits" (each join named), or a plain "No other part…" message. Choosing another kit clears the answer | |
 | A.7 | Open `https://<dev store>/apps/ram-builder/v1/parts/search?q=…` with a RAM part number GPS City sells, typed in lower case with spaces instead of dashes and without its final "U" | `"status":"results"`, that part first or among the results, `"callUs":false` and a variant ID | |
 | A.8 | The same with `q=ZZZ-404` | `"status":"not_found"`, `"callUs":true` | |
+| A.9 | In the browser console on the dev store (a developer can do this), `fetch("/apps/ram-builder/v1/cart/check", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({kind:"part", sku:"<a part GPS City sells>"})}).then(r=>r.json())` | `{"ok":true,"lines":[…]}` with that part's variant | |
+| A.10 | Mark that part's Shopify product **Draft** in the dev store, wait a few seconds, repeat A.9 | `"ok":false`, "… is no longer sold." (or "isn't sold online" once the app has heard about the change); then set it back to Active | |
 
 ## Known open items (not failures)
 

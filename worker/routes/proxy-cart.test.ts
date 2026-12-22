@@ -1,0 +1,198 @@
+import { createHmac } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import type { Env } from "../env";
+import worker from "../index";
+import { parseRawQuery, signedString } from "../lib/app-proxy";
+import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { runImport } from "../import/run";
+import { upsertVariantRows } from "../matching/bulk";
+import { clearEngineCache, ENGINE_SETTINGS_KEY } from "../builder/engine-data";
+import { clearFactsCache } from "../builder/question-facts-data";
+import { clearQuestionFlowCache } from "../builder/question-flow-store";
+import { clearPartSearchCache } from "../builder/part-search-data";
+import type { LiveVariant } from "../builder/cart-check";
+import { cartDeps } from "./proxy";
+
+// P11 / acceptance test 12: check before add to cart, through the storefront
+// door and the database, with MADE-UP data. Shopify's live answer is simulated.
+
+const SECRET = "made-up-client-secret";
+const SHOP = "made-up-store.myshopify.com";
+const mf = (key: string, value: unknown) => ({ namespace: key.startsWith("@") ? "variant_attrs" : "ss_context", key: key.replace("@", ""), value });
+const p = (sku: string, n: number, metafields: unknown[]) => ({ handle: sku, title: sku, tags: [], variants: [{ sku, barcode: String(800 + n), price: "1", metafields }] });
+const ball = (size: string, length?: string) => mf("@ball_and_arm", length ? { ball_size: size, socket_arm_length: length } : { ball_size: size });
+const kitFor = (sku: string, n: number, parts: string[]) =>
+  p(sku, n, [mf("solution_type", "Complete kits"), mf("device_make_model", "Phone>Acme>Phone 11"), mf("vehicle", "Car & Truck>Windshield"), mf("mount_function", "Suction Cup"), mf("components", Object.fromEntries(parts.map((x, i) => [x, i])))]);
+const arm = (sku: string, n: number, size: string, length: string) => p(sku, n, [mf("solution_type", "Components"), mf("part_type", "Socket Arm"), ball(size, length)]);
+const products = [
+  kitFor("KIT-1", 1, ["HOLDER-1", "ARM-1", "BASE-1"]),
+  p("HOLDER-1", 2, [mf("solution_type", "Holders"), mf("device_make_model", "Phone>Acme>Phone 11"), ball("B")]),
+  arm("ARM-1", 3, "B", "Short"),
+  p("BASE-1", 4, [mf("solution_type", "Components"), mf("part_type", "Base"), ball("B"), mf("vehicle", "Car & Truck>Windshield"), mf("mount_function", "Suction Cup")]),
+  arm("ARM-2", 5, "B", "Long"),
+  arm("ARM-3", 6, "B", "Medium"),
+  arm("ARM-C", 7, "C", "Medium"),
+  kitFor("KIT-2", 8, ["HOLDER-2", "ARM-2", "BASE-1"]), // not sold as one product: sold as its parts
+  arm("ARM-NOTSOLD", 9, "B", "Medium"),
+  p("HOLDER-2", 10, [mf("solution_type", "Holders"), mf("device_make_model", "Phone>Acme>Phone 11"), ball("B")]),
+];
+const linked = ["KIT-1", "HOLDER-1", "ARM-1", "BASE-1", "ARM-2", "ARM-3", "ARM-C", "HOLDER-2"];
+const gid = (sku: string) => `gid://shopify/ProductVariant/${products.findIndex((x) => x.variants[0].sku === sku) + 1}`;
+const variant = (sku: string) => [gid(sku), gid(sku).replace("ProductVariant", "Product"), `h-${sku}`, sku, "RAM Mount", "ACTIVE", `G-${sku}`, null, sku, null, 1, "30.00", null, null];
+
+function signed(): string {
+  const q = `shop=${SHOP}&logged_in_customer_id=&path_prefix=%2Fapps%2Fram-builder&timestamp=${Math.floor(Date.now() / 1000)}`;
+  return `${q}&signature=${createHmac("sha256", SECRET).update(signedString(parseRawQuery(q)!)).digest("hex")}`;
+}
+
+describe("check before add to cart (made-up data)", () => {
+  let local: LocalDb;
+  let env: Env;
+  let chosen: Array<{ question: string; option: string }> = [];
+  const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+  /** What the simulated Shopify says; anything not listed is for sale. Each call is recorded. */
+  let liveNow: Record<string, Partial<LiveVariant>> = {};
+  let liveCalls: string[][] = [];
+  let shopifyDown = false;
+  const realLive = cartDeps.live;
+
+  const post = async (path: string, body: unknown) => {
+    const res = await worker.fetch(
+      new Request(`https://app.example.test/proxy/v1/${path}?${signed()}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+      env,
+      ctx,
+    );
+    const text = await res.text();
+    return { status: res.status, text, json: JSON.parse(text) };
+  };
+  const check = (body: Record<string, unknown>) => post("cart/check", body);
+  const kit = (over: Record<string, unknown> = {}) => ({ kind: "kit", path: "device", market: "US", chosen, kit: "KIT-1", ...over });
+  const setAssembled = async (mode: string) => {
+    await local.db
+      .prepare("INSERT INTO settings (key, value_json, updated_by, updated_at) VALUES (?, ?, 'test', 0) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json")
+      .bind(ENGINE_SETTINGS_KEY, JSON.stringify({ assembledKits: mode }))
+      .run();
+    clearEngineCache();
+    clearFactsCache();
+    clearPartSearchCache();
+  };
+
+  beforeAll(async () => {
+    local = await openLocalDb();
+    clearEngineCache();
+    clearFactsCache();
+    clearQuestionFlowCache();
+    clearPartSearchCache();
+    env = { DB: local.db, SHOPIFY_API_SECRET: SECRET, ALLOWED_SHOP_DOMAIN: SHOP } as unknown as Env;
+    await upsertVariantRows(local.db, linked.map(variant) as never, Date.now());
+    const feedText = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: products.length }, products });
+    expect((await runImport(local.db, new Response(feedText).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" })).status).toBe("live");
+    await local.db.prepare("INSERT INTO shops (id, domain, access_token) VALUES ('1', ?, 'v1:made-up')").bind(SHOP).run();
+    cartDeps.live = () => async (ids) => {
+      liveCalls.push(ids);
+      if (shopifyDown) throw new Error("made-up network failure");
+      return new Map(ids.map((id) => [id, { exists: true, active: true, availableForSale: true, ...liveNow[id] }]));
+    };
+    for (let i = 0; i < 10; i++) {
+      const s = await post("builder/step", { path: "device", market: "US", chosen });
+      if (s.json.status !== "question") {
+        expect(s.json.kits.map((k: any) => k.sku)).toEqual(["KIT-1", "KIT-2"]);
+        break;
+      }
+      chosen = [...chosen, { question: s.json.question.id, option: s.json.question.options[0].id }];
+    }
+  }, 60_000);
+  afterEach(() => {
+    liveNow = {};
+    liveCalls = [];
+    shopifyDown = false;
+  });
+  afterAll(async () => {
+    cartDeps.live = realLive;
+    await local?.close();
+    clearEngineCache();
+    clearFactsCache();
+    clearQuestionFlowCache();
+    clearPartSearchCache();
+  });
+
+  test("a kit sold as one product: one plain cart line with the hidden _kit label; Shopify asked once, live", async () => {
+    const r = await check(kit({ quantity: 2 }));
+    expect(r.json).toEqual({ ok: true, lines: [{ id: 1, variantId: gid("KIT-1"), sku: "KIT-1", quantity: 2, properties: { _kit: "KIT-1" } }] });
+    expect(liveCalls).toEqual([[gid("KIT-1")]]);
+  });
+
+  test("a kit sold as its parts: one line per part, all with the same _kit label", async () => {
+    const r = await check(kit({ kit: "KIT-2" }));
+    expect(r.json.ok).toBe(true);
+    expect(r.json.lines.map((l: any) => `${l.sku} ×${l.quantity} ${l.properties._kit}`)).toEqual(["HOLDER-2 ×1 KIT-2", "ARM-2 ×1 KIT-2", "BASE-1 ×1 KIT-2"]);
+    expect(liveCalls).toHaveLength(1);
+  });
+
+  test("acceptance test 12: one part sold out → named, and no partial kit", async () => {
+    liveNow = { [gid("ARM-2")]: { availableForSale: false } };
+    const r = await check(kit({ kit: "KIT-2" }));
+    expect(r.json).toEqual({ ok: false, problems: [{ sku: "ARM-2", reason: "ARM-2 is sold out." }], message: "ARM-2 is sold out. Nothing was added to your cart." });
+    expect(r.text).not.toContain('"lines"');
+  });
+
+  test("a product made Draft (or deleted) in Shopify since the last update: 'no longer sold'", async () => {
+    liveNow = { [gid("HOLDER-2")]: { active: false }, [gid("BASE-1")]: { exists: false } };
+    const r = await check(kit({ kit: "KIT-2" }));
+    expect(r.json.problems).toEqual([
+      { sku: "HOLDER-2", reason: "HOLDER-2 is no longer sold." },
+      { sku: "BASE-1", reason: "BASE-1 is no longer sold." },
+    ]);
+  });
+
+  test("the kit is worked out again from the answers: a kit not offered for them is refused; the browser can't send lines", async () => {
+    const r = await check(kit({ kit: "KIT-9" }));
+    expect(r.json).toEqual({
+      ok: false,
+      problems: [{ sku: "KIT-9", reason: "This is no longer offered for these answers. Please look at your results again." }],
+      message: "This is no longer offered for these answers. Please look at your results again.",
+    });
+    expect((await check({ ...kit(), lines: [{ variantId: gid("ARM-C") }] })).json.message).toBe("Unknown field: lines.");
+    expect(liveCalls).toEqual([]); // nothing to ask Shopify about
+  });
+
+  test("a swapped kit: only while other options are shown to shoppers, and only a real option", async () => {
+    const swap = { kind: "swap", path: "device", market: "US", chosen, kit: "KIT-1", part: "ARM-1", replacement: "ARM-3" };
+    expect((await check(swap)).json.message).toBe("Other options aren't available yet.");
+    await setAssembled("live");
+    const r = await check(swap);
+    expect(r.json.lines.map((l: any) => l.sku)).toEqual(["HOLDER-1", "ARM-3", "BASE-1"]);
+    expect(r.json.lines[0].properties).toEqual({ _kit: "KIT-1 with ARM-3 instead of ARM-1" });
+    expect((await check({ ...swap, replacement: "ARM-C" })).json.problems[0].sku).toBe("ARM-C"); // doesn't connect: never an option
+    await setAssembled("tester_only");
+  });
+
+  test("a part from search: one line without a _kit label; Call us rules as in search", async () => {
+    expect((await check({ kind: "part", sku: "ARM-3" })).json).toEqual({ ok: true, lines: [{ id: 6, variantId: gid("ARM-3"), sku: "ARM-3", quantity: 1 }] });
+    expect((await check({ kind: "part", sku: "ARM-NOTSOLD" })).json.message).toBe("ARM-NOTSOLD isn't sold online. Please call us.");
+    expect((await check({ kind: "part", sku: "ZZZ-1" })).json.message).toBe("ZZZ-1 isn't a part number we know. Please call us.");
+  });
+
+  test("Shopify can't be asked: 'try again', nothing added unchecked", async () => {
+    shopifyDown = true;
+    const r = await check(kit());
+    expect([r.status, r.json]).toEqual([503, { ok: false, problems: [], message: "We couldn't check the stock just now. Please try again.", retry: true }]);
+  });
+
+  test("the store isn't connected: 'try again'", async () => {
+    await local.db.prepare("UPDATE shops SET is_active = 0").run();
+    const r = await check(kit());
+    expect([r.status, r.json.retry]).toEqual([503, true]);
+    await local.db.prepare("UPDATE shops SET is_active = 1").run();
+  });
+
+  test("bad requests are refused in plain English", async () => {
+    const bad = async (body: unknown) => (await check(body as Record<string, unknown>)).json.message;
+    expect(await bad({ kind: "everything" })).toBe('kind must be "kit", "swap" or "part".');
+    expect(await bad(kit({ quantity: 11 }))).toBe("quantity must be a whole number from 1 to 10.");
+    expect(await bad(kit({ quantity: 1.5 }))).toBe("quantity must be a whole number from 1 to 10.");
+    expect(await bad(kit({ kit: "" }))).toBe("Say which kit (kit).");
+    expect(await bad({ kind: "swap", path: "device", market: "US", chosen, kit: "KIT-1" })).toBe("Say which part is swapped (part) and for what (replacement).");
+    expect(await bad({ kind: "part", sku: "ARM-3", price: 1 })).toBe("Unknown field: price.");
+  });
+});

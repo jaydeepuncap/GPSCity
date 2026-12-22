@@ -333,6 +333,24 @@ answer to make it pass without Uncap's OK.
 - Question flow wording in other languages (English only today).
 - Product images.
 
+**For whoever builds the storefront screens later (theme code, out of scope here)**
+The app gives the screens everything through `/apps/ram-builder/v1/…` (see the
+README, "Storefront door"). Adding to the cart:
+1. Just before adding, call `POST /v1/cart/check` with the kit (or swap, or
+   part). Add **only** the `lines` it returns, and only when `"ok": true`.
+   Otherwise show its `message` (it names each problem; nothing is added).
+   With `"retry": true`, Shopify couldn't be asked: offer "Try again".
+2. Add all lines in **one** `/cart/add.js` request (`items: [{ id, quantity,
+   properties }]`), as Shopify's Cart API describes
+   (https://shopify.dev/docs/api/ajax/reference/cart). Shopify's docs say that
+   when stock runs short it adds **only what's available** and answers 422; on
+   a 422, read the cart and remove that kit's lines (same `_kit` value) so no
+   partial kit is left, then show the message.
+3. The `_kit` property is "private": hidden at checkout, shown on the order in
+   the Shopify admin. The theme's own cart page must hide properties starting
+   with "_" (Shopify's docs: "you must modify the theme's codebase").
+4. Prices always come from Shopify on the storefront; the app never sends one.
+
 **Never**
 - Commit RAM's feed, GPS City's product files or anything made from them. The
   repository is public; `.gitignore` refuses these files, and
