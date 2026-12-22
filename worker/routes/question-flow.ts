@@ -12,6 +12,10 @@
 //                                 → RAM part types per component group in the
 //                                   draft (or live list), with parts GPS City
 //                                   sells, and the part types in no group
+//   POST /api/question-flow/check → the dead-end check on the draft (or the
+//                                   live list): every path and answer walked
+//                                   with the shoppers' rules; what blocks
+//                                   publishing and what only needs a look
 //   PUT /api/question-flow/draft  → save the draft: { flow, expectedRevision }.
 //                                   Checked first (plain-English problems, nothing
 //                                   saved); refused if someone saved a newer draft.
@@ -26,6 +30,9 @@ import { getFactsData } from "../builder/question-facts-data";
 import { getLiveImportId } from "../import/write";
 import { adminAnswers, pageAnswers } from "../../engine/questions/answers";
 import { componentMap } from "../../engine/questions/component-map";
+import { checkDeadEnds } from "../../engine/questions/dead-ends";
+import { ENGINE_SETTINGS_KEY, mergeSettings, setting } from "../builder/engine-data";
+import type { EngineSettings } from "../../engine/types";
 import type { FactId } from "../../engine/questions/flow";
 import type { Market } from "../../engine/types";
 
@@ -128,4 +135,18 @@ questionFlowRoutes.get("/component-types", async (c) => {
   const [live, draft, data] = await Promise.all([getPublishedFlow(db), getDraft(db), getFactsData(db)]);
   const flow = draft.draft?.flow ?? live.flow;
   return c.json({ from: draft.draft ? "draft" : "live", market, ...componentMap(flow, data.facts[market]) });
+});
+
+questionFlowRoutes.post("/check", async (c) => {
+  const db = c.env.DB;
+  const t0 = Date.now();
+  const [live, draft, data, settings] = await Promise.all([
+    getPublishedFlow(db),
+    getDraft(db),
+    getFactsData(db),
+    setting<Partial<EngineSettings>>(db, ENGINE_SETTINGS_KEY).then(mergeSettings),
+  ]);
+  const flow = draft.draft?.flow ?? live.flow;
+  const report = checkDeadEnds(flow, data.facts.US, settings.enabledPaths);
+  return c.json({ from: draft.draft ? "draft" : "live", draftRevision: draft.revision, market: "US", ...report, tookMs: Date.now() - t0 });
 });

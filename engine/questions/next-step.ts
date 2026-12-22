@@ -230,19 +230,38 @@ function matchingDevices(kit: KitFacts, st: State, ctx: Ctx, ignore?: keyof Stat
   });
 }
 
+/** A kit's vehicle entries, with their comparison values worked out once (some kits fit thousands of vehicles). */
+interface PrepVehicle {
+  v: KitFacts["vehicles"][number];
+  make: string;
+  model: string;
+  whole: boolean;
+}
+const prepVehicleCache = new WeakMap<KitFacts, PrepVehicle[]>();
+function prepVehicles(kit: KitFacts): PrepVehicle[] {
+  let out = prepVehicleCache.get(kit);
+  if (!out) {
+    out = kit.vehicles.map((v) => ({ v, make: canon(v.make), model: canon(v.model), whole: WHOLE_BRAND.test(v.model.trim()) }));
+    prepVehicleCache.set(kit, out);
+  }
+  return out;
+}
+function vehicleOk(p: PrepVehicle, st: State, ignore?: keyof State["vehicle"]): boolean {
+  const v = p.v;
+  if (v.yearFrom === null || v.yearTo === null) return false; // no year: can't match a Year answer (never guessed)
+  if (st.vehicle.year !== undefined && ignore !== "year" && (st.vehicle.year < v.yearFrom || st.vehicle.year > v.yearTo)) return false;
+  if (st.vehicle.make !== undefined && ignore !== "make" && p.make !== st.vehicle.make) return false;
+  if (st.vehicle.model !== undefined && ignore !== "model") {
+    const m = st.vehicle.model;
+    if (m.startsWith("*")) return p.model === m.slice(1);
+    if (p.model !== m && !p.whole) return false;
+  }
+  return true;
+}
 function vehicleEntries(kit: KitFacts, st: State, ignore?: keyof State["vehicle"]) {
-  return kit.vehicles.filter((v) => {
-    if (v.yearFrom === null || v.yearTo === null) return false; // no year: can't match a Year answer (never guessed)
-    if (st.vehicle.year !== undefined && ignore !== "year" && (st.vehicle.year < v.yearFrom || st.vehicle.year > v.yearTo)) return false;
-    if (st.vehicle.make !== undefined && ignore !== "make" && canon(v.make) !== st.vehicle.make) return false;
-    if (st.vehicle.model !== undefined && ignore !== "model") {
-      const m = st.vehicle.model;
-      const entry = canon(v.model);
-      if (m.startsWith("*")) return entry === m.slice(1);
-      if (entry !== m && !WHOLE_BRAND.test(v.model.trim())) return false;
-    }
-    return true;
-  });
+  return prepVehicles(kit)
+    .filter((p) => vehicleOk(p, st, ignore))
+    .map((p) => p.v);
 }
 
 function hiddenForDevices(kit: KitFacts, devices: PrepDevice[], ctx: Ctx): boolean {
@@ -273,7 +292,7 @@ function matches(item: Item, st: State, ctx: Ctx): boolean {
     if (!typeKeys(k.deviceTypes, ctx, sameAsFor(ctx, "device.type")).includes(st.vehicleDeviceType)) return false;
   }
   if (st.vehicle.year !== undefined || st.vehicle.make !== undefined || st.vehicle.model !== undefined) {
-    if (!vehicleEntries(k, st).length) return false;
+    if (!prepVehicles(k).some((p) => vehicleOk(p, st))) return false;
   }
   if (st.area !== undefined && !k.locations.some((l) => canon(mapped(l.area, sameAsFor(ctx, "location.area"))) === st.area)) return false;
   if (st.spot !== undefined) {
@@ -800,73 +819,42 @@ export function nextStep(input: StepInput): StepResult {
   }
 
   const questions = path.questions;
-  for (let qi = 0; qi < questions.length; qi++) {
-    const q = questions[qi];
-    const title = q.title.en;
-
-    if (!q.shown) {
-      trail.push({ question: q.id, title, outcome: "hidden", reason: "Hidden on the Question flow screen." });
-      continue;
+  let qi = 0;
+  for (;;) {
+    const a = advance(questions, qi, items, st, ctx, stopAt);
+    // Questions passed without asking: an answer sent for one of them no longer applies.
+    for (const ev of a.passed) {
+      if (ev.outcome !== "hidden" && used < input.chosen.length && input.chosen[used].question === ev.question) {
+        return err("answer_no_longer_available", ev.outcome === "skipped" ? `"${ev.title}" is no longer asked for these answers.` : `"${ev.title}" is now answered automatically.`, screenBefore(used));
+      }
+      trail.push(ev);
+      if (ev.outcome === "automatic") breadcrumb.push(ev.crumb!);
     }
+    for (const ev of a.passed) delete (ev as { crumb?: Crumb }).crumb;
+    items = a.items;
+    st = a.st;
 
-    // Rule 5: stop early.
-    if (items.length === 0 || (stopAt > 0 && items.length <= stopAt)) {
-      for (const rest of questions.slice(qi)) {
+    if (a.kind === "stop") {
+      // Rule 5: stop early.
+      for (const rest of questions.slice(a.qi)) {
         trail.push({ question: rest.id, title: rest.title.en, outcome: rest.shown ? "not_reached" : "hidden", reason: rest.shown ? "The questions stopped earlier." : "Hidden on the Question flow screen." });
       }
       if (used < input.chosen.length) {
         return err("answer_no_longer_available", "Some answers no longer apply: the list was shortened.", screenBefore(used));
       }
-      const reason = items.length === 0 ? "No kits are left." : `Only ${items.length} kit${items.length === 1 ? " is" : "s are"} left (stop at ${stopAt} or fewer).`;
-      return finish<ResultsStep>({ status: "results", reason });
+      return finish<ResultsStep>({ status: "results", reason: a.reason });
     }
-
-    const built = buildOptions(q, items, st, ctx);
-    const kitsBefore = items.length;
-    const offered = [...built.options, ...(built.notSure ? [built.notSure] : [])];
-
-    // Rule 4: skip a question nobody has information for, or that changes nothing.
-    let skipReason: string | null = null;
-    if (!built.anyValue) {
-      skipReason =
-        items.length === 1
-          ? `The kit left doesn't have "${FACTS[q.uses].name}" in RAM's data.`
-          : `None of the ${items.length} kits left has "${FACTS[q.uses].name}" in RAM's data.`;
-    }
-    else if (offered.length === 0) skipReason = "Every answer is hidden on the Question flow screen.";
-    else if (!CHAIN_FACTS.has(q.uses) && offered.length > 1 && offered.every((o) => o.kits === items.length)) {
-      skipReason = `Every answer leaves the same ${items.length} kits, so asking wouldn't change anything.`;
-    }
-    if (skipReason) {
-      trail.push({ question: q.id, title, outcome: "skipped", reason: skipReason, kitsBefore });
-      if (used < input.chosen.length && input.chosen[used].question === q.id) {
-        return err("answer_no_longer_available", `"${title}" is no longer asked for these answers.`, screenBefore(used));
-      }
-      continue;
-    }
-
-    // Rule 4: only one answer possible → select it automatically.
-    if (offered.length === 1 && q.autoSelect) {
-      const o = offered[0];
-      const reason =
-        o.kits === items.length
-          ? `Only one answer is possible: "${o.label}" (all ${items.length} kits).`
-          : `Only one answer has kits: "${o.label}" (${o.kits} of ${items.length} kits).`;
-      if (used < input.chosen.length && input.chosen[used].question === q.id) {
-        return err("answer_no_longer_available", `"${title}" is now answered automatically.`, screenBefore(used));
-      }
-      st = apply(st, q.uses, o, ctx);
-      items = o.items.filter((it) => matches(it, st, ctx));
-      breadcrumb.push({ question: q.id, questionTitle: title, option: o.id, label: o.label, automatic: true });
-      trail.push({ question: q.id, title, outcome: "automatic", reason, answer: o.label, options: offered.map(publicOption), kitsBefore });
-      continue;
-    }
+    if (a.kind === "end") break;
 
     // Rules 2 and 3: ask it.
+    const q = a.q;
+    const title = q.title.en;
+    const offered = a.offered;
+    const kitsBefore = items.length;
     const answer = input.chosen[used];
     if (!answer) {
       trail.push({ question: q.id, title, outcome: "asked", options: offered.map(publicOption), kitsBefore });
-      for (const rest of questions.slice(qi + 1)) {
+      for (const rest of questions.slice(a.qi + 1)) {
         trail.push({ question: rest.id, title: rest.title.en, outcome: rest.shown ? "not_reached" : "hidden", reason: rest.shown ? "Waiting for the answer above." : "Hidden on the Question flow screen." });
       }
       return finish<QuestionStep>({
@@ -889,6 +877,7 @@ export function nextStep(input: StepInput): StepResult {
     items = chosenOpt.items.filter((it) => matches(it, st, ctx));
     breadcrumb.push({ question: q.id, questionTitle: title, option: chosenOpt.id, label: chosenOpt.label, automatic: false });
     trail.push({ question: q.id, title, outcome: "asked", answer: chosenOpt.label, options: offered.map(publicOption), kitsBefore });
+    qi = a.qi + 1;
   }
 
   if (used < input.chosen.length) {
@@ -897,4 +886,152 @@ export function nextStep(input: StepInput): StepResult {
   return finish<ResultsStep>({ status: "results", reason: "Every question has been answered." });
 }
 
+/* ---------------- The rules between two asked questions (shared by shoppers and the dead-end walk) ---------------- */
+
+type Passed = TrailStep & { crumb?: Crumb };
+type Advanced =
+  | { kind: "ask"; qi: number; q: FlowQuestion; offered: BuiltOption[]; passed: Passed[]; items: Item[]; st: State }
+  | { kind: "stop"; qi: number; reason: string; passed: Passed[]; items: Item[]; st: State }
+  | { kind: "end"; passed: Passed[]; items: Item[]; st: State };
+
+/**
+ * From question qi on: pass hidden questions, stop early (rule 5), skip
+ * questions nobody has information for or that change nothing (rule 4), and
+ * select single answers automatically (rule 4), until a question must be
+ * asked, the questions stop, or they run out.
+ */
+function advance(questions: FlowQuestion[], from: number, items: Item[], st: State, ctx: Ctx, stopAt: number): Advanced {
+  const passed: Passed[] = [];
+  for (let qi = from; qi < questions.length; qi++) {
+    const q = questions[qi];
+    const title = q.title.en;
+
+    if (!q.shown) {
+      passed.push({ question: q.id, title, outcome: "hidden", reason: "Hidden on the Question flow screen." });
+      continue;
+    }
+
+    // Rule 5: stop early.
+    if (items.length === 0 || (stopAt > 0 && items.length <= stopAt)) {
+      const reason = items.length === 0 ? "No kits are left." : `Only ${items.length} kit${items.length === 1 ? " is" : "s are"} left (stop at ${stopAt} or fewer).`;
+      return { kind: "stop", qi, reason, passed, items, st };
+    }
+
+    const built = buildOptions(q, items, st, ctx);
+    const kitsBefore = items.length;
+    const offered = [...built.options, ...(built.notSure ? [built.notSure] : [])];
+
+    // Rule 4: skip a question nobody has information for, or that changes nothing.
+    let skipReason: string | null = null;
+    if (!built.anyValue) {
+      skipReason =
+        items.length === 1
+          ? `The kit left doesn't have "${FACTS[q.uses].name}" in RAM's data.`
+          : `None of the ${items.length} kits left has "${FACTS[q.uses].name}" in RAM's data.`;
+    } else if (offered.length === 0) skipReason = ALL_HIDDEN;
+    else if (!CHAIN_FACTS.has(q.uses) && offered.length > 1 && offered.every((o) => o.kits === items.length)) {
+      skipReason = `Every answer leaves the same ${items.length} kits, so asking wouldn't change anything.`;
+    }
+    if (skipReason) {
+      passed.push({ question: q.id, title, outcome: "skipped", reason: skipReason, kitsBefore });
+      continue;
+    }
+
+    // Rule 4: only one answer possible → select it automatically.
+    if (offered.length === 1 && q.autoSelect) {
+      const o = offered[0];
+      const reason =
+        o.kits === items.length
+          ? `Only one answer is possible: "${o.label}" (all ${items.length} kits).`
+          : `Only one answer has kits: "${o.label}" (${o.kits} of ${items.length} kits).`;
+      st = apply(st, q.uses, o, ctx);
+      items = o.items.filter((it) => matches(it, st, ctx));
+      passed.push({
+        question: q.id,
+        title,
+        outcome: "automatic",
+        reason,
+        answer: o.label,
+        options: offered.map(publicOption),
+        kitsBefore,
+        crumb: { question: q.id, questionTitle: title, option: o.id, label: o.label, automatic: true },
+      });
+      continue;
+    }
+
+    return { kind: "ask", qi, q, offered, passed, items, st };
+  }
+  return { kind: "end", passed, items, st };
+}
+
+/** The skip reason when every answer with kits is hidden (the live flow's safety net). */
+const ALL_HIDDEN = "Every answer is hidden on the Question flow screen.";
+
 const publicOption = (o: BuiltOption): StepOption => ({ id: o.id, label: o.label, kits: o.kits });
+
+/* ---------------- Walking every answer (the dead-end check) ---------------- */
+
+export interface WalkEvents {
+  /** A question shoppers are asked. `trail` is the answers that lead there ("Make: Apple"). */
+  screen?(e: { question: string; title: string; options: number; kits: number; trail: string[] }): void;
+  /** Where the questions end: the kits (or parts) shoppers would see */
+  results?(e: { skus: string[]; trail: string[] }): void;
+  /** A question passed by the live flow's safety net: kits are left, but every answer with kits is hidden */
+  allHidden?(e: { question: string; title: string; kits: number; trail: string[] }): void;
+}
+
+export interface WalkSummary {
+  screens: number;
+  results: number;
+  /** Stopped at maxScreens before every answer was tried */
+  truncated: boolean;
+}
+
+/**
+ * Try every answer of every screen on one path, with the same rules shoppers
+ * get (each screen continues from the one before instead of starting over).
+ * Null when the path doesn't exist.
+ */
+export function walkFlow(flow: QuestionFlow, pathId: string, facts: FactsList, events: WalkEvents, maxScreens = 2_000_000): WalkSummary | null {
+  const path = flow.paths.find((p) => p.id === pathId);
+  if (!path) return null;
+  const ctx = makeCtx(flow, path, facts);
+  const componentPath = path.questions.some((q) => q.uses.startsWith("component."));
+  const stopAt = flow.settings.stopAtKits;
+  const questions = path.questions;
+  const trail: string[] = [];
+  const sum: WalkSummary = { screens: 0, results: 0, truncated: false };
+
+  const go = (qi: number, items: Item[], st: State) => {
+    if (sum.screens >= maxScreens) {
+      sum.truncated = true;
+      return;
+    }
+    const a = advance(questions, qi, items, st, ctx, stopAt);
+    let pushed = 0;
+    for (const ev of a.passed) {
+      if (ev.outcome === "skipped" && ev.reason === ALL_HIDDEN) events.allHidden?.({ question: ev.question, title: ev.title, kits: ev.kitsBefore ?? 0, trail: [...trail] });
+      if (ev.outcome === "automatic") {
+        trail.push(`${ev.title}: ${ev.answer}`);
+        pushed++;
+      }
+    }
+    if (a.kind === "ask") {
+      sum.screens++;
+      events.screen?.({ question: a.q.id, title: a.q.title.en, options: a.offered.length, kits: a.items.length, trail: [...trail] });
+      for (const o of a.offered) {
+        const st2 = apply(a.st, a.q.uses, o, ctx);
+        trail.push(`${a.q.title.en}: ${o.label}`);
+        go(a.qi + 1, o.items.filter((it) => matches(it, st2, ctx)), st2);
+        trail.pop();
+        if (sum.truncated) break;
+      }
+    } else {
+      sum.results++;
+      events.results?.({ skus: a.items.map((i) => i.sku), trail: [...trail] });
+    }
+    trail.length -= pushed;
+  };
+  go(0, componentPath ? [...facts.components] : [...facts.kits], { dev: {}, vehicle: {}, component: {} });
+  return sum;
+}

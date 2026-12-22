@@ -213,6 +213,27 @@ describe("answers of one question (made-up import)", () => {
     await local.db.prepare("DELETE FROM settings WHERE key = 'engine_settings'").run();
   });
 
+  test("the dead-end check: the live list passes; a draft hiding every place without Not sure is blocked", async () => {
+    let r = await call("POST", "/api/question-flow/check");
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ from: "live", market: "US", ok: true, findings: [] });
+    expect(r.json.walks.map((w: any) => [w.path, w.on])).toEqual([
+      ["device", true],
+      ["vehicle", true],
+      ["component", false],
+    ]);
+    const f = defaultFlow();
+    const where = f.paths[0].questions.find((q) => q.id === "where")!;
+    where.answers.hidden = ["Car & Truck", "Boat"];
+    where.notSure = false;
+    f.settings.stopAtKits = 0; // only 3 kits here: with "stop at 3" Where is never reached
+    expect((await call("PUT", "/api/question-flow/draft", { flow: f, expectedRevision: 0 })).status).toBe(200);
+    r = await call("POST", "/api/question-flow/check");
+    expect(r.json).toMatchObject({ from: "draft", draftRevision: 1, ok: false });
+    expect(r.json.findings[0]).toMatchObject({ level: "blocker", path: "device", question: "where" });
+    await local.db.prepare("DELETE FROM question_flow_draft").run();
+  });
+
   test("bad requests are refused in plain English", async () => {
     expect((await call("GET", "/api/question-flow/answers?path=device&question=colour")).json).toEqual({ error: "not_found", message: 'There\'s no question "colour" on the "device" path.' });
     expect((await call("GET", "/api/question-flow/answers?path=device&question=where&market=UK")).status).toBe(400);
