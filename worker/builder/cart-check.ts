@@ -33,7 +33,7 @@ export function parseCartRequest(body: unknown): CartRequest | { error: string }
   if (typeof body !== "object" || body === null || Array.isArray(body)) return { error: "Send the request as JSON." };
   const b = body as Record<string, unknown>;
   const kind = b.kind as CartRequest["kind"];
-  if (!(kind in KEYS)) return { error: 'kind must be "kit", "swap" or "part".' };
+  if (typeof kind !== "string" || !Object.hasOwn(KEYS, kind)) return { error: 'kind must be "kit", "swap" or "part".' };
   const extra = Object.keys(b).find((k) => !KEYS[kind].includes(k));
   if (extra) return { error: `Unknown field: ${extra.slice(0, 40)}.` };
   const quantity = b.quantity ?? 1;

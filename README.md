@@ -390,7 +390,10 @@ Shoppers reach the app on GPS City's own site at `/apps/ram-builder/…` (staff
 can rename it in Shopify). Shopify signs each request and forwards it to the
 Worker's `/proxy/…` (`worker/routes/proxy.ts`). Every request is checked first:
 Shopify's signature (`worker/lib/app-proxy.ts`, Shopify's documented steps),
-GPS City's store only, sizes, and 60 requests a minute per shopper. The
+GPS City's store only, sizes, and speed limits: 60 requests a minute per
+shopper (the address Shopify reports, the last one it writes in
+`X-Forwarded-For`) and per signed request, and 20 checks before add to cart a
+minute per shopper. The
 customer ID comes only from Shopify's signed `logged_in_customer_id`.
 
 | Address | What it answers |

@@ -354,21 +354,20 @@ answer to make it pass without Uncap's OK.
   **decision 11** (is a product sold in Canada?). Until then the Builder doesn't
   check the market, and Overview says so.
 
-**Security review (P14), findings waiting for Uncap's OK to fix**
-1. *Likely:* the storefront speed limit trusts the first `X-Forwarded-For`
-   address, and a signed address can be reused for 90 seconds straight against
-   the Worker's own address, so one caller can get many speed-limit buckets;
-   each cart check asks Shopify once. Fix: count by signature too, lower limit
-   for `/v1/cart/check`. *Needs checking on the dev store:* whether Shopify
-   adds to or replaces that header.
-2. *Certain:* `scripts/check-deploy-config.mjs` doesn't run when the project
-   folder's path has a space in it (the deploy then goes ahead unchecked).
-   One-line fix (`pathToFileURL`).
-3. *Certain:* `/v1/cart/check` with `kind` set to e.g. `"toString"` answers a
-   general error (500) instead of the plain 400. Nothing leaks. One-line fix
-   (`Object.hasOwn`).
-4. *Certain, low:* staff hides reach the Builder, search and the cart check
-   within a minute, not at once (each Worker copy keeps data for 60 seconds).
+**Security review (P14)**
+Fixed, with tests (Uncap's OK):
+1. Storefront speed limits: the shopper's address is the last entry Shopify
+   wrote in `X-Forwarded-For` (not the first, which a shopper can fake); one
+   signed request address is capped too; the check before add to cart has its
+   own limit (`PROXY_CART_LIMIT`, 20 a minute per shopper, `wrangler.toml`).
+   *Needs checking on the dev store:* that Shopify's own entry is where the
+   code expects it (dev-store check A.11).
+2. The deploy check now runs whatever the project folder is called.
+3. `/v1/cart/check` answers odd `kind` values with the plain 400.
+
+Left as it is (Uncap's choice): staff hides reach the Builder, search and the
+cart check within a minute, not at once (each Worker copy keeps data for 60
+seconds).
 
 **Not built (OUT OF SCOPE, each needs Uncap's approval first)**
 - The storefront screens (theme code). The app's storefront door

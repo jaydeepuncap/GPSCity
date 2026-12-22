@@ -41,6 +41,8 @@ export interface Env {
   // P7: Cloudflare's rate limit for storefront (app proxy) requests (wrangler.toml
   // [[ratelimits]]). Approximate, counted per Cloudflare location.
   PROXY_RATE_LIMIT?: RateLimit;
+  // Security review fix: a lower limit for the check before add to cart.
+  PROXY_CART_LIMIT?: RateLimit;
 }
 
 export type HonoEnv = {

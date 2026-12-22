@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -90,5 +90,24 @@ describe("this repository today", () => {
     // Stays true after the real dev app ID is filled in.
     expect(run("shopify-dev", process.cwd()).out).not.toContain("share ONE app ID");
     expect(run("shopify-prod", process.cwd()).out).not.toContain("share ONE app ID");
+  });
+});
+
+describe("deploy check: runs whatever the folder is called (security fix)", () => {
+  test("a project folder with a space in its name still stops a bad release", () => {
+    const d = folder({ dev: app("same0000000000000000000000000000"), prod: app("same0000000000000000000000000000") });
+    const spaced = join(d, "My Projects", "scripts");
+    mkdirSync(spaced, { recursive: true });
+    copyFileSync(SCRIPT, join(spaced, "check-deploy-config.mjs"));
+    let status = 0;
+    let out = "";
+    try {
+      execFileSync("node", [join(spaced, "check-deploy-config.mjs"), "shopify-dev", "--root", d], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    } catch (err) {
+      status = (err as { status: number }).status;
+      out = (err as { stderr: string }).stderr;
+    }
+    expect(status).toBe(1);
+    expect(out).toContain("share ONE app ID");
   });
 });

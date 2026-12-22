@@ -189,6 +189,8 @@ describe("check before add to cart (made-up data)", () => {
   test("bad requests are refused in plain English", async () => {
     const bad = async (body: unknown) => (await check(body as Record<string, unknown>)).json.message;
     expect(await bad({ kind: "everything" })).toBe('kind must be "kit", "swap" or "part".');
+    for (const odd of ["toString", "constructor", "__proto__", "hasOwnProperty"]) expect(await bad({ kind: odd })).toBe('kind must be "kit", "swap" or "part".'); // security fix
+    expect(await bad({ kind: 1 })).toBe('kind must be "kit", "swap" or "part".');
     expect(await bad(kit({ quantity: 11 }))).toBe("quantity must be a whole number from 1 to 10.");
     expect(await bad(kit({ quantity: 1.5 }))).toBe("quantity must be a whole number from 1 to 10.");
     expect(await bad(kit({ kit: "" }))).toBe("Say which kit (kit).");

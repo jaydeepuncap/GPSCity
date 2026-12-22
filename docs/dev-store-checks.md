@@ -180,6 +180,7 @@ approved. Changed or replayed requests are covered by the automatic tests
 | A.8 | The same with `q=ZZZ-404` | `"status":"not_found"`, `"callUs":true` | |
 | A.9 | In the browser console on the dev store (a developer can do this), `fetch("/apps/ram-builder/v1/cart/check", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({kind:"part", sku:"<a part GPS City sells>"})}).then(r=>r.json())` | `{"ok":true,"lines":[…]}` with that part's variant | |
 | A.10 | Mark that part's Shopify product **Draft** in the dev store, wait a few seconds, repeat A.9 | `"ok":false`, "… is no longer sold." (or "isn't sold online" once the app has heard about the change); then set it back to Active | |
+| A.11 | A developer, with curl: call the store's `…/apps/ram-builder/v1/ping` address 61 times in a minute, then once more with a made-up `X-Forwarded-For: 1.2.3.4` header | "Too many requests" after 60, **and still** with the made-up header (faking an address doesn't give a fresh limit). Wait a minute before other checks | |
 
 ## 12. Builder rules on the store (P1, P4)
 

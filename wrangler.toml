@@ -118,11 +118,28 @@ namespace_id = "7301"
   limit = 60
   period = 60
 
-# Previews don't inherit it: https://developers.cloudflare.com/workers/previews/resources/
+# The check before add to cart asks Shopify each time: a lower limit.
+[[ratelimits]]
+name = "PROXY_CART_LIMIT"
+namespace_id = "7303"
+
+  [ratelimits.simple]
+  limit = 20
+  period = 60
+
+# Previews don't inherit them: https://developers.cloudflare.com/workers/previews/resources/
 [[previews.ratelimits]]
 name = "PROXY_RATE_LIMIT"
 namespace_id = "7302"
 
   [previews.ratelimits.simple]
   limit = 60
+  period = 60
+
+[[previews.ratelimits]]
+name = "PROXY_CART_LIMIT"
+namespace_id = "7304"
+
+  [previews.ratelimits.simple]
+  limit = 20
   period = 60

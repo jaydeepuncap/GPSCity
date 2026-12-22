@@ -19,7 +19,8 @@
 // It only reads the files; it changes nothing.
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 /** key = "value" pairs per [section] (a [[table]] header counts as a section). Enough for these files. */
 export function readToml(text) {
@@ -80,7 +81,9 @@ export function checkDeployConfig(target, root = process.cwd()) {
 }
 
 // Run from the command line.
-if (import.meta.url === `file://${process.argv[1]}`) {
+// (Compared as file addresses, so a folder name with spaces or other special
+// characters still runs the check; it used to be skipped silently.)
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   const target = args[0];
   const rootAt = args.indexOf("--root");

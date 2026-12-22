@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Env } from "../env";
 import worker from "../index";
 import { parseRawQuery, signedString } from "../lib/app-proxy";
+import { shopperAddress } from "./proxy";
 
 // P7 / acceptance tests 3 and 4 (first part): the storefront door, through the
 // Worker's real entry point. Made-up store and secret.
@@ -117,16 +118,61 @@ describe("refused", () => {
   test("the speed limit: per shopper, with a plain message and Retry-After", async () => {
     const limiter = fakeLimiter(2);
     const e = env({ PROXY_RATE_LIMIT: limiter as unknown as RateLimit });
-    const from = (ip: string) => call("/proxy/v1/ping", signedQuery(), { headers: { "X-Forwarded-For": `${ip}, 10.0.0.1` } }, e);
+    // As requests really arrive: Shopify writes the shopper's address, Cloudflare
+    // adds Shopify's (10.0.0.1, also in CF-Connecting-IP). Each request has its own signature.
+    let n = 0;
+    const from = (ip: string) =>
+      call("/proxy/v1/ping", signedQuery({ extra: `n=${n++}` }), { headers: { "X-Forwarded-For": `${ip}, 10.0.0.1`, "CF-Connecting-IP": "10.0.0.1" } }, e);
     expect((await from("203.0.113.7")).status).toBe(200);
     expect((await from("203.0.113.7")).status).toBe(200);
     const third = await from("203.0.113.7");
     expect([third.status, third.headers.get("retry-after"), third.json.message]).toEqual([429, "60", "Too many requests. Please wait a moment and try again."]);
     expect((await from("198.51.100.4")).status).toBe(200); // another shopper
-    expect([...limiter.keys.keys()]).toEqual([`${SHOP}|203.0.113.7`, `${SHOP}|198.51.100.4`]);
+    const shopperKeys = () => [...limiter.keys.keys()].filter((k) => !k.startsWith("sig|"));
+    expect(shopperKeys()).toEqual([`${SHOP}|203.0.113.7`, `${SHOP}|198.51.100.4`]);
     // Unsigned requests never reach the limit (they're refused first).
+    const before = limiter.keys.size;
     await call("/proxy/v1/ping", "", {}, e);
-    expect(limiter.keys.size).toBe(2);
+    expect(limiter.keys.size).toBe(before);
+  });
+
+  test("security fix: a shopper can't get a new speed-limit bucket by faking addresses", async () => {
+    // Shopify's entry is the last before Cloudflare's; anything in front is the shopper's own text.
+    expect(shopperAddress("1.1.1.1, 2.2.2.2, 203.0.113.7, 10.0.0.1", "10.0.0.1")).toBe("203.0.113.7");
+    expect(shopperAddress("203.0.113.7", "10.0.0.1")).toBe("203.0.113.7"); // Cloudflare added nothing
+    expect(shopperAddress("203.0.113.7", "203.0.113.7")).toBe("203.0.113.7"); // a direct call
+    expect(shopperAddress(undefined, "10.0.0.1")).toBe("");
+    const limiter = fakeLimiter(2);
+    const e = env({ PROXY_RATE_LIMIT: limiter as unknown as RateLimit });
+    let n = 0;
+    const faked = (fake: string) =>
+      call("/proxy/v1/ping", signedQuery({ extra: `n=${n++}` }), { headers: { "X-Forwarded-For": `${fake}, 203.0.113.7, 10.0.0.1`, "CF-Connecting-IP": "10.0.0.1" } }, e);
+    expect((await faked("1.1.1.1")).status).toBe(200);
+    expect((await faked("2.2.2.2")).status).toBe(200);
+    expect((await faked("3.3.3.3")).status).toBe(429);
+  });
+
+  test("security fix: one signed request address can't be replayed without end", async () => {
+    const limiter = fakeLimiter(2);
+    const e = env({ PROXY_RATE_LIMIT: limiter as unknown as RateLimit });
+    const q = signedQuery();
+    const as = (ip: string) => call("/proxy/v1/ping", q, { headers: { "X-Forwarded-For": ip, "CF-Connecting-IP": ip } }, e);
+    expect((await as("203.0.113.1")).status).toBe(200);
+    expect((await as("203.0.113.2")).status).toBe(200);
+    expect((await as("203.0.113.3")).status).toBe(429); // same signature, a third time
+  });
+
+  test("security fix: the check before add to cart has its own lower limit", async () => {
+    const general = fakeLimiter(100);
+    const cart = fakeLimiter(1);
+    const e = env({ PROXY_RATE_LIMIT: general as unknown as RateLimit, PROXY_CART_LIMIT: cart as unknown as RateLimit });
+    let n = 0;
+    const post = (path: string) =>
+      call(`/proxy/v1/${path}`, signedQuery({ extra: `n=${n++}` }), { method: "POST", body: "{}", headers: { "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.7" } }, e);
+    expect((await post("cart/check")).status).toBe(400); // counted, then refused as a bad request
+    expect((await post("cart/check")).status).toBe(429);
+    expect((await call("/proxy/v1/ping", signedQuery({ extra: "n=x" }), { headers: { "X-Forwarded-For": "203.0.113.7" } }, e)).status).toBe(200); // other addresses unaffected
+    expect([...cart.keys.keys()]).toEqual([`${SHOP}|203.0.113.7`]);
   });
 
   test("logs say why, never the query (customer ID, signature)", async () => {

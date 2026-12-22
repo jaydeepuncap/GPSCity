@@ -91,19 +91,45 @@ const signatureCheck: MiddlewareHandler<HonoEnv> = async (c, next) => {
 };
 
 /**
- * Per shopper: Shopify passes the shopper's IP address in X-Forwarded-For
- * (needs checking on the dev store); without it, one shared limit for the store.
- * Without the rate-limit setting (local tests), no limit.
+ * The shopper's address, as Shopify reported it. Shopify passes it in
+ * X-Forwarded-For (https://shopify.dev/docs/apps/build/online-store/app-proxies/authenticate-app-proxies);
+ * a shopper can put their own entries in front of it, and Cloudflare adds the
+ * address of the server that connected (Shopify's) at the end
+ * (https://developers.cloudflare.com/fundamentals/reference/http-headers/).
+ * So: drop Cloudflare's entry at the end, then take the LAST entry left (the
+ * one Shopify wrote), never the first. Empty: one shared limit for the store.
+ */
+export function shopperAddress(forwardedFor: string | undefined, connecting: string | undefined): string {
+  const hops = (forwardedFor ?? "").split(",").map((h) => h.trim()).filter(Boolean);
+  const from = (connecting ?? "").trim();
+  while (hops.length > 1 && from && hops[hops.length - 1] === from) hops.pop();
+  return (hops[hops.length - 1] ?? "").slice(0, 64);
+}
+
+const tooMany = (c: Context<HonoEnv>) => {
+  c.header("Retry-After", "60");
+  return refuse(c, 429, "busy", "Too many requests. Please wait a moment and try again.");
+};
+
+/**
+ * Speed limits (wrangler.toml [[ratelimits]]), all per minute:
+ *  - per shopper (60);
+ *  - per signed request address (60), so one address that leaked can't be
+ *    replayed without end while it is valid (90 seconds);
+ *  - check before add to cart (20 per shopper), as each one asks Shopify.
+ * Without the settings (local tests), no limit.
  */
 const speedLimit: MiddlewareHandler<HonoEnv> = async (c, next) => {
   const limiter = c.env.PROXY_RATE_LIMIT;
-  if (!limiter) return next();
-  const ip = (c.req.header("X-Forwarded-For") ?? "").split(",")[0].trim().slice(0, 64);
-  const { success } = await limiter.limit({ key: `${c.get("proxy")!.shop}|${ip || "store"}` });
-  if (!success) {
-    c.header("Retry-After", "60");
-    return refuse(c, 429, "busy", "Too many requests. Please wait a moment and try again.");
+  const shop = c.get("proxy")!.shop;
+  const who = shopperAddress(c.req.header("X-Forwarded-For"), c.req.header("CF-Connecting-IP")) || "store";
+  if (limiter) {
+    if (!(await limiter.limit({ key: `${shop}|${who}` })).success) return tooMany(c);
+    const signature = (c.req.query("signature") ?? "").slice(0, 128);
+    if (!(await limiter.limit({ key: `sig|${signature}` })).success) return tooMany(c);
   }
+  const cart = c.env.PROXY_CART_LIMIT;
+  if (cart && c.req.path.endsWith("/v1/cart/check") && !(await cart.limit({ key: `${shop}|${who}` })).success) return tooMany(c);
   return next();
 };
 
