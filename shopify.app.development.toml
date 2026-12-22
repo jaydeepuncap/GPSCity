@@ -6,7 +6,11 @@
 # secret here — it goes in Cloudflare (wrangler secret put SHOPIFY_API_SECRET).
 # Fill it in from the Shopify Dev Dashboard, or run: npm run config:link
 
-client_id = "3e73434da15e2e03d084e3af7967e0fb" 
+# P13: this MUST be a separate development app, never the live app's ID (a dev
+# release or `shopify app dev` would otherwise overwrite the LIVE app's
+# settings). The deploy commands refuse to run while this is a placeholder or
+# equals shopify.app.toml's client_id (scripts/check-deploy-config.mjs).
+client_id = "REPLACE_WITH_DEV_APP_CLIENT_ID"
 name = "GPSCity (Dev)"
 application_url = "https://development-gpscity.uncap.workers.dev"
 embedded = true

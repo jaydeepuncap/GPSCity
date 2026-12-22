@@ -12,7 +12,7 @@ Tick each box. If something fails, write what you saw (a screenshot helps).
 The set-up steps that come before this list are in [`handover-developer.md`](handover-developer.md) (steps 1–8).
 
 - [ ] `ALLOWED_SHOP_DOMAIN` under `[previews.vars]` in `wrangler.toml` set to the dev store's `….myshopify.com` address. If the app says **"This app is only for GPS City's store."**, this is missing or mistyped.
-- [ ] Database changes (migrations 0001–0006) applied to the dev store's database **before** the new code.
+- [ ] Database changes (migrations 0001–0007) applied to the dev store's database **before** the new code.
 - [ ] Branch `claude/nice-johnson-75o1lz` deployed to the dev store (the menu shows **Products** and **RAM updates**, not "Part data" / "Product matching").
 - [ ] A RAM update has run (RAM updates → Run RAM update) and products have been read from Shopify (Products → Read products from Shopify).
 

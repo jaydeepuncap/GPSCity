@@ -288,14 +288,18 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   The older single-change addresses still work: `/api/parts/:sku/corrections`,
   `/api/matching/manual-link`, `/api/rules/pins`.
 
-**Deploy order:** run the database migrations **0001–0006 before** deploying this
+**Deploy order:** run the database migrations **0001–0007 before** deploying this
 code (`npm run db:migrate:development:remote`, then `npm run deploy:development`).
 Migration 0004 moves the old `shopify_products` rows into products + variants and
 backfills history; the code expects the new tables. Migration 0005 adds two empty
 tables for the question flow (published versions and the staff draft); the
 approved default steps are saved as version 1 the first time the Builder needs them.
 Migration 0006 adds the saved dead-end check (`question_flow_checks`, one row) and
-`question_flow_draft.restored_from`.
+`question_flow_draft.restored_from`. Migration 0007 adds `ram_api_calls`: RAM's
+10-requests-a-minute limit, shared by the nightly import and Settings → Test key.
+Every deploy command first runs `scripts/check-deploy-config.mjs`, which refuses
+to release while both Shopify app files share one app ID or a database ID,
+app ID or store address is still a placeholder.
 
 **Testing locally with real files** (never committed; see "Client data" above):
 

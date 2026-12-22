@@ -16,18 +16,38 @@ shoppers see) is not built yet**; it is a later, separate step.
 
 ## Part 1: development (dev store)
 
+### 0. Make the GitHub repository private
+
+The repository holds the code only, but older commits contain a few numbers
+taken from client data. GitHub → the repository → **Settings → General →
+Danger Zone → Change repository visibility → Make private**. It has no forks.
+(This can't be done from an automated session.)
+
+**Done when:** GitHub shows the repository as **Private**.
+
 ### 1. A separate development app in Shopify (open security item M1)
 
-Both `shopify.app.toml` and `shopify.app.development.toml` still use the same
-`client_id`. Releasing the dev settings now would move the **live** app's
-address and webhooks to the development Preview.
+`shopify.app.development.toml` has the placeholder
+`client_id = "REPLACE_WITH_DEV_APP_CLIENT_ID"`. It used to carry the live app's
+ID, so releasing the dev settings would have moved the **live** app's address and
+webhooks to the development Preview.
 
 - Dev Dashboard → create a new app, e.g. "GPSCity (Dev)".
 - Put its Client ID in `shopify.app.development.toml` (`client_id`, public, not
   a secret) and the dev store's address in `dev_store_url`.
 - Its client secret goes in step 3 (Preview secret), never in a file.
 
-**Done when:** the two `.toml` files have different `client_id`s.
+Every deploy command now runs `scripts/check-deploy-config.mjs` first. It stops,
+changing nothing, while the dev app ID is a placeholder or equals the live
+app's, while a database ID is a placeholder, or while the store address is
+empty. Run it yourself to see what's left:
+
+```bash
+node scripts/check-deploy-config.mjs shopify-dev
+node scripts/check-deploy-config.mjs worker-dev
+```
+
+**Done when:** `node scripts/check-deploy-config.mjs shopify-dev` says "look right".
 
 ### 2. Cloudflare storage
 
@@ -44,7 +64,8 @@ Put each database's id in `wrangler.toml`: `gpscity-db` under `[[d1_databases]]`
 `gpscity-dev-db` under `[[previews.d1_databases]]` (the placeholders are
 `00000000-…` and `11111111-…`). Database ids are not secrets.
 
-**Done when:** no placeholder id is left in `wrangler.toml`.
+**Done when:** no placeholder id is left in `wrangler.toml`, and (after step 4)
+`node scripts/check-deploy-config.mjs worker-dev` says "look right".
 
 ### 3. Secrets (Preview)
 
@@ -79,10 +100,12 @@ store." This is on purpose: the app fails closed. Leave production's value (unde
 
 ### 5. Database changes, then the code
 
-The database changes (migrations `0001`–`0006` in `migrations/`) must be applied
+The database changes (migrations `0001`–`0007` in `migrations/`) must be applied
 **before** the new code is deployed: migration `0004` moves product rows into
 new tables that the code expects; `0005` adds the question flow tables (empty);
-`0006` adds the saved dead-end check and a "restored from" column on the draft.
+`0006` adds the saved dead-end check and a "restored from" column on the draft;
+`0007` adds the shared count of calls to RAM (RAM allows 10 a minute; the
+nightly import and Settings → Test key share it).
 Migrations already applied are skipped, so running the command again is safe.
 
 ```bash
