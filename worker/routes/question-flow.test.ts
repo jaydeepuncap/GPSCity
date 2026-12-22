@@ -4,6 +4,10 @@ import type { HonoEnv } from "../env";
 import { openLocalDb, type LocalDb } from "../test-support/local-db";
 import { defaultFlow } from "../../engine/questions/flow";
 import { clearQuestionFlowCache, getPublishedFlow } from "../builder/question-flow-store";
+import { clearFactsCache } from "../builder/question-facts-data";
+import { clearEngineCache } from "../builder/engine-data";
+import { runImport } from "../import/run";
+import { upsertVariantRows } from "../matching/bulk";
 import { questionFlowRoutes } from "./question-flow";
 
 // Local D1 with every migration applied. The session check is stubbed as in the
@@ -122,5 +126,69 @@ describe("question list admin API (made-up edits)", () => {
     // It can be saved over with its revision.
     const fixed = await call("PUT", "/api/question-flow/draft", { flow: edited("Fixed"), expectedRevision: 3 });
     expect(fixed.json.draft).toMatchObject({ revision: 4 });
+  });
+});
+
+describe("answers of one question (made-up import)", () => {
+  const mf = (key: string, value: unknown) => ({ namespace: "ss_context", key, value });
+  const kitP = (sku: string, n: number, model: string, place: string) => ({
+    handle: sku,
+    title: sku,
+    tags: [],
+    variants: [{ sku, barcode: String(700 + n), price: "1", metafields: [mf("solution_type", "Complete kits"), mf("device_make_model", `Phone>Acme>${model}`), mf("vehicle", place), mf("mount_function", "Suction Cup")] }],
+  });
+  const products = [
+    kitP("KIT-1", 1, "Phone 11", "Car & Truck>Windshield"),
+    kitP("KIT-2", 2, "Phone 11", "Boat>Rail"),
+    kitP("KIT-3", 3, "Phone 12", "Car & Truck>Dashboard"),
+    // In RAM's data, but GPS City doesn't sell it: its place has no kits on offer.
+    kitP("KIT-4", 4, "Phone 12", "Aircraft>Yoke"),
+  ];
+  const variant = (n: number, sku: string) => [`gid://shopify/ProductVariant/${n}`, `gid://shopify/Product/${n}`, `h-${n}`, sku, "RAM Mount", "ACTIVE", `G${n}`, null, sku, null, 1, "20", "25", null];
+
+  beforeAll(async () => {
+    local = await openLocalDb();
+    clearEngineCache();
+    clearFactsCache();
+    clearQuestionFlowCache();
+    await upsertVariantRows(local.db, products.slice(0, 3).map((x, i) => variant(i + 1, x.variants[0].sku)) as never, Date.now());
+    const feedText = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: products.length }, products });
+    const r = await runImport(local.db, new Response(feedText).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
+    expect(r.status).toBe("live");
+  }, 60_000);
+  afterAll(async () => {
+    await local?.close();
+    clearEngineCache();
+    clearFactsCache();
+    clearQuestionFlowCache();
+  });
+
+  test("Where: each place with its kits; a place in RAM's data with no kits on offer is greyed out", async () => {
+    const r = await call("GET", "/api/question-flow/answers?path=device&question=where");
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ from: "live", market: "US", items: 3, question: { id: "where", list: "short" } });
+    expect(r.json.answers.map((a: any) => `${a.label} (${a.kits})${a.noKits ? " no-kits" : ""}`)).toEqual(["Car & Truck (2)", "Boat (1)", "Aircraft (0) no-kits"]);
+  });
+
+  test("the draft is used when there is one", async () => {
+    const f = defaultFlow();
+    f.paths[0].questions.find((q) => q.id === "where")!.answers.hidden = ["Boat"];
+    expect((await call("PUT", "/api/question-flow/draft", { flow: f, expectedRevision: 0 })).status).toBe(200);
+    const r = await call("GET", "/api/question-flow/answers?path=device&question=where");
+    expect(r.json.from).toBe("draft");
+    expect(r.json.answers.find((a: any) => a.ramValue === "Boat")).toMatchObject({ hidden: true, onlyHere: 1 });
+    await local.db.prepare("DELETE FROM question_flow_draft").run();
+  });
+
+  test("a long list (Model) is searched and paged", async () => {
+    const r = await call("GET", "/api/question-flow/answers?path=device&question=model&search=12&limit=1");
+    expect(r.json).toMatchObject({ total: 1, offset: 0, search: "12" });
+    expect(r.json.answers.map((a: any) => `${a.label} [${a.context.join()}] (${a.kits})`)).toEqual(["Phone 12 [Acme] (1)"]);
+  });
+
+  test("bad requests are refused in plain English", async () => {
+    expect((await call("GET", "/api/question-flow/answers?path=device&question=colour")).json).toEqual({ error: "not_found", message: 'There\'s no question "colour" on the "device" path.' });
+    expect((await call("GET", "/api/question-flow/answers?path=device&question=where&market=UK")).status).toBe(400);
+    expect((await call("GET", "/api/question-flow/answers?path=device&question=model&limit=500")).json.message).toBe("offset must be 0 or more, and limit from 1 to 200.");
   });
 });

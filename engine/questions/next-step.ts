@@ -636,19 +636,13 @@ function toBuilderAnswers(st: State, items: Item[], ctx: Ctx): Answers[] {
 
 const err = (code: ErrorCode, message: string, screen: QuestionStep | ResultsStep | null = null): ErrorStep => ({ status: "error", code, message, screen });
 
-export function nextStep(input: StepInput): StepResult {
-  const path = input.flow.paths.find((p) => p.id === input.path);
-  if (!path || !input.enabledPaths.includes(input.path)) {
-    return err("path_not_available", `The "${input.path}" path isn't available.`);
-  }
-  if (input.chosen.length > MAX_ANSWERS) return err("too_many_answers", `At most ${MAX_ANSWERS} answers can be sent.`);
-
+function makeCtx(flow: QuestionFlow, path: FlowPath, facts: FactsList): Ctx {
   const groupOf = new Map<string, string>();
-  for (const g of input.flow.componentGroups) for (const l of g.ramLabels) groupOf.set(l, g.id);
+  for (const g of flow.componentGroups) for (const l of g.ramLabels) groupOf.set(l, g.id);
   const ctx: Ctx = {
-    flow: input.flow,
+    flow,
     path,
-    facts: input.facts,
+    facts,
     deviceMode: path.questions.some((q) => q.uses === "device.make"),
     groupOf,
     same: new Map(
@@ -658,11 +652,120 @@ export function nextStep(input: StepInput): StepResult {
     typeSig: JSON.stringify([path.questions.find((q) => q.uses === "device.type")?.answers.sameAs ?? {}, !!path.questions.find((q) => q.uses === "device.type")?.answers.noValueOption]),
     hidden: new Map(),
   };
-  for (const h of input.facts.deviceHides) {
+  for (const h of facts.deviceHides) {
     if (!h.device) continue;
     const key = deviceKey(h.device.make, h.device.model);
     ctx.hidden.set(key, (ctx.hidden.get(key) ?? new Set()).add(h.kitSku));
   }
+  return ctx;
+}
+
+/* ---------------- Every answer of one question (admin screen 9) ---------------- */
+
+export interface AnswerFacts {
+  /** The id shoppers' answers use */
+  id: string;
+  /** The value as RAM gives it: what staff wording, pins and hides are keyed by */
+  ramValue: string;
+  /** RAM's spelling */
+  display: string;
+  /** What shoppers read (staff wording, else RAM's spelling) */
+  label: string;
+  /** Kits (or parts) this answer leads to on its own, counted exactly as for shoppers (hides ignored) */
+  kits: number;
+  skus: string[];
+  /** Where it belongs: a model's makes, a spot's places */
+  context: string[];
+  /** The "type not given by RAM" answer */
+  noValue: boolean;
+}
+
+/**
+ * Every answer a question can have when nothing else is answered yet, with
+ * its kit count, and which answers each kit has (for "only here" counts).
+ * Uses the same values and counting as the shopper questions. Null when the
+ * path or question doesn't exist.
+ */
+export function allAnswers(
+  flow: QuestionFlow,
+  pathId: string,
+  questionId: string,
+  facts: FactsList,
+): { answers: AnswerFacts[]; keysBySku: Map<string, string[]>; items: number; idOf: Map<string, string> } | null {
+  const path = flow.paths.find((p) => p.id === pathId);
+  const q = path?.questions.find((x) => x.id === questionId);
+  if (!path || !q) return null;
+  const ctx = makeCtx(flow, path, facts);
+  const fact = q.uses;
+  const items: Item[] = fact.startsWith("component.") ? facts.components : facts.kits;
+  const empty: State = { dev: {}, vehicle: {}, component: {} };
+  const groups = new Map<string, { v: Value; items: Item[]; displays: string[]; context: Set<string> }>();
+  const keysBySku = new Map<string, string[]>();
+  const contextOf = (v: Value, it: Item): string | null => {
+    if (fact === "location.spot") return v.area ?? null;
+    if (fact === "device.model" && isKit(it)) return it.devices.find((d) => canon(d.make) === v.scope)?.make.trim() ?? null;
+    if (fact === "vehicle.model" && isKit(it)) return it.vehicles.find((x) => canon(x.make) === v.scope)?.make.trim() ?? null;
+    return null;
+  };
+  for (const it of items) {
+    const keys: string[] = [];
+    for (const v of valuesOf(fact, it, empty, ctx)) {
+      if (keys.includes(v.key)) continue;
+      keys.push(v.key);
+      const g = groups.get(v.key) ?? { v, items: [], displays: [], context: new Set<string>() };
+      g.items.push(it);
+      g.displays.push(v.display);
+      const c = contextOf(v, it);
+      if (c) g.context.add(c);
+      groups.set(v.key, g);
+    }
+    keysBySku.set(it.sku, keys);
+  }
+  // "All Kenworth Trucks": counted under every model of that make, never listed itself when models exist.
+  if (fact === "vehicle.model") {
+    for (const [key, g] of [...groups]) {
+      if (!key.startsWith("*")) continue;
+      const models = [...groups.keys()].filter((k) => !k.startsWith("*") && groups.get(k)!.v.scope === g.v.scope);
+      if (!models.length) continue;
+      for (const m of models) for (const it of g.items) if (!groups.get(m)!.items.includes(it)) groups.get(m)!.items.push(it);
+      for (const it of g.items) keysBySku.set(it.sku, [...new Set([...(keysBySku.get(it.sku) ?? []).filter((k) => k !== key), ...models])]);
+      groups.delete(key);
+    }
+  }
+  const ids = idsFor(fact, ctx);
+  const answers: AnswerFacts[] = [];
+  for (const [key, g] of groups) {
+    const tally = new Map<string, number>();
+    for (const d of g.displays) tally.set(d, (tally.get(d) ?? 0) + 1);
+    const display = [...tally.entries()].sort((a, b) => b[1] - a[1] || byText(a[0], b[0]))[0][0];
+    const noValue = key === NO_VALUE_KEY;
+    const ramValue = noValue ? NO_VALUE_KEY : g.v.staffKey;
+    const next = apply(empty, fact, { key }, ctx);
+    const leadsTo = g.items.filter((it) => matches(it, next, ctx));
+    answers.push({
+      id: ids.get(key) ?? slug(key),
+      ramValue: noValue ? "" : ramValue,
+      display: noValue ? "" : display,
+      label: noValue ? (q.answers.noValueOption?.en ?? "") : (staffLabel(q, ramValue) ?? display),
+      kits: leadsTo.length,
+      skus: leadsTo.map((i) => i.sku).sort(),
+      context: [...g.context].sort(byText),
+      noValue,
+    });
+  }
+  const idOf = new Map<string, string>();
+  for (const [key] of groups) idOf.set(key, ids.get(key) ?? slug(key));
+  return { answers, keysBySku, items: items.length, idOf };
+}
+
+export function nextStep(input: StepInput): StepResult {
+  const path = input.flow.paths.find((p) => p.id === input.path);
+  if (!path || !input.enabledPaths.includes(input.path)) {
+    return err("path_not_available", `The "${input.path}" path isn't available.`);
+  }
+  if (input.chosen.length > MAX_ANSWERS) return err("too_many_answers", `At most ${MAX_ANSWERS} answers can be sent.`);
+
+  const ctx = makeCtx(input.flow, path, input.facts);
 
   const componentPath = path.questions.some((q) => q.uses.startsWith("component."));
   let items: Item[] = componentPath ? [...input.facts.components] : [...input.facts.kits];
