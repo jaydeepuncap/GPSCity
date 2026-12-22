@@ -168,3 +168,34 @@ describe("narrowing the facts list gives the same kits as the Builder's results"
     expect(narrow(facts(), a)).not.toContain("K-DEVHIDE");
   });
 });
+
+describe('a "with Case" version RAM gives no type (decision D10)', () => {
+  const dev = (model: string, types: string[]) => ({ make: "Acme", model, types, best: false, listed: true, sources: [] as never[] });
+  const cat = buildCatalog([
+    product("BASE-1", { partTypes: ["Base"], ballSize: "B" }),
+    kit("K-BARE", { devices: [dev("Tab 5", ["Tablet"])] }),
+    kit("K-CASE", { devices: [dev("Tab 5 with Case", [])] }),
+    kit("K-OWN", { devices: [dev("Tab 6 with Case", ["Rugged Tablet"])] }),
+    kit("K-ORPHAN", { devices: [dev("Thing 1 with Case", []), dev("Gadget", [])] }),
+    // The type can come from any RAM product, even one GPS City doesn't sell.
+    product("HOLDER-X", { solutionType: "Holders", devices: [dev("Tab 6", ["Tablet"]), dev("Tab 7", ["Tablet", "Scanner"])] }),
+    kit("K-CASE7", { devices: [dev("Tab 7 with Case", [])] }),
+  ]);
+  const sold = new Map<string, SaleInfo>(["BASE-1", "K-BARE", "K-CASE", "K-OWN", "K-ORPHAN", "K-CASE7"].map((s) => [s, sale(s)]));
+  const list = buildFactsList(cat, sold, DEFAULT_SETTINGS, [], "US");
+  const devicesOf = (sku: string) => list.kits.find((k) => k.sku === sku)!.devices;
+
+  test("takes the type RAM gives the same device without case, and says so", () => {
+    expect(devicesOf("K-CASE")).toEqual([{ make: "Acme", model: "Tab 5 with Case", types: ["Tablet"], typesFrom: "without_case" }]);
+    expect(devicesOf("K-CASE7")).toEqual([{ make: "Acme", model: "Tab 7 with Case", types: ["Scanner", "Tablet"], typesFrom: "without_case" }]);
+  });
+
+  test("keeps its own type when RAM gives one; never guesses when the device without case has none either", () => {
+    expect(devicesOf("K-OWN")).toEqual([{ make: "Acme", model: "Tab 6 with Case", types: ["Rugged Tablet"] }]);
+    expect(devicesOf("K-ORPHAN")).toEqual([
+      { make: "Acme", model: "Thing 1 with Case", types: [] },
+      { make: "Acme", model: "Gadget", types: [] },
+    ]);
+    expect(devicesOf("K-BARE")).toEqual([{ make: "Acme", model: "Tab 5", types: ["Tablet"] }]);
+  });
+});

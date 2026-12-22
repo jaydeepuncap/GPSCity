@@ -342,3 +342,23 @@ describe("answer ids", () => {
     for (const id of ids) expect(id).toMatch(/^s-9-[0-9a-z]{4}$/);
   });
 });
+
+describe('"with Case" versions RAM gives no type (decision D10)', () => {
+  test("Tablet > make > model asks with case or without, and each answer leads to its kits", () => {
+    const d = (model: string, types: string[]) => dev("Acme", model, types);
+    const cat = buildCatalog([
+      kit("T-BARE-1", { devices: [d("Tab 5", ["Tablet"])] }),
+      kit("T-BARE-2", { devices: [d("Tab 5", ["Tablet"])] }),
+      kit("T-CASE", { devices: [d("Tab 5 with Case", [])] }),
+      kit("T-ORPHAN", { devices: [d("Thing 1 with Case", [])] }),
+    ]);
+    const f = buildFactsList(cat, new Map(["T-BARE-1", "T-BARE-2", "T-CASE", "T-ORPHAN"].map((s) => [s, sale(s)])), DEFAULT_SETTINGS, [], "US");
+    const go = (chosen: Array<[string, string]>) =>
+      nextStep({ flow: flowWith(), path: "device", facts: f, chosen: chosen.map(([question, option]) => ({ question, option })), enabledPaths: ALL_PATHS });
+    expect(opts(go([]))).toEqual(["Tablet (3)", "Other devices (type not given by RAM) (1)"]);
+    const s = q(go([["device_type", "tablet"]]));
+    expect(s.question.id).toBe("case"); // one make and one model: selected automatically
+    expect(opts(s)).toEqual(["Without case (2)", "With case (1)"]);
+    expect(r(go([["device_type", "tablet"], ["case", "with"]])).kitSkus).toEqual(["T-CASE"]);
+  });
+});

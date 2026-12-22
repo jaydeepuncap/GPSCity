@@ -30,6 +30,38 @@ export interface KitDevice {
   model: string;
   /** Device types RAM gives for this device; empty when RAM gives none */
   types: string[];
+  /**
+   * "without_case": RAM gives this "with Case" version no type, so it takes
+   * the type RAM gives the same device without case (decision D10).
+   */
+  typesFrom?: "without_case";
+}
+
+const CASE_SUFFIX = /\s+with case$/i;
+const deviceKey = (make: string, model: string) => `${make.trim().toLowerCase()}\u0000${model.trim().toLowerCase()}`;
+
+/** Every device type RAM gives each device (make + model), across all its products. */
+function typesByDevice(catalog: Catalog): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  const add = (list: Array<{ make: string; model: string; types: string[] }>) => {
+    for (const d of list) {
+      if (!d.types.length) continue;
+      const key = deviceKey(d.make, d.model);
+      const set = out.get(key) ?? new Set<string>();
+      for (const t of d.types) set.add(t);
+      out.set(key, set);
+    }
+  };
+  for (const p of catalog.parts.values()) add(p.devices.value);
+  for (const k of catalog.kits.values()) add(k.devices.value);
+  return out;
+}
+
+/** A kit's device, with a "with Case" version taking its base device's type when RAM gives it none. */
+function kitDevice(d: { make: string; model: string; types: string[] }, known: Map<string, Set<string>>): KitDevice {
+  if (d.types.length || !CASE_SUFFIX.test(d.model.trim())) return { make: d.make, model: d.model, types: [...d.types] };
+  const base = known.get(deviceKey(d.make, d.model.trim().replace(CASE_SUFFIX, "")));
+  return base?.size ? { make: d.make, model: d.model, types: [...base].sort(), typesFrom: "without_case" } : { make: d.make, model: d.model, types: [] };
 }
 
 export interface KitFacts {
@@ -91,6 +123,7 @@ export function buildFactsList(
   const selected = selectCandidates(catalog, sales, answers, { ...settings, enabledPaths: ["device"] }, rules);
   const { kept } = applyPinsHides(selected.eligible, pins, answers);
 
+  const known = typesByDevice(catalog);
   const kits: KitFacts[] = [];
   for (const c of kept) {
     const kit = catalog.kits.get(c.sku);
@@ -107,7 +140,7 @@ export function buildFactsList(
       source: c.source,
       parts: [...kit.leaves],
       labels: c.labels,
-      devices: kit.devices.value.map((d) => ({ make: d.make, model: d.model, types: [...d.types] })),
+      devices: kit.devices.value.map((d) => kitDevice(d, known)),
       devicesFrom: kit.devices.source,
       deviceTypes,
       deviceTypesFrom,
