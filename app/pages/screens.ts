@@ -15,6 +15,8 @@ export const SCREENS: Screen[] = [
   { path: "/products", label: "Products", title: "Products", step: 6 },
   { path: "/imports", label: "RAM updates", title: "RAM updates", step: 6 },
   { path: "/rules", label: "Rules and ranking", title: "Rules and ranking", step: 7 },
+  // R14 (approved by Nil, 21 Dec 2026): the questions shoppers are asked.
+  { path: "/question-flow", label: "Question flow", title: "Question flow", step: 9 },
   { path: "/tester", label: "Kit tester", title: "Kit tester", step: 5 },
   { path: "/settings", label: "Settings", title: "Settings", step: 7 },
 ];

@@ -5,6 +5,7 @@ import { GpsProductPage } from "./pages/GpsProductPage";
 import { ProductPage } from "./pages/ProductPage";
 import { Products } from "./pages/Products";
 import { Rules } from "./pages/Rules";
+import { QuestionFlow } from "./pages/QuestionFlow";
 import { Settings } from "./pages/Settings";
 import { SCREENS } from "./pages/screens";
 import { Tester } from "./pages/Tester";
@@ -42,6 +43,7 @@ export function App() {
         <Route path="/products/gps/:variantId" element={<GpsProductPage />} />
         <Route path="/parts" element={<Navigate to="/products" replace />} />
         <Route path="/rules" element={<Rules />} />
+        <Route path="/question-flow" element={<QuestionFlow />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Overview />} />
       </Routes>
