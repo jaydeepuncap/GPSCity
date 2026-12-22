@@ -49,7 +49,7 @@ export function clearEngineCache() {
 }
 
 /** Every product of an import, without its device/vehicle lists (sizes kept). */
-async function loadCore(db: D1Database, importId: string): Promise<CatalogInput[]> {
+export async function loadCore(db: D1Database, importId: string): Promise<CatalogInput[]> {
   if (coreCache?.importId === importId) return coreCache.products;
   const products: CatalogInput[] = [];
   for (let offset = 0; ; offset += CORE_PAGE) {
@@ -116,7 +116,7 @@ async function loadFit(db: D1Database, importId: string, a: Answers): Promise<{ 
   return { devices, vehicles };
 }
 
-async function loadCorrections(db: D1Database): Promise<CorrectionInput[]> {
+export async function loadCorrections(db: D1Database): Promise<CorrectionInput[]> {
   const rows = await db
     .prepare("SELECT id, sku, field, value_json FROM corrections WHERE undone_at IS NULL ORDER BY created_at, rowid")
     .all<{ id: string; sku: string; field: string; value_json: string }>();
@@ -138,7 +138,7 @@ const toPrice = (v: string | null) => {
 };
 
 /** What GPS City sells, per RAM SKU (only live, non-deleted Shopify variants). */
-async function loadSales(db: D1Database): Promise<Map<string, SaleInfo>> {
+export async function loadSales(db: D1Database): Promise<Map<string, SaleInfo>> {
   const rows = await db
     .prepare(
       `SELECT l.ram_sku AS ram_sku, v.variant_id AS variant_id, p.availability AS availability, v.available_for_sale AS afs,
