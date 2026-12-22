@@ -41,7 +41,7 @@ import { parseOptionsRequest, parseStepRequest } from "./tester";
  *   POST /v1/builder/options   "See other options" for one part of a shown kit (P9)
  *   GET  /v1/parts/search?q=   part-number search (P10)
  *   POST /v1/cart/check        check before add to cart (P11)
- *   P12  /v1/saved-kits…       saved kits (logged-in customers only)
+ *   Saved kits (P12) were skipped by Uncap's decision: no customer data is stored.
  *   reserved: /v1/devices/…    Search by Device (OUT OF SCOPE – needs Nil's approval)
  */
 

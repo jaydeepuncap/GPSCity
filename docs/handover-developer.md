@@ -302,8 +302,25 @@ Tests that use the real RAM and GPS City files read them from paths on your own
 computer (never the repository) and are skipped without them:
 
 ```bash
-RAM_FEED_FILE=/path/to/RAM-Shopify-Feed.json GPS_PRODUCTS_FILE=/path/to/GPS-City-products.csv npm test
+RAM_FEED_FILE=/path/to/RAM-Shopify-Feed.json \
+GPS_PRODUCTS_FILE=/path/to/GPS-City-products.csv \
+REAL_EXPECTED_FILE=/path/to/real-expected.json npm test
 ```
+
+**The private answers file (`REAL_EXPECTED_FILE`).** The repository is public,
+so the real-data tests don't hold their expected answers (counts, real part
+numbers). They read them from a private JSON file kept next to the real files:
+
+1. Copy `docs/real-expected.example.json` to a folder **outside** the
+   repository (e.g. next to the RAM feed) and name it `real-expected.json`.
+   `.gitignore` refuses `real-expected*.json` as a second guard.
+2. Replace its made-up values with the real answers for the RAM file you test
+   with (for the 28 Oct 2026 file, Uncap has them). Delete the `_about` line.
+3. Point `REAL_EXPECTED_FILE` at it, as above.
+
+Without the real files, those tests show as **skipped**. With the real files
+but a missing answer, a test **fails** and names the missing key, so nothing
+passes unchecked. Never paste the real answers into a test, a ticket or a chat.
 
 Rules: if a test fails, report the failure; never change a test's expected
 answer to make it pass without Uncap's OK.
@@ -312,15 +329,56 @@ answer to make it pass without Uncap's OK.
 
 ## Part 5: open items and boundaries
 
+**Person-only list (Jaydeep, before the dev-store checks)**
+1. Make the GitHub repository private (step 0).
+2. A separate development app; its Client ID in `shopify.app.development.toml`
+   (step 1). The deploy commands refuse to run while it is a placeholder.
+3. Real D1 database IDs and `ALLOWED_SHOP_DOMAIN` in `wrangler.toml` (steps 2
+   and 4); secrets in the Preview settings (step 3).
+4. Migrations 0001–0007 on the database **before** the code (step 5).
+5. Release the Shopify settings and approve `write_app_proxy` on the store
+   (step 6).
+6. IP allowlist **test** with Cloudflare's network before **1 Jan 2027** (step
+   7). *Needs checking:* the ASN 13335 is Cloudflare's widely published
+   number, but it wasn't confirmed from Cloudflare's own docs in this session.
+7. Then work through `docs/dev-store-checks.md`, sections 1–13.
+
 **Waiting on others**
 - M1: the separate development app (step 1).
 - RAM's API key (GPS City to share it).
+- **Uncap's decisions:** P2 "sold in a market" (US / Canada; recommended:
+  Shopify's `publishedInContext`, so Canada follows GPS City's own Markets
+  set-up), P5 staff names in the history (recommended: skip), P6 RAM's
+  sellable / discontinued files (waiting for a sample from RAM).
 - GPS City's sign-off on the import limits and the ranking order, and on
   **decision 11** (is a product sold in Canada?). Until then the Builder doesn't
   check the market, and Overview says so.
 
+**Security review (P14), findings waiting for Uncap's OK to fix**
+1. *Likely:* the storefront speed limit trusts the first `X-Forwarded-For`
+   address, and a signed address can be reused for 90 seconds straight against
+   the Worker's own address, so one caller can get many speed-limit buckets;
+   each cart check asks Shopify once. Fix: count by signature too, lower limit
+   for `/v1/cart/check`. *Needs checking on the dev store:* whether Shopify
+   adds to or replaces that header.
+2. *Certain:* `scripts/check-deploy-config.mjs` doesn't run when the project
+   folder's path has a space in it (the deploy then goes ahead unchecked).
+   One-line fix (`pathToFileURL`).
+3. *Certain:* `/v1/cart/check` with `kind` set to e.g. `"toString"` answers a
+   general error (500) instead of the plain 400. Nothing leaks. One-line fix
+   (`Object.hasOwn`).
+4. *Certain, low:* staff hides reach the Builder, search and the cart check
+   within a minute, not at once (each Worker copy keeps data for 60 seconds).
+
 **Not built (OUT OF SCOPE, each needs Uncap's approval first)**
-- The storefront Builder (what shoppers use).
+- The storefront screens (theme code). The app's storefront door
+  (`/apps/ram-builder/v1/…`) gives them everything they need; see below.
+- **Saved kits (P12, skipped by Uncap's decision).** The app stores no
+  customer data, so the privacy webhooks only record the request, and no
+  `read_customers` access is asked for. If saved kits are wanted later, they
+  need: customer data deletion and data requests handled, `read_customers` (or
+  a test proving Shopify sends `customers/redact` without it), and Shopify's
+  protected customer data request in the Dev Dashboard.
 - **Alert emails (dropped for now, Uncap's decision).** Nothing is emailed, and
   Settings no longer has an alert address. Nightly problems show on Overview →
   Needs attention. If wanted later, Cloudflare Email Sending to one verified

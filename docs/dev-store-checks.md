@@ -181,6 +181,38 @@ approved. Changed or replayed requests are covered by the automatic tests
 | A.9 | In the browser console on the dev store (a developer can do this), `fetch("/apps/ram-builder/v1/cart/check", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({kind:"part", sku:"<a part GPS City sells>"})}).then(r=>r.json())` | `{"ok":true,"lines":[…]}` with that part's variant | |
 | A.10 | Mark that part's Shopify product **Draft** in the dev store, wait a few seconds, repeat A.9 | `"ok":false`, "… is no longer sold." (or "isn't sold online" once the app has heard about the change); then set it back to Active | |
 
+## 12. Builder rules on the store (P1, P4)
+
+| # | Do this | You should see | Pass / Fail |
+|---|---|---|---|
+| B.1 | Kit tester: answer until a kit shows and note its RAM SKU. In the dev store, set that kit's Shopify product (or, for a kit sold as parts, one part's product) to **Draft**, wait a minute, test the same answers again | That kit is no longer offered. Set the product back to **Active** afterwards and it returns | |
+| B.2 | The same with **Archived** instead of Draft | The same as B.1 | |
+| B.3 | Settings → **Test key** with no RAM key saved | "Not set" | |
+| B.4 | Save a made-up key (e.g. `abc`), **Test key** | "Rejected", and the key is never shown on screen | |
+| B.5 | Once GPS City shares RAM's real key: save it, **Test key** | "Working" with the name and date of RAM's latest file | |
+
+## 13. Acceptance tests 1–14: where each one is proven
+
+"Automated" means it runs with `npm test` on made-up data. "Real files" means
+it runs only with the private files (`RAM_FEED_FILE`, `GPS_PRODUCTS_FILE`,
+`REAL_EXPECTED_FILE`); without them it is reported as **skipped**, never as
+passed.
+
+| # | Test | Proven by |
+|---|---|---|
+| 1 | All tests pass; test E stays as recorded | Automated + real files (`worker/builder/engine-data.test.ts`) |
+| 2 | A Draft or Archived product is never offered | Automated (`worker/builder/engine-data.test.ts`, "P1") + dev store B.1–B.2 |
+| 3 | A wrong or missing signature is refused | Automated (`worker/lib/app-proxy.test.ts`, `worker/routes/proxy.test.ts`) + dev store A.3 |
+| 4 | A customer ID from the browser is ignored | Automated (`worker/routes/proxy.test.ts`). The second half (saved kits) is **not applicable**: saved kits were skipped by Uncap's decision |
+| 5 | No prices, staff IDs, staff notes or draft questions in shopper answers | Automated (`worker/routes/proxy-builder.test.ts`, all fields checked against a fixed list) |
+| 6 | Shopper answers match the Kit tester, same order | Automated (made-up walk) + real files (every step of every path) |
+| 7 | Every "See other options" part passes the connection rules | Automated (`engine/swap.test.ts`) + dev store A.6 |
+| 8–10 | Part-number search | Automated (shapes, made-up numbers) + real files (the real numbers, from `REAL_EXPECTED_FILE`) + dev store A.7 |
+| 11 | Unknown part number: "not found" + Call us | Automated (`worker/routes/proxy-search.test.ts`) + dev store A.8 |
+| 12 | One part sold out: named, no partial kit | Automated (`worker/routes/proxy-cart.test.ts`) + dev store A.9–A.10 |
+| 13 | A rejected nightly file sends one alert email | **Not applicable**: alert emails were skipped by Uncap's decision (P3) |
+| 14 | customers/redact deletes only that customer's kits | **Not applicable**: saved kits were skipped by Uncap's decision (P12); the app stores no customer data |
+
 ## Known open items (not failures)
 
 - Shopify's real styling couldn't be loaded in the automatic checks, so the look
