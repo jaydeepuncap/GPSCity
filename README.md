@@ -323,6 +323,10 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   New in top 3 / Was 2nd / Drops out; "Out of date" after a later change).
   Changes wait for Shopify's save bar (Save / Discard); pins and hides at the
   bottom are saved straight away and keep any unsaved rule or ranking changes.
+  Pins and hides (`rules/PinsSection.tsx`): a table (SKU opening its product
+  page, title in a tooltip; Pinned #N / Hidden badge; where; why, with who and
+  when in a tooltip; a bin that asks "Remove this pin?" first) and "+ Add",
+  which opens the add form in a pop-up.
   The shopper questions (shared with the Kit tester) ask for a specific device
   (brand and model) or only a device type, never both; lists say "N complete
   kits" or "no complete kits, N parts". Code: `app/pages/Rules.tsx`,
