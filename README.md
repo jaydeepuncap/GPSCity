@@ -264,11 +264,12 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   RAM vendors only; or remove the link), Builder (show/hide switch; hiding a part
   warns how many kits it also hides) and History. Layout: the type badge beside the
   SKU in the title bar; one product card at the top (`ProductHeaderCard` in
-  `product/GpsProductCard.tsx`): thumbnail of the linked GPS City product's
-  Shopify image or the placeholder, bold title, SKU chip and badges, with Open in
-  Shopify (one linked product), Select product and the remove-link bin at the
-  right end of the top row, and the linked GPS City product's details under a
-  divider (each with its own Open in Shopify when several are linked); Basic
+  `product/GpsProductCard.tsx`): the RAM product's bold title, SKU chip and
+  badges, with Open in Shopify (one linked product), Select product and the
+  remove-link bin at the right end of the top row; under a divider, each linked
+  GPS City product as a line item (`s-thumbnail` with its Shopify image or the
+  placeholder, its details beside it; its own Open in Shopify when several are
+  linked); Basic
   information as fact tiles; Builder and History in Shopify's side column
   (`s-page` aside slot). Basic information shows only facts found nowhere else
   on the page (barcode, in RAM's data since, last RAM update, RAM group, sold by

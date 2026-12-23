@@ -1,6 +1,5 @@
 // The product card at the top of the RAM product page (R.3; approved: "one
-// product card at the top"): the product as a line item (picture, title, SKU
-// chip, badges), its actions at the right end of the top row (Open in Shopify,
+// product card at the top"): the RAM product (title, SKU chip, badges), its actions at the right end of the top row (Open in Shopify,
 // "Select product" = Shopify's own product picker, only RAM-vendor products,
 // and the bin icon to remove the link), and under a thin line the linked GPS
 // City product(s). The link choice is part of the form and saved with Update
@@ -20,19 +19,17 @@ export const vendorQuery = (vendors: string[]) => vendors.map((v) => `vendor:'${
 
 /**
  * The product card at the top of the page (approved: "one product card at the
- * top"), laid out like a line item in Shopify's lists. Top row: picture (the
- * linked GPS City product's Shopify image, or Shopify's placeholder), bold
- * title, SKU chip and badges on the left; Open in Shopify, Select product and
+ * top"). Top row: the RAM product's bold title, SKU chip and badges on the left; Open in Shopify, Select product and
  * the bin at the right end (under the title on a narrow screen). Under a thin
- * line: the GPS City product's details, the pending link change and the
- * RAM-vendor note.
+ * line: the GPS City product(s), each laid out like a line item in Shopify's
+ * lists (its own picture from Shopify, or Shopify's placeholder, with its
+ * details beside it), the pending link change and the RAM-vendor note.
  */
 export function ProductHeaderCard({ p, form, badges }: { p: RamProductDetail; form: ProductForm; badges: ReactNode }) {
   const settings = useApi<{ ramVendors: string[] }>("/settings");
   const [error, setError] = useState<string | null>(null);
   const link = form.values.link;
   const vendors = settings.status === "ready" ? settings.data.ramVendors : ["RAM Mount"];
-  const image = p.gpsCity.find((g) => g.imageUrl)?.imageUrl ?? null;
   const one = link.kind === "keep" && p.gpsCity.length === 1 ? p.gpsCity[0] : null;
 
   const select = () => {
@@ -51,18 +48,16 @@ export function ProductHeaderCard({ p, form, badges }: { p: RamProductDetail; fo
       <s-stack gap="base">
         <s-query-container>
           <s-grid gridTemplateColumns="@container (inline-size > 640px) 1fr auto, 1fr" gap="base" alignItems="center">
-            <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="center" data-title-line>
-              <s-thumbnail src={image ?? undefined} alt={p.title ?? p.sku} size="base" data-thumbnail={image ? "image" : "placeholder"} />
-              <s-stack gap="small-200">
-                <s-text type="strong">{p.title}</s-text>
-                <s-stack direction="inline" gap="small-200" alignItems="center">
-                  <s-badge tone="neutral" data-sku-chip>
-                    {p.sku}
-                  </s-badge>
-                  {badges}
-                </s-stack>
+            {/* The RAM product: title, SKU chip and badges (no picture: the picture is the GPS City product's, shown with it below). */}
+            <s-stack gap="small-200" data-title-line>
+              <s-text type="strong">{p.title}</s-text>
+              <s-stack direction="inline" gap="small-200" alignItems="center">
+                <s-badge tone="neutral" data-sku-chip>
+                  {p.sku}
+                </s-badge>
+                {badges}
               </s-stack>
-            </s-grid>
+            </s-stack>
             {/* The product's actions at the right end of the top row. */}
             <s-stack direction="inline" gap="small-200" alignItems="center" data-product-actions>
               {one?.numericId && (
@@ -121,47 +116,50 @@ export function ProductHeaderCard({ p, form, badges }: { p: RamProductDetail; fo
   );
 }
 
-/** One linked GPS City product's details (the top row has its picture and, when it's the only one, its buttons). */
+/** One linked GPS City product: its picture on the left, its details beside it (when it's the only one, its buttons are in the top row). */
 function Linked({ g, openHere }: { g: LinkedDetail; openHere: boolean }) {
   const warnings = linkWarnings([g]);
   const avail = g.availability ? AVAILABILITY[g.availability.trim().toLowerCase() as keyof typeof AVAILABILITY] : null;
   const how = g.manual ? `chosen by staff (${who(g.manual.by)}, ${when(g.manual.at)}${g.manual.reason ? `: ${g.manual.reason}` : ""})` : g.method ? HOW_LINKED[g.method] ?? g.method : null;
   const hasBadges = !!avail || !!g.status || g.availableForSale === false;
   return (
-    <s-stack gap="small-200" data-linked={g.variantId}>
-      <s-text type="strong">{g.title ?? g.handle}</s-text>
-      <s-stack direction="inline" gap="small-200" alignItems="center">
-        <s-text color="subdued">{[g.gpsSku ? `SKU ${g.gpsSku}` : null, g.mpn ? `MPN ${g.mpn}` : null, g.barcode ? `Barcode ${g.barcode}` : null].filter(Boolean).join(" · ") || "No SKU, MPN or barcode"}</s-text>
-        {hasBadges && (
+    <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="start" data-linked={g.variantId}>
+      <s-thumbnail src={g.imageUrl ?? undefined} alt={g.title ?? g.handle ?? "GPS City product"} size="base" data-thumbnail={g.imageUrl ? "image" : "placeholder"} />
+      <s-stack gap="small-200">
+        <s-text type="strong">{g.title ?? g.handle}</s-text>
+        <s-stack direction="inline" gap="small-200" alignItems="center">
+          <s-text color="subdued">{[g.gpsSku ? `SKU ${g.gpsSku}` : null, g.mpn ? `MPN ${g.mpn}` : null, g.barcode ? `Barcode ${g.barcode}` : null].filter(Boolean).join(" · ") || "No SKU, MPN or barcode"}</s-text>
+          {hasBadges && (
+            <s-stack direction="inline" gap="small-300">
+              {avail && <s-badge tone={avail.tone}>{avail.label}</s-badge>}
+              {g.status && <s-badge tone={g.status.toUpperCase() === "ACTIVE" ? "success" : "neutral"}>{g.status.charAt(0).toUpperCase() + g.status.slice(1).toLowerCase()}</s-badge>}
+              {g.availableForSale === false && <s-badge tone="warning">Out of stock</s-badge>}
+            </s-stack>
+          )}
+        </s-stack>
+        {how && <s-text color="subdued">Linked {how}.</s-text>}
+        {warnings.length > 0 && (
           <s-stack direction="inline" gap="small-300">
-            {avail && <s-badge tone={avail.tone}>{avail.label}</s-badge>}
-            {g.status && <s-badge tone={g.status.toUpperCase() === "ACTIVE" ? "success" : "neutral"}>{g.status.charAt(0).toUpperCase() + g.status.slice(1).toLowerCase()}</s-badge>}
-            {g.availableForSale === false && <s-badge tone="warning">Out of stock</s-badge>}
+            {warnings.map((w) => (
+              <s-badge key={w} tone="warning">
+                {w}
+              </s-badge>
+            ))}
           </s-stack>
         )}
+        {!g.numericId ? (
+          <s-text color="subdued">Can't open in Shopify: this test product came from the spreadsheet file and has no Shopify number.</s-text>
+        ) : (
+          openHere && (
+            // Several linked products: each opens on its own (one button at the top can't open them all).
+            <s-stack direction="inline">
+              <s-button href={`shopify://admin/products/${g.numericId}`} target="_top" data-action="open-in-shopify">
+                Open in Shopify
+              </s-button>
+            </s-stack>
+          )
+        )}
       </s-stack>
-      {how && <s-text color="subdued">Linked {how}.</s-text>}
-      {warnings.length > 0 && (
-        <s-stack direction="inline" gap="small-300">
-          {warnings.map((w) => (
-            <s-badge key={w} tone="warning">
-              {w}
-            </s-badge>
-          ))}
-        </s-stack>
-      )}
-      {!g.numericId ? (
-        <s-text color="subdued">Can't open in Shopify: this test product came from the spreadsheet file and has no Shopify number.</s-text>
-      ) : (
-        openHere && (
-          // Several linked products: each opens on its own (one button at the top can't open them all).
-          <s-stack direction="inline">
-            <s-button href={`shopify://admin/products/${g.numericId}`} target="_top" data-action="open-in-shopify">
-              Open in Shopify
-            </s-button>
-          </s-stack>
-        )
-      )}
-    </s-stack>
+    </s-grid>
   );
 }
