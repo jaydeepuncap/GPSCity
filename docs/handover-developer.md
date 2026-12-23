@@ -360,9 +360,9 @@ Fixed, with tests (Uncap's OK):
    wrote in `X-Forwarded-For` (not the first, which a shopper can fake); one
    signed request address is capped too; the check before add to cart has its
    own limit (`PROXY_CART_LIMIT`, 20 a minute per shopper, `wrangler.toml`).
-   Confirmed on the dev store (A.11, 23 Dec 2026): a made-up address doesn't
-   give a fresh limit. *Still to confirm:* that two different shoppers get
-   separate limits (see dev-store checks, section 13).
+   Confirmed on the dev store (23 Dec 2026): a made-up address doesn't give a
+   fresh limit (A.11), and two different shoppers get separate limits (a
+   phone on mobile data still worked while a laptop was refused).
 2. The deploy check now runs whatever the project folder is called.
 3. `/v1/cart/check` answers odd `kind` values with the plain 400.
 
