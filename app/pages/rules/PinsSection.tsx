@@ -51,7 +51,7 @@ export function PinsSection({ pins, onChanged }: { pins: RulesResponse["pins"]; 
   };
 
   return (
-    <s-section heading="Pin or hide a kit">
+    <s-section heading="Pins and hides">
       <s-stack gap="base">
         {pins.length === 0 ? (
           <s-paragraph>No kits or parts are pinned or hidden.</s-paragraph>

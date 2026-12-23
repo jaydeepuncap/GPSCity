@@ -2,8 +2,9 @@
 // Connects, Mounting, Devices it fits, Builder, and Kit parts / Listed as a part of.
 // Every editable value is part of ONE form, saved with one reason (useProductForm).
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useId, useState, type ReactNode } from "react";
 import { Select } from "../../components/Select";
+import { Switch } from "../../components/Switch";
 import { TextField } from "../../components/TextField";
 import { num, when, who } from "../../lib/format";
 import { plural } from "../products/labels";
@@ -372,24 +373,6 @@ export function DevicesCard({ p, form }: { p: RamProductDetail; form: ProductFor
       </s-stack>
     </s-section>
   );
-}
-
-/** Polaris s-switch; its native "change" event is listened to directly. */
-function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
-  const ref = useRef<HTMLElement & { checked?: boolean }>(null);
-  const latest = useRef(onChange);
-  latest.current = onChange;
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const handler = () => latest.current(!!el.checked);
-    el.addEventListener("change", handler);
-    return () => el.removeEventListener("change", handler);
-  }, []);
-  useEffect(() => {
-    if (ref.current && ref.current.checked !== checked) ref.current.checked = checked;
-  }, [checked]);
-  return <s-switch ref={ref} label={label} checked={checked || undefined} data-switch={label} />;
 }
 
 export function BuilderCard({ p, form }: { p: RamProductDetail; form: ProductForm }) {

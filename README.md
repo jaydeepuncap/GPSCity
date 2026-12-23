@@ -311,11 +311,14 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   the list with the same search and filters. Code: `app/pages/ProductPage.tsx`,
   `app/pages/product/`, `app/pages/GpsProductPage.tsx`. A link change takes 2–3 s
   on real data (every link is checked again).
-- **Rules and ranking:** `/rules`. A "How this page works" box, then numbered
-  sections: 1. How parts connect (the 3 connection rules), 2. Ranking order (a
-  table: each step, what it does, Move up / Move down / Remove; RAM SKU is always
-  last), 3. Check before saving (the 20 devices with the most kits) and 3b. one
-  shopper's question. Each check's result shows under its button as "Now (saved
+- **Rules and ranking:** `/rules`. One grey line (changes reach the Builder only
+  when saved; pins and hides save straight away), then sections without numbers:
+  How parts connect (the 3 connection rules, each in a bordered box with a switch,
+  `components/Switch.tsx`, shared with the product page), Ranking order
+  (`rules/RankingCard.tsx`: number, step with an ⓘ tooltip saying what it does,
+  ↑ / ↓ / bin icon buttons, "+ Add step" pop-up for a removed step; RAM SKU is
+  always last), Check before saving (the 20 devices with the most kits) and Check
+  one shopper's question. Each check's result shows under its button as "Now (saved
   settings)" beside "With your changes" (1st/2nd/3rd, SKU, product name, badges
   New in top 3 / Was 2nd / Drops out; "Out of date" after a later change).
   Changes wait for Shopify's save bar (Save / Discard); pins and hides at the
