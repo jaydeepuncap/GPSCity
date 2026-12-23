@@ -71,6 +71,13 @@
       "when": 1798019454429,
       "tag": "0009_variant_image",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798024448934,
+      "tag": "0010_ram_image",
+      "breakpoints": true
     }
   ]
 }

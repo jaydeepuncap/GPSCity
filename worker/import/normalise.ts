@@ -34,6 +34,8 @@ export interface RawRamProduct {
     price?: unknown;
     metafields?: RawMetafield[];
   }>;
+  /** RAM's pictures of the product (RAM's own image links). Not part of the clean record: see ramImageUrl. */
+  images?: unknown;
 }
 
 /* ---------- Clean record ---------- */
@@ -121,6 +123,36 @@ export interface CleanProduct {
 }
 
 export type NormaliseResult = { ok: true; product: CleanProduct } | { ok: false; error: string };
+
+/**
+ * RAM's first picture of a product (lowest "position"; ties keep RAM's order),
+ * or null. Only plain https links up to 2000 characters are kept; anything else
+ * is ignored. Kept OUT of the clean record on purpose: the clean record is the
+ * product's fingerprint, so a picture change must not count as a RAM change
+ * (no new version, no History line). It's saved beside the product in
+ * import_products.image_url instead.
+ */
+export function ramImageUrl(raw: RawRamProduct): string | null {
+  if (!Array.isArray(raw?.images)) return null;
+  const pictures = raw.images
+    .map((img, i) => {
+      const src = img && typeof img === "object" ? (img as { src?: unknown }).src : null;
+      const pos = img && typeof img === "object" ? Number((img as { position?: unknown }).position) : NaN;
+      return { src: httpsLink(src), pos: Number.isFinite(pos) ? pos : Infinity, i };
+    })
+    .filter((x) => x.src !== null)
+    .sort((a, b) => a.pos - b.pos || a.i - b.i);
+  return pictures[0]?.src ?? null;
+}
+
+function httpsLink(v: unknown): string | null {
+  if (typeof v !== "string" || v.length > 2000) return null;
+  try {
+    return new URL(v).protocol === "https:" ? v : null;
+  } catch {
+    return null;
+  }
+}
 
 /* ---------- Helpers ---------- */
 

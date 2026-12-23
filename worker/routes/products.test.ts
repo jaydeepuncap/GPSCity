@@ -156,6 +156,33 @@ describe("Pictures in the Products list (made-up links)", () => {
   });
 });
 
+describe("RAM's own pictures (made-up links), for products GPS City doesn't have", () => {
+  const live = async () => (await local.db.prepare("SELECT value_json AS v FROM settings WHERE key = 'live_import:shopify'").first<{ v: string }>())!.v;
+  const setPic = async (sku: string, url: string | null) => local.db.prepare("UPDATE import_products SET image_url = ? WHERE import_id = ? AND sku = ?").bind(url, JSON.parse(await live()), sku).run();
+  test("list: a Not sold row carries RAM's picture; a row GPS City sells doesn't (its GPS City picture is shown instead)", async () => {
+    await setPic("KIT-2", "https://images.example.test/kit-2.jpg");
+    await setPic("KIT-1", "https://images.example.test/kit-1.jpg");
+    const rows = (await get("/api/products?filter=kits")).json.rows as Array<{ sku: string; linked: unknown[]; ramImageUrl: string | null }>;
+    const by = (sku: string) => rows.find((r) => r.sku === sku)!;
+    expect(by("KIT-2").linked).toEqual([]);
+    expect(by("KIT-2").ramImageUrl).toBe("https://images.example.test/kit-2.jpg");
+    expect(by("KIT-1").linked.length).toBeGreaterThan(0);
+    expect(by("KIT-1").ramImageUrl).toBeNull();
+    await setPic("KIT-2", null);
+    expect(((await get("/api/products?filter=kits")).json.rows as Array<{ sku: string; ramImageUrl: string | null }>).find((r) => r.sku === "KIT-2")!.ramImageUrl).toBeNull();
+    await setPic("KIT-1", null);
+  });
+  test("product page: RAM's picture only when GPS City has no product for it", async () => {
+    await setPic("KIT-2", "https://images.example.test/kit-2.jpg");
+    await setPic("KIT-1", "https://images.example.test/kit-1.jpg");
+    expect((await get("/api/products/ram/KIT-2")).json.product.ramImageUrl).toBe("https://images.example.test/kit-2.jpg");
+    expect((await get("/api/products/ram/KIT-1")).json.product.ramImageUrl).toBeNull();
+    await setPic("KIT-2", null);
+    expect((await get("/api/products/ram/KIT-2")).json.product.ramImageUrl).toBeNull();
+    await setPic("KIT-1", null);
+  });
+});
+
 describe("Product details and history", () => {
   test("the GPS City product carries its image link (null when it has none)", async () => {
     expect((await get("/api/products/ram/KIT-1")).json.product.gpsCity[0].imageUrl).toBeNull();

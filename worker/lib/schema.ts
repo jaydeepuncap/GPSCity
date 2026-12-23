@@ -181,6 +181,10 @@ export const importProducts = sqliteTable(
     hash: text("hash")
       .notNull()
       .references(() => ramProductVersions.hash),
+    // RAM's first picture of the product in this import (https link on RAM's
+    // image server), or null. Outside the fingerprint, so a changed picture
+    // isn't a RAM change. Migration 0010.
+    imageUrl: text("image_url"),
   },
   (t) => [primaryKey({ columns: [t.importId, t.sku] }), index("import_products_hash_idx").on(t.hash)],
 );

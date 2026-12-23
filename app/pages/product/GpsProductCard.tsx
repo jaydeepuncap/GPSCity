@@ -47,16 +47,23 @@ export function ProductHeaderCard({ p, form, badges }: { p: RamProductDetail; fo
       <s-stack gap="base">
         <s-query-container>
           <s-grid gridTemplateColumns="@container (inline-size > 640px) 1fr auto, 1fr" gap="base" alignItems="center">
-            {/* The RAM product: title, SKU chip and badges (no picture: the picture is the GPS City product's, shown with it below). */}
-            <s-stack gap="small-200" data-title-line>
-              <s-text type="strong">{p.title}</s-text>
-              <s-stack direction="inline" gap="small-200" alignItems="center">
-                <s-badge tone="neutral" data-sku-chip>
-                  {p.sku}
-                </s-badge>
-                {badges}
+            {/* The RAM product: title, SKU chip and badges. When GPS City sells it, no picture here: the GPS City
+                product's own picture is shown with it below. When GPS City has no product for it (approved), RAM's
+                own picture on the left (Shopify's placeholder until a RAM update has saved it). */}
+            <s-grid gridTemplateColumns={p.gpsCity.length ? "1fr" : "auto 1fr"} gap="base" alignItems="center">
+              {p.gpsCity.length === 0 && (
+                <s-thumbnail src={p.ramImageUrl ?? undefined} alt={p.title} size="base" data-ram-thumbnail={p.ramImageUrl ? "image" : "placeholder"} />
+              )}
+              <s-stack gap="small-200" data-title-line>
+                <s-text type="strong">{p.title}</s-text>
+                <s-stack direction="inline" gap="small-200" alignItems="center">
+                  <s-badge tone="neutral" data-sku-chip>
+                    {p.sku}
+                  </s-badge>
+                  {badges}
+                </s-stack>
               </s-stack>
-            </s-stack>
+            </s-grid>
             {/* The product's actions at the right end of the top row. */}
             <s-stack direction="inline" gap="small-200" alignItems="center" data-product-actions>
               {one?.numericId && (

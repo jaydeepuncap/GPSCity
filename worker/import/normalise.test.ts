@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { normaliseProduct, parseBallSize, splitList, type RawMetafield, type RawRamProduct } from "./normalise";
+import { normaliseProduct, parseBallSize, ramImageUrl, splitList, type RawMetafield, type RawRamProduct } from "./normalise";
 
 // MADE-UP products only (no client data). Shapes copy RAM's feed format.
 
@@ -202,4 +202,31 @@ describe("stored but not used for ranking", () => {
 test("splitList trims, drops blanks and duplicates", () => {
   expect(splitList(" a | b ||a|")).toEqual(["a", "b"]);
   expect(splitList(undefined)).toEqual([]);
+});
+
+describe("RAM's picture (made-up links; kept outside the clean record)", () => {
+  const pic = (images: unknown) => ramImageUrl(product([], { images }));
+  test("the lowest position wins; ties and missing positions keep RAM's order", () => {
+    expect(pic([{ position: 2, src: "https://images.example.test/b.jpg" }, { position: 1, src: "https://images.example.test/a.jpg" }])).toBe("https://images.example.test/a.jpg");
+    expect(pic([{ position: 1, src: "https://images.example.test/first.jpg" }, { position: 1, src: "https://images.example.test/second.jpg" }])).toBe("https://images.example.test/first.jpg");
+    expect(pic([{ src: "https://images.example.test/no-position.jpg" }, { position: 3, src: "https://images.example.test/three.jpg" }])).toBe("https://images.example.test/three.jpg");
+    expect(pic([{ position: "2", src: "https://images.example.test/two.jpg" }, { position: "10", src: "https://images.example.test/ten.jpg" }])).toBe("https://images.example.test/two.jpg");
+  });
+  test("only plain https links up to 2000 characters; anything else is skipped", () => {
+    expect(pic([{ position: 1, src: "http://images.example.test/a.jpg" }, { position: 2, src: "https://images.example.test/b.jpg" }])).toBe("https://images.example.test/b.jpg");
+    expect(pic([{ position: 1, src: "javascript:alert(1)" }])).toBeNull();
+    expect(pic([{ position: 1, src: `https://images.example.test/${"x".repeat(2000)}.jpg` }])).toBeNull();
+    expect(pic([{ position: 1, src: "not a link" }, { position: 2, src: 42 }, null, "https://images.example.test/bare-string.jpg"])).toBeNull();
+  });
+  test("no pictures, or not a list: none", () => {
+    expect(pic(undefined)).toBeNull();
+    expect(pic([])).toBeNull();
+    expect(pic({ src: "https://images.example.test/a.jpg" })).toBeNull();
+  });
+  test("the clean record (the product's fingerprint) is the same with or without pictures", () => {
+    const without = normaliseProduct(product([ctx("solution_type", "Complete kits")]));
+    const withPics = normaliseProduct(product([ctx("solution_type", "Complete kits")], { images: [{ position: 1, src: "https://images.example.test/a.jpg" }] }));
+    expect(withPics).toEqual(without);
+    expect(JSON.stringify(withPics)).not.toContain("images.example.test");
+  });
 });

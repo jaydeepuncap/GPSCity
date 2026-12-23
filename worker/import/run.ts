@@ -6,7 +6,7 @@
 // "Run now" button and the local-file command. It takes a byte stream, so it
 // doesn't care whether the file came from RAM's API or from R2 storage.
 
-import { normaliseProduct } from "./normalise";
+import { normaliseProduct, ramImageUrl } from "./normalise";
 import { readFeed, type FeedHeader } from "./read-feed";
 import { goLive, pruneImports, rejectImport } from "./switch";
 import { IMPORT_LIMITS_KEY, mergeLimits, validateImport, type ImportLimits, type ValidationResult } from "./validate";
@@ -80,7 +80,7 @@ export async function runImport(db: D1Database, body: ReadableStream<Uint8Array>
     const read = await readFeed(body, async (raw) => {
       const n = normaliseProduct(raw);
       if (n.ok) {
-        await writer.add(n.product);
+        await writer.add(n.product, ramImageUrl(raw));
       } else {
         badProducts++;
         if (badExamples.length < 5) badExamples.push(n.error);

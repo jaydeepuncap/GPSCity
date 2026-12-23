@@ -88,7 +88,16 @@ export function ProductTableRow({ row, actions }: { row: ProductRow; actions: Ro
     <s-table-row accessibilityLabel={name} clickDelegate={openId} data-click-delegate={openId}>
       <s-table-cell>
         <Line>
-          {ram ? (
+          {ram && row.linked.length === 0 ? (
+            // Not sold (approved): RAM's own small picture beside the RAM SKU (Shopify's placeholder until a RAM
+            // update has saved it). Rows GPS City sells show the GPS City product's picture in its own column instead.
+            <s-stack direction="inline" gap="small-200" alignItems="center">
+              <s-thumbnail src={row.ramImageUrl ?? undefined} alt={row.title ?? row.sku!} size="small-200" data-ram-thumbnail={row.ramImageUrl ? "image" : "placeholder"} />
+              <s-link id={openId} href={actions.href} data-sku={row.sku}>
+                {row.sku}
+              </s-link>
+            </s-stack>
+          ) : ram ? (
             <s-link id={openId} href={actions.href} data-sku={row.sku}>
               {row.sku}
             </s-link>

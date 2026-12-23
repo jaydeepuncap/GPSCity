@@ -93,6 +93,12 @@ Legend for **Stored in**:
 | `metadata.feed_type` | Not stored | `feed_imports.feed_type` is set by the import itself (`shopify`) |
 | `metadata.brand` | Not stored | |
 
+### Pictures
+
+| Feed key | Stored in | Notes |
+|---|---|---|
+| `images[].src`, `images[].position` | `import_products.image_url` | The first picture by `position` (ties keep RAM's order); https links up to 2000 characters only. Not part of the clean record or its fingerprint: a changed picture isn't a new version and adds no History line. Shown in the admin only for products GPS City has no product for. `images[].alt` is not stored |
+
 ### Product and variant fields
 
 | Feed key | Example | Stored in | How it is cleaned |

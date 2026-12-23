@@ -19,7 +19,7 @@ afterAll(async () => {
 });
 
 /** A made-up feed of `n` products: every 4th one is a kit of the next 3. */
-function feed(n: number, opts: { total?: number; titleSuffix?: string } = {}): string {
+function feed(n: number, opts: { total?: number; titleSuffix?: string; picture?: string } = {}): string {
   const products = Array.from({ length: n }, (_, i) => {
     const sku = `P-${String(i).padStart(4, "0")}U`;
     const isKit = i % 4 === 0;
@@ -32,7 +32,14 @@ function feed(n: number, opts: { total?: number; titleSuffix?: string } = {}): s
       for (let j = 1; j <= 3 && i + j < n; j++) parts[`P-${String(i + j).padStart(4, "0")}U`] = "1";
       metafields.push({ namespace: "variant_attrs", key: "components", value: parts });
     }
-    return { handle: sku, title: `Product ${i}${opts.titleSuffix ?? ""}`, tags: [], variants: [{ sku, barcode: String(100000000000 + i), price: "1", metafields }] };
+    // Made-up picture links (second listed, first by position), only when asked for.
+    const images = opts.picture
+      ? [
+          { alt: "", position: 2, src: `https://images.example.test/${sku}-${opts.picture}-back.jpg` },
+          { alt: "", position: 1, src: `https://images.example.test/${sku}-${opts.picture}.jpg` },
+        ]
+      : undefined;
+    return { handle: sku, title: `Product ${i}${opts.titleSuffix ?? ""}`, tags: [], images, variants: [{ sku, barcode: String(100000000000 + i), price: "1", metafields }] };
   });
   return JSON.stringify({ metadata: { generated_at: "2026-12-16T02:00:00-08:00", total_products: opts.total ?? n }, products });
 }
@@ -113,6 +120,24 @@ describe("full import runs (local D1)", () => {
     await local.db.prepare("DELETE FROM feed_imports WHERE id = 'busy'").run();
   });
 
+  test("RAM's first picture is saved with each product, and a changed picture is not a RAM change", async () => {
+    const picOf = async (importId: string, sku: string) =>
+      (await local.db.prepare("SELECT image_url FROM import_products WHERE import_id = ? AND sku = ?").bind(importId, sku).first<{ image_url: string | null }>())?.image_url;
+    const ramChanges = async () => (await local.db.prepare("SELECT count(*) AS n FROM product_history WHERE kind = 'ram_changed'").first<{ n: number }>())!.n;
+    const a = await run(feed(200, { picture: "a" }));
+    expect(a.status).toBe("live");
+    expect(await picOf(a.importId, "P-0001U")).toBe("https://images.example.test/P-0001U-a.jpg");
+    const changesBefore = await ramChanges();
+    const b = await run(feed(200, { picture: "b" }));
+    expect(b.status).toBe("live");
+    expect(b.summary).toMatchObject({ newVersions: 0, changed: 0, added: 0, removed: 0 });
+    expect(await ramChanges()).toBe(changesBefore);
+    expect(await picOf(b.importId, "P-0001U")).toBe("https://images.example.test/P-0001U-b.jpg");
+    expect(await picOf(a.importId, "P-0001U")).toBe("https://images.example.test/P-0001U-a.jpg"); // each import keeps its own (roll back = old pictures)
+    const c = await run(feed(200));
+    expect(await picOf(c.importId, "P-0001U")).toBeNull(); // no pictures in the file: none
+  });
+
   test("audit log records go-live, rejections and the roll back", async () => {
     const actions = await local.db.prepare("SELECT action FROM audit_log ORDER BY at").all<{ action: string }>();
     const list = actions.results.map((a) => a.action);
@@ -133,6 +158,13 @@ describe.skipIf(!realFile || !existsSync(realFile))("RAM's real feed: whole run 
       const r = await runImport(local.db, body, { feedType: "sellable", source: "file", startedBy: "test" });
       console.log(`[real feed run] ${r.status} in ${((Date.now() - started) / 1000).toFixed(1)} s; warnings: ${JSON.stringify(r.validation?.warnings)}`);
       expect(r.status).toBe("live");
+      // RAM's pictures were saved, all as https links (no counts from RAM's file here).
+      const pics = await local.db
+        .prepare("SELECT count(image_url) AS saved, sum(image_url IS NOT NULL AND image_url NOT LIKE 'https://%') AS bad FROM import_products WHERE import_id = ?")
+        .bind(r.importId)
+        .first<{ saved: number; bad: number | null }>();
+      expect(pics!.saved).toBeGreaterThan(0);
+      expect(pics!.bad ?? 0).toBe(0);
       expect(r.summary?.counts).toMatchObject({ products: 5117, kits: 1893, kitsWithParts: 1824, partReferences: 7815, devices: 1374 });
     },
     600_000,

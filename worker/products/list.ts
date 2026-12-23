@@ -142,6 +142,8 @@ export interface ProductRow {
   availability: Availability;
   corrected: boolean;
   hidden: { everywhere: boolean; devices: number } | null;
+  /** RAM's own picture (ram rows with no GPS City product only; the screen shows it beside the RAM SKU), or null. */
+  ramImageUrl: string | null;
 }
 
 export interface ProductList {
@@ -243,7 +245,8 @@ WITH rows AS (
          EXISTS (SELECT 1 FROM corrections c WHERE c.sku = i.sku AND c.undone_at IS NULL) AS corrected,
          EXISTS (SELECT 1 FROM pins_hides h WHERE h.kit_sku = i.sku AND h.action = 'hide') AS hidden,
          EXISTS (SELECT 1 FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0
-                 WHERE l.ram_sku = i.sku AND ${hasLinkProblem("l.problems")}) AS problem
+                 WHERE l.ram_sku = i.sku AND ${hasLinkProblem("l.problems")}) AS problem,
+         i.image_url AS ram_image_url
   FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash
   WHERE i.import_id = ?1 AND (?2 IS NULL
      OR i.sku LIKE ?2 ${ESC} OR v.title LIKE ?2 ${ESC} OR v.barcode LIKE ?2 ${ESC}
@@ -252,7 +255,7 @@ WITH rows AS (
                 WHERE l.ram_sku = i.sku AND (sv.sku LIKE ?2 ${ESC} OR p.mpn LIKE ?2 ${ESC} OR sv.barcode LIKE ?2 ${ESC} OR p.title LIKE ?2 ${ESC}))
      OR EXISTS (SELECT 1 FROM ram_version_devices d WHERE d.hash = i.hash AND (d.make || ' ' || d.model) LIKE ?2 ${ESC}))
   UNION ALL
-  SELECT 'gps', NULL, sv.variant_id, p.title, NULL, 'no_ram_match', 0, 0, ${hasLinkProblem("l.problems")}
+  SELECT 'gps', NULL, sv.variant_id, p.title, NULL, 'no_ram_match', 0, 0, ${hasLinkProblem("l.problems")}, NULL
   FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0
   JOIN shopify_products p ON p.id = sv.product_id
   WHERE ${GPS_ONLY_LINK} AND (?2 IS NULL
@@ -333,6 +336,8 @@ export interface KeyRow {
   title: string | null;
   st: string | null;
   corrected: number;
+  /** RAM's first picture (ram rows), or null */
+  ram_image_url: string | null;
 }
 
 /** What turns key rows into ProductRows: in-use values, hides and links. */
@@ -360,7 +365,7 @@ export async function selectKeys(db: D1Database, importId: string | null, q: Lis
   return (
     await db
       .prepare(
-        `${ROWS_CTE} SELECT kind, sku, variant_id, title, st, corrected FROM rows WHERE ${whereFor(q)}
+        `${ROWS_CTE} SELECT kind, sku, variant_id, title, st, corrected, ram_image_url FROM rows WHERE ${whereFor(q)}
          ORDER BY (?3 <> '' AND upper(coalesce(sku, '')) = upper(?3)) DESC, kind = 'gps', coalesce(sku, title), variant_id
          LIMIT ?4 OFFSET ?5`,
       )
@@ -458,6 +463,7 @@ export function toRow(r: KeyRow, ctx: RowContext): ProductRow {
       availability: "no_ram_match",
       corrected: false,
       hidden: null,
+      ramImageUrl: null,
     };
   }
   const part = ctx.catalog.kits.get(r.sku!) ?? ctx.catalog.parts.get(r.sku!);
@@ -481,6 +487,8 @@ export function toRow(r: KeyRow, ctx: RowContext): ProductRow {
     availability: availabilityOf(linked),
     corrected: r.corrected === 1,
     hidden: ctx.hides.get(r.sku!) ?? null,
+    // Only for products GPS City doesn't have: otherwise the GPS City product's own picture is the one shown.
+    ramImageUrl: linked.length ? null : r.ram_image_url ?? null,
   };
 }
 

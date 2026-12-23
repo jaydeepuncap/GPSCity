@@ -65,7 +65,8 @@ export interface StartImportOptions {
 
 export interface ImportWriter {
   readonly importId: string;
-  add(product: CleanProduct): Promise<void>;
+  /** imageUrl: RAM's first picture, saved beside the product, outside its fingerprint. */
+  add(product: CleanProduct, imageUrl?: string | null): Promise<void>;
   /** Write what's left, compare with the live import, save the summary. */
   finish(extraProblems?: string[]): Promise<WriteSummary>;
 }
@@ -119,6 +120,7 @@ export async function startImport(db: D1Database, opts: StartImportOptions): Pro
     .run();
 
   const buffer: CleanProduct[] = [];
+  const pictures = new Map<string, string | null>(); // sku -> RAM's picture, for the buffered products
   const seenSkus = new Set<string>();
   const barcodeOwner = new Map<string, string>();
   const devices = new Set<string>();
@@ -166,7 +168,8 @@ export async function startImport(db: D1Database, opts: StartImportOptions): Pro
     batch.forEach((p, i) => {
       const hash = hashes[i];
       skuRows.push([p.sku, now]);
-      importRows.push([importId, p.sku, hash]);
+      importRows.push([importId, p.sku, hash, pictures.get(p.sku) ?? null]);
+      pictures.delete(p.sku);
       if (existing.has(hash)) return;
       existing.add(hash); // same version twice in one batch: write once
       newVersions++;
@@ -192,7 +195,7 @@ export async function startImport(db: D1Database, opts: StartImportOptions): Pro
       ...insertMany(db, "ram_version_devices", ["hash", "make", "model", "types", "best", "listed"], deviceRows, "OR IGNORE"),
       ...insertMany(db, "ram_version_vehicles", ["hash", "make", "model", "year_from", "year_to", "kind", "best"], vehicleRows),
       ...insertMany(db, "ram_version_locations", ["hash", "area", "spot"], locationRows, "OR IGNORE"),
-      ...insertMany(db, "import_products", ["import_id", "sku", "hash"], importRows),
+      ...insertMany(db, "import_products", ["import_id", "sku", "hash", "image_url"], importRows),
     );
     await db.batch(stmts);
   }
@@ -200,13 +203,14 @@ export async function startImport(db: D1Database, opts: StartImportOptions): Pro
   return {
     importId,
 
-    async add(p: CleanProduct) {
+    async add(p: CleanProduct, imageUrl: string | null = null) {
       if (seenSkus.has(p.sku)) {
         duplicateSkus++;
         if (duplicateSkus <= 20) problems.push(`SKU ${p.sku} appears more than once; only the first was kept.`);
         return;
       }
       seenSkus.add(p.sku);
+      pictures.set(p.sku, imageUrl);
       const owner = barcodeOwner.get(p.barcode);
       if (owner) {
         duplicateBarcodes++;

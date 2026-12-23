@@ -354,7 +354,19 @@ is a nested list, products > variants > media, which is Shopify's two-level limi
 product's main picture. A changed picture adds no History line and doesn't relink. Products loaded from the local spreadsheet have no image. After
 deploying, press **Read products from Shopify** once so saved products get theirs.
 
-**Deploy order:** run the database migrations **0001–0009 before** deploying this
+**RAM's own pictures** (for RAM products GPS City has no product for): the RAM
+update reads each product's `images` list from RAM's feed and keeps the first one
+by `position` (https links only, up to 2000 characters) in
+`import_products.image_url`. It is kept **outside** the product's clean record,
+which is its fingerprint, so a changed picture creates no new version, isn't
+counted as "changed" and adds no History line; each import keeps its own, so a
+roll back brings back the earlier pictures. The Products list shows it beside the
+RAM SKU on rows with no GPS City product, and the product page in the top card's
+RAM row; products GPS City has show only the GPS City product's picture. The
+pictures load in the admin straight from RAM's image server (no copy is kept).
+After deploying, run **RAM updates → Run RAM update** once so products get them.
+
+**Deploy order:** run the database migrations **0001–0010 before** deploying this
 code (`npm run db:migrate:development:remote`, then `npm run deploy:development`).
 Migration 0004 moves the old `shopify_products` rows into products + variants and
 backfills history; the code expects the new tables. Migration 0005 adds two empty
@@ -365,7 +377,9 @@ Migration 0006 adds the saved dead-end check (`question_flow_checks`, one row) a
 10-requests-a-minute limit, shared by the nightly import and Settings → Test key.
 Migration 0008 adds `shopify_products.image_url` and 0009 `shopify_variants.image_url`
 (product and variant pictures, below); without them, reading products from Shopify
-fails, so apply them before this code.
+fails, so apply them before this code. Migration 0010 adds `import_products.image_url`
+(RAM's own pictures); without it the Products list, product pages and the RAM update
+fail, so apply it before this code too.
 Every deploy command first runs `scripts/check-deploy-config.mjs`, which refuses
 to release while both Shopify app files share one app ID or a database ID,
 app ID or store address is still a placeholder.

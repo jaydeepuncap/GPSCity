@@ -100,14 +100,17 @@ store." This is on purpose: the app fails closed. Leave production's value (unde
 
 ### 5. Database changes, then the code
 
-The database changes (migrations `0001`–`0009` in `migrations/`) must be applied
+The database changes (migrations `0001`–`0010` in `migrations/`) must be applied
 **before** the new code is deployed: migration `0004` moves product rows into
 new tables that the code expects; `0005` adds the question flow tables (empty);
 `0006` adds the saved dead-end check and a "restored from" column on the draft;
 `0007` adds the shared count of calls to RAM (RAM allows 10 a minute; the
 nightly import and Settings → Test key share it); `0008` and `0009` add the product and variant picture
-link columns (without them, reading products from Shopify fails). After deploying,
-press **Read products from Shopify** once so saved products get their images.
+link columns (without them, reading products from Shopify fails); `0010` adds RAM's
+own picture link to each product of a RAM update (without it the Products list,
+product pages and the RAM update fail). After deploying, press **Read products from
+Shopify** once so saved products get their images, and **Run RAM update** once so
+RAM products get RAM's pictures.
 Migrations already applied are skipped, so running the command again is safe.
 
 ```bash
@@ -337,7 +340,7 @@ answer to make it pass without Uncap's OK.
    (step 1). The deploy commands refuse to run while it is a placeholder.
 3. Real D1 database IDs and `ALLOWED_SHOP_DOMAIN` in `wrangler.toml` (steps 2
    and 4); secrets in the Preview settings (step 3).
-4. Migrations 0001–0009 on the database **before** the code (step 5).
+4. Migrations 0001–0010 on the database **before** the code (step 5).
 5. Release the Shopify settings and approve `write_app_proxy` on the store
    (step 6).
 6. IP allowlist **test** with Cloudflare's network before **1 Jan 2027** (step
