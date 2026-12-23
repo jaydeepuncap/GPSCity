@@ -242,7 +242,15 @@ function GpsProduct({ row, href }: { row: ProductRow; href: string }) {
     more > 0 ? `+ ${plural(more, "more GPS City product")}` : null,
     ...linkWarnings(row.linked),
   ].filter((l): l is string => !!l);
-  return <Tip href={href} text={more > 0 ? `${label} +${more}` : label} lines={lines} cell="gps" />;
+  // The GPS City product's small picture beside its name (approved: in this column, not beside the RAM SKU):
+  // the first linked product that has one, else Shopify's placeholder.
+  const image = row.linked.find((l) => l.imageUrl)?.imageUrl ?? null;
+  return (
+    <s-stack direction="inline" gap="small-200" alignItems="center">
+      <s-thumbnail src={image ?? undefined} alt={first.title ?? label} size="small-200" data-thumbnail={image ? "image" : "placeholder"} />
+      <Tip href={href} text={more > 0 ? `${label} +${more}` : label} lines={lines} cell="gps" />
+    </s-stack>
+  );
 }
 
 /**

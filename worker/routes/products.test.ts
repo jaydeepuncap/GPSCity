@@ -143,6 +143,19 @@ describe("Products list", () => {
   });
 });
 
+describe("Pictures in the Products list (made-up links)", () => {
+  test("each linked GPS City product carries its picture: the variant's own, else the product's main picture, else none", async () => {
+    const pic = async () => ((await get("/api/products?search=KIT-1")).json.rows as Array<{ sku: string; linked: Array<{ imageUrl: string | null }> }>).find((r) => r.sku === "KIT-1")!.linked[0].imageUrl;
+    expect(await pic()).toBeNull();
+    await local.db.prepare("UPDATE shopify_products SET image_url = 'https://cdn.example.test/main.jpg' WHERE id = 'gid://shopify/Product/1'").run();
+    expect(await pic()).toBe("https://cdn.example.test/main.jpg");
+    await local.db.prepare("UPDATE shopify_variants SET image_url = 'https://cdn.example.test/variant.jpg' WHERE variant_id = ?").bind(V(1)).run();
+    expect(await pic()).toBe("https://cdn.example.test/variant.jpg");
+    await local.db.prepare("UPDATE shopify_variants SET image_url = NULL WHERE variant_id = ?").bind(V(1)).run();
+    await local.db.prepare("UPDATE shopify_products SET image_url = NULL WHERE id = 'gid://shopify/Product/1'").run();
+  });
+});
+
 describe("Product details and history", () => {
   test("the GPS City product carries its image link (null when it has none)", async () => {
     expect((await get("/api/products/ram/KIT-1")).json.product.gpsCity[0].imageUrl).toBeNull();

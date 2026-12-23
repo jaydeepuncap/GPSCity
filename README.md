@@ -247,6 +247,11 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   the GPS City product and any link problem) are in Shopify's tooltips, which open
   with a mouse only; each sits on a link to the product's page, so a tap on a phone
   opens the page instead. Problems and hides stay visible as badges in Status.
+  The GPS City product column has a small picture (`s-thumbnail`, smallest size)
+  beside the GPS City product's name: the variant's own picture, else the
+  product's main picture (`linked[].imageUrl` in the list rows, from what's
+  already saved), else Shopify's placeholder; "Not sold" rows have none. The CSV
+  export has no picture column.
   Row buttons: View (the product's page) and Hide, or Show for a product hidden everywhere.
   The address keeps it all (`?q=&type=&gps=&attention=&page=`); old `?filter=`
   links are turned into the new filters.

@@ -109,6 +109,8 @@ export interface LinkedProduct {
   variantId: string;
   productId: string;
   numericId: string | null; // for "Open in Shopify": shopify:admin/products/<numericId>
+  /** Small picture: the variant's own first picture, else the product's main picture; null when there's none. */
+  imageUrl: string | null;
   title: string | null;
   gpsSku: string | null;
   mpn: string | null;
@@ -277,7 +279,7 @@ async function linkedProducts(db: D1Database, by: "ram_sku" | "variant_id", keys
   const where = keys ? `${col} IN (${keys.map(() => "?").join(",")})` : `${col} IS NOT NULL`;
   const rows = await db
     .prepare(
-      `SELECT ${col} AS k, sv.variant_id, sv.product_id, p.numeric_id, p.title, sv.sku, p.mpn, sv.barcode, p.status, p.availability, l.method, l.problems
+      `SELECT ${col} AS k, sv.variant_id, sv.product_id, p.numeric_id, coalesce(sv.image_url, p.image_url) AS image_url, p.title, sv.sku, p.mpn, sv.barcode, p.status, p.availability, l.method, l.problems
        FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0
        JOIN shopify_products p ON p.id = sv.product_id
        WHERE ${where} ORDER BY sv.variant_id`,
@@ -290,6 +292,7 @@ async function linkedProducts(db: D1Database, by: "ram_sku" | "variant_id", keys
       variantId: r.variant_id!,
       productId: r.product_id!,
       numericId: r.numeric_id,
+      imageUrl: r.image_url,
       title: r.title,
       gpsSku: r.sku,
       mpn: r.mpn,

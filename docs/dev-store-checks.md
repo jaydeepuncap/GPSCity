@@ -33,6 +33,7 @@ The set-up steps that come before this list are in [`handover-developer.md`](han
 | 1.6 | Click the **Kits** tab, then **All** | Kits is bold and underlined, the button reads "Filter (1)", a "Type: Complete kits" chip shows under the search and only kits are listed; All clears it again | |
 | 1.6a | Click an empty part of a row (e.g. its Type or Fits) | The product's page opens. Back, then press a row's red hide icon: only the Hide window opens, not the product's page | |
 | 1.7 | With the mouse, point at a row's dotted-underlined text (description, ball size, place, GPS City SKU) | A tooltip with the full description / hole patterns and mounting / every place / the GPS City product, how it's linked and any link problem. Clicking the text opens the product's page | |
+| 1.7a | Look at the **GPS City product** column | A small picture beside each GPS City product's name (its variant's own picture, else the product's main picture; Shopify's grey placeholder when it has none); "Not sold" rows have no picture; no picture anywhere else in the row | |
 | 1.8 | Press **Next**, then **Previous** | "11–20 of N", then "1–10 of N"; Previous is off on the first page and Next is off on the last | |
 | 1.9 | On a phone, open **Products** and tap a row's ball size | The product's page opens (tooltips don't open on touch screens; the page has every detail) | |
 
