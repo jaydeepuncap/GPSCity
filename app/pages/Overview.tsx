@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { ErrorState, Loading, OutsideAdmin } from "../components/states";
 import type { ShopResponse } from "../lib/api";
 import { ago, IMPORT_STATUS, num, when, who } from "../lib/format";
@@ -14,7 +14,34 @@ const SCREEN_PATH: Record<string, { href: string; label: string }> = {
   settings: { href: "/settings", label: "Open Settings" },
   "question-flow": { href: "/question-flow", label: "Open Question flow" },
 };
-const TONE: Record<AttentionItem["level"], "critical" | "warning" | "info"> = { critical: "critical", warning: "warning", info: "info" };
+/** Each level's icon (Polaris icon library) and the word screen readers hear in its place. */
+const LEVEL: Record<AttentionItem["level"], { icon: string; tone: "critical" | "warning" | "info"; spoken: string }> = {
+  critical: { icon: "alert-octagon", tone: "critical", spoken: "Critical:" },
+  warning: { icon: "alert-triangle", tone: "warning", spoken: "Warning:" },
+  info: { icon: "info", tone: "info", spoken: "Info:" },
+};
+
+/** One "Needs attention" row: icon, message, and its button (right when wide, underneath when narrow). */
+function AttentionRow({ item }: { item: AttentionItem }) {
+  const level = LEVEL[item.level];
+  const go = item.screen ? SCREEN_PATH[item.screen] : undefined;
+  return (
+    <s-stack direction="inline" gap="small" alignItems="start" data-attention={item.level}>
+      <s-icon type={level.icon} tone={level.tone} />
+      <s-box inlineSize="100%">
+        <s-query-container>
+          <s-stack direction={WIDE_INLINE} gap="small" justifyContent="space-between" alignItems="start">
+            <s-paragraph>
+              <s-box accessibilityVisibility="exclusive">{level.spoken}</s-box>
+              {item.text}
+            </s-paragraph>
+            {go && <s-button href={go.href}>{go.label}</s-button>}
+          </s-stack>
+        </s-query-container>
+      </s-box>
+    </s-stack>
+  );
+}
 
 /** One number box: the label small and grey on top, the number below. Same height across a row. */
 function Fact({ label, value }: { label: string; value: string }) {
@@ -87,16 +114,13 @@ export function Overview() {
         <>
           {data.data.attention.length > 0 && (
             <s-section heading="Needs attention">
+              {/* One clean list: a row per message, thin lines between rows. */}
               <s-stack gap="base">
-                {mostUrgentFirst(data.data.attention).map((a) => (
-                  <s-banner key={a.text} tone={TONE[a.level]}>
-                    <s-paragraph>{a.text}</s-paragraph>
-                    {a.screen && SCREEN_PATH[a.screen] && (
-                      <s-button slot="secondary-actions" href={SCREEN_PATH[a.screen].href}>
-                        {SCREEN_PATH[a.screen].label}
-                      </s-button>
-                    )}
-                  </s-banner>
+                {mostUrgentFirst(data.data.attention).map((a, i) => (
+                  <Fragment key={a.text}>
+                    {i > 0 && <s-divider />}
+                    <AttentionRow item={a} />
+                  </Fragment>
                 ))}
               </s-stack>
             </s-section>

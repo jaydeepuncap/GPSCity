@@ -29,6 +29,7 @@ declare global {
       "s-button": Props & { variant?: string; disabled?: boolean; loading?: boolean };
       "s-spinner": Props;
       "s-divider": Props;
+      "s-icon": Props & { type?: string; tone?: string };
       "s-unordered-list": Props;
       "s-list-item": Props;
       "s-table": Props;
