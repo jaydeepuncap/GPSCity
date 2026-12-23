@@ -11,6 +11,7 @@ import { gpsVariantsFromCsv } from "../matching/gps-csv";
 import { buildCatalog } from "../../engine/catalog";
 import { runEngine } from "../../engine/run";
 import type { Answers, SaleInfo } from "../../engine/types";
+import { realAcceptance, realExpected } from "../test-support/real-expected";
 import { clearEngineCache, loadSales, mergeRanking, mergeRules, mergeSettings, notActiveStatus, runBuilder } from "./engine-data";
 import { clearFactsCache, getFactsData } from "./question-facts-data";
 
@@ -228,11 +229,12 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
     clearEngineCache();
   });
 
-  const A: Answers = { path: "device", device: { make: "Apple", model: "iPhone 11" }, location: { area: "Car & Truck", spot: "Windshield" }, drillingOk: false, market: "US" };
-  const B: Answers = { path: "device", device: { make: "Epson", model: "WorkForce WF-100" }, location: { area: "Car & Truck", spot: "Laptop Mount Pole" }, market: "US" };
-  const C: Answers = { path: "device", device: { make: "Garmin", model: 'ECHOMAP Ultra 12"' }, location: { area: "Boat", spot: "Flat Surface" }, drillingOk: true, market: "US" };
-  const D: Answers = { path: "vehicle", deviceType: "Laptop", vehicle: { year: 2022, make: "Ford", model: "F-150" }, market: "US" };
-  const E: Answers = { path: "device", device: { make: "Samsung", model: "Galaxy Tab Active5" }, location: { area: "Car & Truck", spot: "Dashboard" }, drillingOk: true, market: "US" };
+  // The brief's acceptance answers and what they must find: in the private expected-answers file.
+  const acc = (l: "A" | "B" | "C" | "D" | "E") => realAcceptance<Record<string, any>>(l);
+  let A: Answers, B: Answers, C: Answers, D: Answers, E: Answers;
+  beforeAll(() => {
+    [A, B, C, D, E] = (["A", "B", "C", "D", "E"] as const).map((l) => acc(l).answers);
+  });
   const listed = (r: { ranked: { sku: string }[]; duplicates: { sku: string }[] }, sku: string) => r.ranked.some((c) => c.sku === sku) || r.duplicates.some((d) => d.sku === sku);
 
   test("first run loads the core data; time and memory are reported", async () => {
@@ -249,27 +251,29 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
 
   test("A, B, C, D, E, F, G through the database", async () => {
     const a = await runBuilder(local.db, A, "tester");
-    expect(a.ranked.map((c) => c.sku)).toContain("RAM-B-166-UN10U");
+    expect(a.ranked.map((c) => c.sku)).toContain(acc("A").kit);
 
     const b = await runBuilder(local.db, B, "tester");
-    const vpr = b.ranked.find((c) => c.sku === "RAM-VPR-103-1");
-    expect(vpr?.reasons.map((r) => r.text)).toContain("Holder RAM-VPR-103 joins plate RAM-202U by the shared AMPS 4-Hole pattern.");
+    const vpr = b.ranked.find((c) => c.sku === acc("B").kit);
+    expect(vpr?.reasons.map((r) => r.text)).toContain(acc("B").holderJoinText);
 
-    expect(listed(await runBuilder(local.db, C, "tester"), "RAM-D-111U")).toBe(true);
-    expect(listed(await runBuilder(local.db, { ...C, drillingOk: false }, "tester"), "RAM-D-111U")).toBe(false);
+    expect(listed(await runBuilder(local.db, C, "tester"), acc("C").kit)).toBe(true);
+    expect(listed(await runBuilder(local.db, { ...C, drillingOk: false }, "tester"), acc("C").kit)).toBe(false);
 
     const d = await runBuilder(local.db, D, "tester");
-    expect(listed(d, "RAM-VB-195-SW3")).toBe(true);
-    expect(d.rejected.find((x) => x.sku === "RAM-VB-195-SW1")?.reasons.map((x) => x.rule)).toEqual(["legacy"]);
+    expect(listed(d, acc("D").kit)).toBe(true);
+    expect(d.rejected.find((x) => x.sku === acc("D").legacyKit)?.reasons.map((x) => x.rule)).toEqual(["legacy"]);
 
     const e = await runBuilder(local.db, E, "tester");
-    expect([e.stages.fitting, e.stages.fittingSoldAsKit, e.stages.fittingSoldAsKitOrParts]).toEqual([16, 2, 6]);
+    const st = acc("E").stages;
+    expect([e.stages.fitting, e.stages.fittingSoldAsKit, e.stages.fittingSoldAsKitOrParts]).toEqual([st.fitting, st.fittingSoldAsKit, st.fittingSoldAsKitOrParts]);
 
     // F: every console radio in RAM's data → no match, with the reason.
     const radios = await local.db
-      .prepare("SELECT DISTINCT make, model FROM ram_version_devices WHERE types LIKE '%Radio (Console)%' ORDER BY make, model")
+      .prepare("SELECT DISTINCT make, model FROM ram_version_devices WHERE types LIKE ? ORDER BY make, model")
+      .bind(`%${realExpected<string>("feed.consoleRadioType")}%`)
       .all<{ make: string; model: string }>();
-    expect(radios.results).toHaveLength(103);
+    expect(radios.results).toHaveLength(realExpected("feed.consoleRadios"));
     for (const radio of radios.results) {
       const f = await runBuilder(local.db, { path: "device", device: radio, market: "US" }, "tester");
       expect(f.options, `${radio.make} ${radio.model}`).toEqual([]);
@@ -277,7 +281,7 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
     }
 
     // G: with drilling not OK, every option shown says "no drilling needed"; unknown mounting is rejected.
-    const g = await runBuilder(local.db, { path: "device", device: { make: "Apple", model: "iPhone 11" }, drillingOk: false, market: "US" }, "tester");
+    const g = await runBuilder(local.db, { path: "device", device: (A as unknown as { device: { make: string; model: string } }).device, drillingOk: false, market: "US" }, "tester");
     expect(g.ranked.length).toBeGreaterThan(0);
     for (const c of g.ranked) {
       const drill = c.reasons.filter((r) => r.rule === "drilling").map((r) => r.text);

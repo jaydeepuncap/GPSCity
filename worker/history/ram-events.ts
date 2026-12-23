@@ -7,7 +7,7 @@
 //  - changed: same SKU, different version (fingerprint). Named fields come from
 //    the version columns, a few fields of the clean record, and list counts.
 // Added/removed are written with one INSERT … SELECT each (cheap even for a
-// first import of 5,117 products); changed lines are worded here.
+// first import of every RAM product); changed lines are worded here.
 
 import { historyStatements, ramChanges, type HistoryEvent, type RamVersionFacts } from "./record";
 

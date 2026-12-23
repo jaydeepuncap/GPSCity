@@ -11,6 +11,7 @@ import { importRoutes } from "./imports";
 import { overviewRoutes } from "./overview";
 import { clearFactsCache } from "../builder/question-facts-data";
 import { clearQuestionFlowCache } from "../builder/question-flow-store";
+import { realExpected } from "../test-support/real-expected";
 import { parseAnswers, parseStepRequest, testerRoutes } from "./tester";
 
 // Local D1 + R2 with MADE-UP data; the last block counts choices from RAM's real
@@ -324,7 +325,7 @@ describe("Kit tester: question by question (made-up data)", () => {
 const ramFile = process.env.RAM_FEED_FILE;
 describe.skipIf(!ramFile || !existsSync(ramFile))("tester choices from RAM's real file (RAM_FEED_FILE)", () => {
   test(
-    "1,374 devices from 103 brands; vehicles and locations listed",
+    "every device and device brand listed (answers in the private file); vehicles and locations listed",
     async () => {
       const local = await openLocalDb();
       clearEngineCache();
@@ -337,8 +338,8 @@ describe.skipIf(!ramFile || !existsSync(ramFile))("tester choices from RAM's rea
           `[choices] devices ${r.json.devices.length} from ${brands.size} brands; device types ${r.json.deviceTypes.length}; ` +
             `vehicles ${r.json.vehicles.length} from ${vehicleBrands.size} brands; locations ${r.json.locations.length}`,
         );
-        expect(r.json.devices).toHaveLength(1374);
-        expect(brands.size).toBe(103);
+        expect(r.json.devices).toHaveLength(realExpected("feed.devices"));
+        expect(brands.size).toBe(realExpected("feed.deviceBrands"));
       } finally {
         await local.close();
         clearEngineCache();

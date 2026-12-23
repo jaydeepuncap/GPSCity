@@ -1,7 +1,14 @@
 {
   "_about": "MADE-UP VALUES. Copy to a private real-expected.json next to the real files (never in the repository) and fill in the real answers. Point REAL_EXPECTED_FILE at it.",
   "feed": {
-    "products": 1234
+    "products": 1234,
+    "kits": 400,
+    "kitsWithParts": 380,
+    "partReferences": 1500,
+    "devices": 300,
+    "deviceBrands": 40,
+    "consoleRadioType": "Radio (Console)",
+    "consoleRadios": 20
   },
   "search": {
     "test8": {
@@ -23,6 +30,153 @@
         "ACME-108BU",
         "ACME-108-BU"
       ]
+    }
+  },
+  "catalog": {
+    "kitsNoOwnLocation": 80,
+    "kitsInherited": 50,
+    "poleKits": 45
+  },
+  "matching": {
+    "gpsRamProducts": 900,
+    "ramSkusCarried": 800,
+    "matched": 810,
+    "byMethod": {
+      "manual": 0,
+      "mpn": 800,
+      "barcode": 10
+    },
+    "ramSkusLinkedTwice": 2,
+    "unmatched": 90,
+    "unmatchedByAvailability": {
+      "discontinued": 10,
+      "special_order": 30,
+      "regular": 50
+    },
+    "ramSkusNotCarried": 434
+  },
+  "products": {
+    "all": 1324,
+    "parts": 834,
+    "gpsOnly": 90
+  },
+  "examples": {
+    "historyTitleSku": "ACME-202U",
+    "partUsedInKits": "ACME-202U",
+    "kitWithParts": {
+      "sku": "ACME-B-166-UN10U",
+      "partCount": 3
+    },
+    "deviceSearch": "Phone 15"
+  },
+  "acceptance": {
+    "A": {
+      "answers": {
+        "path": "device",
+        "device": {
+          "make": "Acme",
+          "model": "Phone 11"
+        },
+        "location": {
+          "area": "Car & Truck",
+          "spot": "Windshield"
+        },
+        "drillingOk": false,
+        "market": "US"
+      },
+      "kit": "ACME-B-166-UN10U",
+      "parts": [
+        "ACME-B-201U",
+        "ACME-B-224-1U",
+        "ACME-HOL-UN10BU"
+      ],
+      "longArmVersion": "ACME-B-166-C-UN10U"
+    },
+    "B": {
+      "answers": {
+        "path": "device",
+        "device": {
+          "make": "Acme",
+          "model": "Laptop 100"
+        },
+        "location": {
+          "area": "Car & Truck",
+          "spot": "Laptop Mount Pole"
+        },
+        "market": "US"
+      },
+      "kit": "ACME-VPR-103-1",
+      "parts": [
+        "ACME-201U",
+        "ACME-202U",
+        "ACME-235-1U",
+        "ACME-VPR-103"
+      ],
+      "holder": "ACME-VPR-103",
+      "holderJoinText": "Holder ACME-VPR-103 joins plate ACME-202U by the shared AMPS 4-Hole pattern."
+    },
+    "C": {
+      "answers": {
+        "path": "device",
+        "device": {
+          "make": "Acme",
+          "model": "Fishfinder 12"
+        },
+        "location": {
+          "area": "Boat",
+          "spot": "Flat Surface"
+        },
+        "drillingOk": true,
+        "market": "US"
+      },
+      "kit": "ACME-D-111U",
+      "parts": [
+        "ACME-D-111BU",
+        "ACME-D-201U",
+        "ACME-D-202U"
+      ]
+    },
+    "D": {
+      "answers": {
+        "path": "vehicle",
+        "deviceType": "Laptop",
+        "vehicle": {
+          "year": 2022,
+          "make": "Acme Motors",
+          "model": "Pickup 150"
+        },
+        "market": "US"
+      },
+      "kit": "ACME-VB-195-SW3",
+      "parts": [
+        "ACME-234-7",
+        "ACME-VB-195",
+        "ACME-VP-SW1-8",
+        "ACME-VP-TBF12U"
+      ],
+      "legacyKit": "ACME-VB-195-SW1"
+    },
+    "E": {
+      "answers": {
+        "path": "device",
+        "device": {
+          "make": "Acme",
+          "model": "Tablet Active5"
+        },
+        "location": {
+          "area": "Car & Truck",
+          "spot": "Dashboard"
+        },
+        "drillingOk": true,
+        "market": "US"
+      },
+      "stages": {
+        "fitting": 10,
+        "fittingSoldAsKit": 2,
+        "fittingSoldAsKitOrParts": 4
+      },
+      "borrowedKit": "ACME-GDS-KIT2",
+      "borrowedReason": "Lists the Acme Tablet Active5 (taken from its holder)."
     }
   }
 }

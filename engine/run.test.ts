@@ -8,6 +8,7 @@ import { matchProducts } from "../worker/matching/match";
 import { buildCatalog } from "./catalog";
 import { runEngine } from "./run";
 import { DEFAULT_SETTINGS, type Answers, type PinHide, type SaleInfo } from "./types";
+import { realAcceptance } from "../worker/test-support/real-expected";
 
 // MADE-UP data first; acceptance test K on the real files at the end.
 
@@ -179,29 +180,20 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
   }
 
   // Nil (18 Dec 2026): prefer the standard medium arm, so test A's own kit is now the one shown.
-  test("A in the final answer: RAM-B-166-UN10U (medium arm) is shown; its long-arm version is folded in", () => {
-    const o = runEngine({
-      catalog: buildCatalog(products),
-      sales,
-      answers: { path: "device", device: { make: "Apple", model: "iPhone 11" }, location: { area: "Car & Truck", spot: "Windshield" }, drillingOk: false, market: "US" },
-      audience: "tester",
-    });
-    const ranked = o.ranked.some((c) => c.sku === "RAM-B-166-UN10U");
-    const dup = o.duplicates.find((d) => d.sku === "RAM-B-166-UN10U");
-    console.log(`[A final] top 3: ${o.options.map((x) => x.sku).join(", ")}; RAM-B-166-UN10U ${ranked ? "ranked" : `near-duplicate of ${dup?.duplicateOf}`}`);
+  test("A in the final answer: its medium-arm kit is shown; its long-arm version is folded in (answers in the private file)", () => {
+    const A = realAcceptance<{ kit: string; longArmVersion: string }>("A");
+    const o = runEngine({ catalog: buildCatalog(products), sales, answers: A.answers, audience: "tester" });
+    const ranked = o.ranked.some((c) => c.sku === A.kit);
+    const dup = o.duplicates.find((d) => d.sku === A.kit);
+    console.log(`[A final] top 3: ${o.options.map((x) => x.sku).join(", ")}; ${A.kit} ${ranked ? "ranked" : `near-duplicate of ${dup?.duplicateOf}`}`);
     expect(ranked).toBe(true);
     expect(dup).toBeUndefined();
-    expect(o.duplicates.find((d) => d.sku === "RAM-B-166-C-UN10U")?.duplicateOf).toBe("RAM-B-166-UN10U");
+    expect(o.duplicates.find((d) => d.sku === A.longArmVersion)?.duplicateOf).toBe(A.kit);
   });
 
   test("K: the same answers always give the same order (data shuffled 5 times), and every option shows its reasons", () => {
     const baseline = buildCatalog(products);
-    const askList: Answers[] = [
-      { path: "device", device: { make: "Apple", model: "iPhone 11" }, location: { area: "Car & Truck", spot: "Windshield" }, drillingOk: false, market: "US" },
-      { path: "device", device: { make: "Samsung", model: "Galaxy Tab Active5" }, location: { area: "Car & Truck", spot: "Dashboard" }, drillingOk: true, market: "US" },
-      { path: "device", device: { make: "Garmin", model: 'ECHOMAP Ultra 12"' }, location: { area: "Boat", spot: "Flat Surface" }, drillingOk: true, market: "US" },
-      { path: "vehicle", deviceType: "Laptop", vehicle: { year: 2022, make: "Ford", model: "F-150" }, market: "US" },
-    ];
+    const askList: Answers[] = (["A", "E", "C", "D"] as const).map((l) => realAcceptance(l).answers);
     // Plus 40 more devices from the data.
     const extra = new Map<string, Answers>();
     for (const k of baseline.kits.values()) for (const d of k.devices.value) if (extra.size < 40) extra.set(`${d.make}|${d.model}`, { path: "device", device: { make: d.make, model: d.model }, market: "US" });

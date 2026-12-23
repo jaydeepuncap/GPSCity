@@ -11,6 +11,7 @@ import { gpsVariantsFromCsv } from "../matching/gps-csv";
 import { relinkAll } from "../matching/relink";
 import { listProducts } from "./list";
 import { ramProductDetail } from "./detail";
+import { realExpected } from "../test-support/real-expected";
 
 const ramFile = process.env.RAM_FEED_FILE;
 const gpsFile = process.env.GPS_PRODUCTS_FILE;
@@ -41,54 +42,61 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
     await local?.close();
   });
 
-  test("counts: 5,117 RAM products + 571 GPS City-only; kits, parts, sold + not sold add up", async () => {
+  test("counts: RAM products + GPS City-only; kits, parts, sold + not sold add up (answers in the private file)", async () => {
+    const all = realExpected("products.all");
+    const ramProducts = realExpected("feed.products");
+    const gpsOnly = realExpected("products.gpsOnly");
     await timed("first page, cold", () => listProducts(local.db, {}));
     const r = await timed("first page + all counts", () => listProducts(local.db, {}));
     console.log("[products] counts:", JSON.stringify(r.counts));
     console.log("[products] page 1, first 5:", JSON.stringify(r.rows.slice(0, 5).map((x) => [x.sku, x.typeLabel, x.availability, x.linked[0]?.method ?? null])));
-    expect(r.counts.all).toBe(5688);
-    expect(r.counts.kits).toBe(1893);
-    expect(r.counts.parts).toBe(3224);
-    expect(r.counts.gps_only).toBe(571);
-    expect(r.counts.sold + r.counts.not_sold).toBe(5117);
-    expect(r.totals).toEqual({ ramProducts: 5117, gpsOnly: 571 });
+    expect(r.counts.all).toBe(all);
+    expect(r.counts.kits).toBe(realExpected("feed.kits"));
+    expect(r.counts.parts).toBe(realExpected("products.parts"));
+    expect(r.counts.gps_only).toBe(gpsOnly);
+    expect(r.counts.sold + r.counts.not_sold).toBe(ramProducts);
+    expect(r.totals).toEqual({ ramProducts, gpsOnly });
     expect(r.rows).toHaveLength(10);
-    const last = await timed("last page", () => listProducts(local.db, { page: Math.ceil(5688 / 10) }));
-    expect(last.rows.length).toBe(5688 - 10 * (Math.ceil(5688 / 10) - 1));
+    const last = await timed("last page", () => listProducts(local.db, { page: Math.ceil(all / 10) }));
+    expect(last.rows.length).toBe(all - 10 * (Math.ceil(all / 10) - 1));
     expect(last.rows.every((x) => x.kind === "gps")).toBe(true);
   }, 120_000);
 
   test("searching an exact SKU puts it first", async () => {
-    const r = await timed('search "RAM-202U"', () => listProducts(local.db, { search: "RAM-202U" }));
-    expect(r.rows[0].sku).toBe("RAM-202U");
+    const sku = realExpected<string>("examples.partUsedInKits");
+    const r = await timed("search an exact SKU", () => listProducts(local.db, { search: sku }));
+    expect(r.rows[0].sku).toBe(sku);
   }, 120_000);
 
-  test('searching "iPhone 15" returns only products that list it (device, title or GPS City product)', async () => {
-    const r = await timed('search "iPhone 15"', () => listProducts(local.db, { search: "iPhone 15" }));
-    console.log("[products] iPhone 15 counts:", JSON.stringify(r.counts));
-    console.log("[products] iPhone 15 first 5:", JSON.stringify(r.rows.slice(0, 5).map((x) => [x.sku, x.title, x.deviceCount])));
+  test("searching a device returns only products that list it (device, title or GPS City product)", async () => {
+    const device = realExpected<string>("examples.deviceSearch");
+    const r = await timed("search a device", () => listProducts(local.db, { search: device }));
+    console.log("[products] device search counts:", JSON.stringify(r.counts));
+    console.log("[products] device search first 5:", JSON.stringify(r.rows.slice(0, 5).map((x) => [x.sku, x.title, x.deviceCount])));
     expect(r.counts.all).toBeGreaterThan(0);
     const live = await local.db.prepare("SELECT value_json FROM settings WHERE key = 'live_import:shopify'").first<{ value_json: string }>();
     for (const row of r.rows) {
       const why = await local.db
         .prepare(
           `SELECT
-             EXISTS (SELECT 1 FROM import_products i JOIN ram_version_devices d ON d.hash = i.hash WHERE i.import_id = ?1 AND i.sku = ?2 AND (d.make || ' ' || d.model) LIKE '%iPhone 15%') AS device,
-             EXISTS (SELECT 1 FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash WHERE i.import_id = ?1 AND i.sku = ?2 AND v.title LIKE '%iPhone 15%') AS title`,
+             EXISTS (SELECT 1 FROM import_products i JOIN ram_version_devices d ON d.hash = i.hash WHERE i.import_id = ?1 AND i.sku = ?2 AND (d.make || ' ' || d.model) LIKE ?3) AS device,
+             EXISTS (SELECT 1 FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash WHERE i.import_id = ?1 AND i.sku = ?2 AND v.title LIKE ?3) AS title`,
         )
-        .bind(JSON.parse(live!.value_json), row.sku)
+        .bind(JSON.parse(live!.value_json), row.sku, `%${device}%`)
         .first<{ device: number; title: number }>();
-      const gps = row.linked.some((l) => `${l.title} ${l.gpsSku} ${l.mpn} ${l.barcode}`.toLowerCase().includes("iphone 15"));
+      const gps = row.linked.some((l) => `${l.title} ${l.gpsSku} ${l.mpn} ${l.barcode}`.toLowerCase().includes(device.toLowerCase()));
       expect(why!.device === 1 || why!.title === 1 || gps, `${row.sku} shouldn't be in the results`).toBe(true);
     }
-    await timed('search "iPhone 15", kits only, page 2', () => listProducts(local.db, { search: "iPhone 15", filter: "kits", page: 2 }));
+    await timed("search a device, kits only, page 2", () => listProducts(local.db, { search: device, filter: "kits", page: 2 }));
   }, 120_000);
 
   test("details for a part and a big kit", async () => {
-    const plate = await timed("details RAM-202U", () => ramProductDetail(local.db, "RAM-202U"));
-    console.log("[products] RAM-202U:", JSON.stringify({ usedInCount: plate!.usedInCount, gpsCity: plate!.gpsCity.map((g) => [g.title, g.method]), history: plate!.history.lines.map((l) => l.summary) }));
+    const plateSku = realExpected<string>("examples.partUsedInKits");
+    const plate = await timed("details of a part", () => ramProductDetail(local.db, plateSku));
+    console.log(`[products] ${plateSku}:`, JSON.stringify({ usedInCount: plate!.usedInCount, gpsCity: plate!.gpsCity.map((g) => [g.title, g.method]), history: plate!.history.lines.map((l) => l.summary) }));
     expect(plate!.usedInCount).toBeGreaterThan(0);
-    const kit = await timed("details RAM-B-166-UN10U", () => ramProductDetail(local.db, "RAM-B-166-UN10U"));
-    expect(kit!.parts).toHaveLength(3);
+    const big = realExpected<{ sku: string; partCount: number }>("examples.kitWithParts");
+    const kit = await timed("details of a kit", () => ramProductDetail(local.db, big.sku));
+    expect(kit!.parts).toHaveLength(big.partCount);
   }, 120_000);
 });

@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { describe, expect, test } from "vitest";
 import { normaliseProduct, type CleanProduct } from "../worker/import/normalise";
 import { readFeed } from "../worker/import/read-feed";
+import { realExpected } from "../worker/test-support/real-expected";
 import { buildCatalog, rolesFor } from "./catalog";
 
 // MADE-UP parts and kits, except the last block (RAM's real file, local only).
@@ -148,7 +149,7 @@ describe("kits", () => {
 const realFile = process.env.RAM_FEED_FILE;
 describe.skipIf(!realFile || !existsSync(realFile))("RAM's real feed (RAM_FEED_FILE)", () => {
   test(
-    "241 of the 402 kits with no location can inherit one; 226 pole kits; no loops",
+    "kits with no location that can inherit one, pole kits (answers in the private file); no loops",
     async () => {
       const products: CleanProduct[] = [];
       await readFeed(Readable.toWeb(createReadStream(realFile!)) as ReadableStream<Uint8Array>, (raw) => {
@@ -165,10 +166,10 @@ describe.skipIf(!realFile || !existsSync(realFile))("RAM's real feed (RAM_FEED_F
         `[real catalog] kits ${kits.length}; no own location ${noOwnLocation.length}, inherited ${inherited.length}; pole kits ${kits.filter((k) => k.isPoleKit).length}; ` +
           `devices inherited ${kits.filter((k) => k.devices.source === "inherited").length}; kits with problems ${kits.filter((k) => k.expansionProblems.length).length}; roles ${JSON.stringify(roleCounts)}`,
       );
-      expect(kits).toHaveLength(1893);
-      expect(noOwnLocation).toHaveLength(402);
-      expect(inherited).toHaveLength(241);
-      expect(kits.filter((k) => k.isPoleKit)).toHaveLength(226);
+      expect(kits).toHaveLength(realExpected("feed.kits"));
+      expect(noOwnLocation).toHaveLength(realExpected("catalog.kitsNoOwnLocation"));
+      expect(inherited).toHaveLength(realExpected("catalog.kitsInherited"));
+      expect(kits.filter((k) => k.isPoleKit)).toHaveLength(realExpected("catalog.poleKits"));
       expect(kits.flatMap((k) => k.expansionProblems).filter((p) => p.startsWith("Loop"))).toEqual([]);
     },
     120_000,

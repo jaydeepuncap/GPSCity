@@ -7,6 +7,7 @@ import { runImport } from "../import/run";
 import { upsertVariantRows } from "../matching/bulk";
 import { gpsVariantsFromCsv } from "../matching/gps-csv";
 import { relinkAll } from "../matching/relink";
+import { realExpected } from "../test-support/real-expected";
 
 const ramFile = process.env.RAM_FEED_FILE;
 const gpsFile = process.env.GPS_PRODUCTS_FILE;
@@ -30,19 +31,21 @@ describe.skipIf(!ramFile || !existsSync(ramFile))("product history on the real R
     await local?.close();
   });
 
-  test("first import: 5,117 'added' lines; the same file again: none", async () => {
+  test("first import: one 'added' line per RAM product; the same file again: none", async () => {
+    const products = realExpected("feed.products");
     expect((await run(feed)).status).toBe("live");
-    expect(await count()).toBe(5117);
-    expect(await count("kind = 'ram_added'")).toBe(5117);
+    expect(await count()).toBe(products);
+    expect(await count("kind = 'ram_added'")).toBe(products);
     expect((await run(feed)).status).toBe("live");
-    expect(await count()).toBe(5117);
+    expect(await count()).toBe(products);
   }, 300_000);
 
   test("one title changed in a copy of the file: exactly one line", async () => {
-    expect((await run(withTitles((sku, t) => (sku === "RAM-202U" ? `${t} (new)` : t)))).status).toBe("live");
-    expect(await count()).toBe(5118);
+    const sku = realExpected<string>("examples.historyTitleSku");
+    expect((await run(withTitles((s, t) => (s === sku ? `${t} (new)` : t)))).status).toBe("live");
+    expect(await count()).toBe(realExpected("feed.products") + 1);
     expect(await local.db.prepare("SELECT kind, ram_sku, summary FROM product_history WHERE kind = 'ram_changed'").all()).toMatchObject({
-      results: [{ kind: "ram_changed", ram_sku: "RAM-202U", summary: "RAM changed: title" }],
+      results: [{ kind: "ram_changed", ram_sku: sku, summary: "RAM changed: title" }],
     });
   }, 300_000);
 
@@ -50,7 +53,7 @@ describe.skipIf(!ramFile || !existsSync(ramFile))("product history on the real R
     const t0 = Date.now();
     expect((await run(withTitles((_s, t) => `${t} (2027)`))).status).toBe("live");
     console.log(`[history] every title changed: import incl. history took ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-    expect(await count("kind = 'ram_changed'")).toBe(1 + 5117);
+    expect(await count("kind = 'ram_changed'")).toBe(1 + realExpected("feed.products"));
   }, 300_000);
 
   test.skipIf(!gpsFile || !existsSync(gpsFile))("GPS City's products: one first-read and one match line each; matching again writes none", async () => {

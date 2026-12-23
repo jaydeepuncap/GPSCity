@@ -5,6 +5,7 @@ import { openLocalDb, type LocalDb } from "../test-support/local-db";
 import { normaliseProduct, type CleanProduct, type RawMetafield, type RawRamProduct } from "./normalise";
 import { readFeed } from "./read-feed";
 import { LIVE_IMPORT_KEY, startImport, type WriteSummary } from "./write";
+import { realFeedCounts } from "../test-support/real-expected";
 
 // MADE-UP products, written to a real local D1 (Cloudflare's engine on this
 // computer). The last test uses RAM's real file only if RAM_FEED_FILE is set.
@@ -123,7 +124,7 @@ describe.skipIf(!realFile || !existsSync(realFile))("RAM's real feed file into l
       const first = await importReal("real-1");
       console.log(`[real feed → local D1] first import: ${first.s.newVersions} new versions in ${first.seconds.toFixed(1)} s`);
       expect(first.s.problems).toEqual([]);
-      expect(first.s.counts).toMatchObject({ products: 5117, kits: 1893, kitsWithParts: 1824, partReferences: 7815, devices: 1374 });
+      expect(first.s.counts).toMatchObject(realFeedCounts());
       console.log(`[real feed → local D1] broken part references: ${first.s.counts.brokenPartReferences}`);
       const rows = await local.db
         .prepare(

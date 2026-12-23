@@ -5,6 +5,7 @@ import { openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { upsertVariantRows } from "./bulk";
 import { gpsVariantsFromCsv } from "./gps-csv";
+import { realExpected } from "../test-support/real-expected";
 import { MATCHING_SUMMARY_KEY, relinkAll } from "./relink";
 
 // Local D1 with MADE-UP data; the last block uses the real files (local only).
@@ -86,7 +87,7 @@ describe.skipIf(!gpsFile || !existsSync(gpsFile) || !ramFile || !existsSync(ramF
   });
 
   test(
-    "acceptance count 3,404 RAM SKUs carried, from the database",
+    "acceptance count of RAM SKUs carried, from the database (answers in the private file)",
     async () => {
       const variants = gpsVariantsFromCsv(readFileSync(gpsFile!, "utf8"));
       await upsertVariantRows(
@@ -98,9 +99,10 @@ describe.skipIf(!gpsFile || !existsSync(gpsFile) || !ramFile || !existsSync(ramF
       const r = await runImport(local.db, body, { feedType: "shopify", source: "file", startedBy: "test" });
       expect(r.status).toBe("live");
       console.log("[real relink]", JSON.stringify(r.matching));
-      expect(r.matching).toMatchObject({ gpsRamProducts: 3981, matched: 3410, ramSkusCarried: 3404, ramSkusLinkedTwice: 6, unmatched: 571 });
+      const m = (k: string) => realExpected(`matching.${k}`);
+      expect(r.matching).toMatchObject({ gpsRamProducts: m("gpsRamProducts"), matched: m("matched"), ramSkusCarried: m("ramSkusCarried"), ramSkusLinkedTwice: m("ramSkusLinkedTwice"), unmatched: m("unmatched") });
       const n = await local.db.prepare("SELECT count(DISTINCT ram_sku) n FROM product_links WHERE ram_sku IS NOT NULL").first<{ n: number }>();
-      expect(n?.n).toBe(3404);
+      expect(n?.n).toBe(m("ramSkusCarried"));
     },
     600_000,
   );

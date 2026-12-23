@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import { normaliseProduct } from "../import/normalise";
 import { readFeed } from "../import/read-feed";
 import { gpsVariantsFromCsv, parseCsv } from "./gps-csv";
+import { realExpected } from "../test-support/real-expected";
 import { matchProducts, type GpsVariant, type RamKey } from "./match";
 
 // MADE-UP products, except the last block, which reads GPS City's real product
@@ -145,7 +146,7 @@ const haveReal = !!gpsFile && existsSync(gpsFile) && !!ramFile && existsSync(ram
 
 describe.skipIf(!haveReal)("GPS City's real product file vs RAM's real feed (GPS_PRODUCTS_FILE + RAM_FEED_FILE)", () => {
   test(
-    "acceptance counts: 3,981 GPS City RAM products, 3,404 RAM SKUs carried",
+    "acceptance counts: GPS City RAM products, RAM SKUs carried, matched and unmatched (answers in the private file)",
     async () => {
       const ramKeys: RamKey[] = [];
       const body = Readable.toWeb(createReadStream(ramFile!)) as ReadableStream<Uint8Array>;
@@ -162,15 +163,16 @@ describe.skipIf(!haveReal)("GPS City's real product file vs RAM's real feed (GPS
           `duplicate barcode ${problemCount("duplicate_barcode")}, MPN/barcode conflict ${problemCount("mpn_barcode_conflict")}`,
       );
 
-      // Acceptance counts (brief) and REPORT.md Q3.
-      expect(r.stats.gpsRamProducts).toBe(3981);
-      expect(r.stats.ramSkusCarried).toBe(3404);
-      expect(r.stats.matched).toBe(3410);
-      expect(r.stats.byMethod).toEqual({ manual: 0, mpn: 3387, barcode: 23 });
-      expect(r.stats.ramSkusLinkedTwice).toBe(6);
-      expect(r.stats.unmatched).toBe(571);
-      expect(r.stats.unmatchedByAvailability).toEqual({ discontinued: 67, special_order: 158, regular: 346 });
-      expect(r.stats.ramSkusNotCarried).toBe(1713);
+      // Acceptance counts (brief), from the private expected-answers file.
+      const m = (k: string) => realExpected(`matching.${k}`);
+      expect(r.stats.gpsRamProducts).toBe(m("gpsRamProducts"));
+      expect(r.stats.ramSkusCarried).toBe(m("ramSkusCarried"));
+      expect(r.stats.matched).toBe(m("matched"));
+      expect(r.stats.byMethod).toEqual(realExpected("matching.byMethod"));
+      expect(r.stats.ramSkusLinkedTwice).toBe(m("ramSkusLinkedTwice"));
+      expect(r.stats.unmatched).toBe(m("unmatched"));
+      expect(r.stats.unmatchedByAvailability).toEqual(realExpected("matching.unmatchedByAvailability"));
+      expect(r.stats.ramSkusNotCarried).toBe(m("ramSkusNotCarried"));
     },
     120_000,
   );

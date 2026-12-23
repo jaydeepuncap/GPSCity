@@ -314,7 +314,10 @@ REAL_EXPECTED_FILE=/path/to/real-expected.json npm test
 
 **The private answers file (`REAL_EXPECTED_FILE`).** The repository is public,
 so the real-data tests don't hold their expected answers (counts, real part
-numbers). They read them from a private JSON file kept next to the real files:
+numbers, device names, the Builder's acceptance answers A–E). They read them
+from a private JSON file kept next to the real files. Its sections: `feed` (RAM
+file totals), `catalog`, `matching`, `products`, `examples`, `acceptance` and
+`search`; the example file shows every key with made-up values.
 
 1. Copy `docs/real-expected.example.json` to a folder **outside** the
    repository (e.g. next to the RAM feed) and name it `real-expected.json`.

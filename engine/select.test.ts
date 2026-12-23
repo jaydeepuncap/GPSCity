@@ -8,6 +8,7 @@ import { matchProducts } from "../worker/matching/match";
 import { buildCatalog, type Catalog } from "./catalog";
 import { selectCandidates } from "./select";
 import { DEFAULT_SETTINGS, type Answers, type SaleInfo } from "./types";
+import { realAcceptance } from "../worker/test-support/real-expected";
 
 // MADE-UP data first; acceptance tests A, C, D, E, G on the real files
 // (RAM_FEED_FILE + GPS_PRODUCTS_FILE, local only) at the end.
@@ -174,42 +175,46 @@ describe.skipIf(!haveReal)("acceptance tests on the real files (RAM_FEED_FILE + 
   const run = (a: Answers) => selectCandidates(catalog, sales, a, DEFAULT_SETTINGS);
   const partsOf = (r: ReturnType<typeof run>, sku: string) => r.eligible.find((c) => c.sku === sku)?.parts.map((p) => p.sku).sort();
 
-  test("A: iPhone 11, car windshield, no drilling → RAM-B-166-UN10U with its 3 parts", () => {
-    const r = run({ path: "device", device: { make: "Apple", model: "iPhone 11" }, location: { area: "Car & Truck", spot: "Windshield" }, drillingOk: false, market: "US" });
-    expect(partsOf(r, "RAM-B-166-UN10U")).toEqual(["RAM-B-201U", "RAM-B-224-1U", "RAM-HOL-UN10BU"]);
+  // The brief's acceptance answers and the kits they must find are in the private expected-answers file.
+  test("A: phone, car windshield, no drilling → its kit with its parts", () => {
+    const A = realAcceptance<{ kit: string; parts: string[] }>("A");
+    const r = run(A.answers);
+    expect(partsOf(r, A.kit)).toEqual(A.parts);
     console.log(`[A] eligible ${r.eligible.length}, stages ${JSON.stringify(r.stages)}`);
   });
 
-  test("C: Garmin ECHOMAP Ultra 12\", boat flat surface, drilling OK → RAM-D-111U (no holder); with no drilling it disappears", () => {
-    const a: Answers = { path: "device", device: { make: "Garmin", model: 'ECHOMAP Ultra 12"' }, location: { area: "Boat", spot: "Flat Surface" }, drillingOk: true, market: "US" };
+  test("C: boat device, flat surface, drilling OK → its kit (no holder); with no drilling it disappears", () => {
+    const C = realAcceptance<{ kit: string; parts: string[] }>("C");
+    const a: Answers = C.answers;
     const r = run(a);
-    expect(partsOf(r, "RAM-D-111U")).toEqual(["RAM-D-111BU", "RAM-D-201U", "RAM-D-202U"]);
-    expect(r.eligible.find((c) => c.sku === "RAM-D-111U")!.parts.some((p) => p.roles.includes("holder"))).toBe(false);
+    expect(partsOf(r, C.kit)).toEqual(C.parts);
+    expect(r.eligible.find((c) => c.sku === C.kit)!.parts.some((p) => p.roles.includes("holder"))).toBe(false);
     const noDrill = run({ ...a, drillingOk: false });
-    expect(noDrill.eligible.map((c) => c.sku)).not.toContain("RAM-D-111U");
-    expect(noDrill.rejected.find((x) => x.sku === "RAM-D-111U")?.reasons.map((x) => x.rule)).toContain("drilling");
+    expect(noDrill.eligible.map((c) => c.sku)).not.toContain(C.kit);
+    expect(noDrill.rejected.find((x) => x.sku === C.kit)?.reasons.map((x) => x.rule)).toContain("drilling");
   });
 
-  test("D: Laptop, 2022 Ford F-150 → RAM-VB-195-SW3 with its 4 pole parts; RAM-VB-195-SW1 hidden as (Legacy)", () => {
-    const r = run({ path: "vehicle", deviceType: "Laptop", vehicle: { year: 2022, make: "Ford", model: "F-150" }, market: "US" });
-    const sw3 = r.eligible.find((c) => c.sku === "RAM-VB-195-SW3");
-    expect(sw3?.parts.map((p) => p.sku).sort()).toEqual(["RAM-234-7", "RAM-VB-195", "RAM-VP-SW1-8", "RAM-VP-TBF12U"]);
+  test("D: laptop in a vehicle → its pole kit with its parts; the legacy kit is hidden as (Legacy)", () => {
+    const D = realAcceptance<{ kit: string; parts: string[]; legacyKit: string }>("D");
+    const r = run(D.answers);
+    const sw3 = r.eligible.find((c) => c.sku === D.kit);
+    expect(sw3?.parts.map((p) => p.sku).sort()).toEqual(D.parts);
     expect(sw3?.facts.isPoleKit).toBe(true);
-    expect(r.rejected.find((x) => x.sku === "RAM-VB-195-SW1")?.reasons.map((x) => x.rule)).toEqual(["legacy"]);
+    expect(r.rejected.find((x) => x.sku === D.legacyKit)?.reasons.map((x) => x.rule)).toEqual(["legacy"]);
   });
 
-  // E: the brief's figures were 15 / 2 / 5 (kits' own device lists only). Nil decided on
-  // 17 Dec 2026 to keep borrowing a kit's device list from its holder when the kit has
-  // none, which adds RAM-GDS-U4-SAM90-KIT2 (sold as parts): 16 / 2 / 6.
-  test("E: Galaxy Tab Active5, car dashboard, drilling OK → 16 RAM kits (1 via its holder's list); 2 sold as a kit, 6 as a kit or as parts", () => {
-    const r = run({ path: "device", device: { make: "Samsung", model: "Galaxy Tab Active5" }, location: { area: "Car & Truck", spot: "Dashboard" }, drillingOk: true, market: "US" });
+  // E: decided on 17 Dec 2026 to keep borrowing a kit's device list from its holder when
+  // the kit has none, which adds one kit sold as parts (figures in the private file).
+  test("E: tablet, car dashboard, drilling OK → the expected kits (one via its holder's list), sold as a kit / as a kit or as parts", () => {
+    const E = realAcceptance<{ stages: { fitting: number; fittingSoldAsKit: number; fittingSoldAsKitOrParts: number }; borrowedKit: string; borrowedReason: string }>("E");
+    const r = run(E.answers);
     console.log(`[E] stages ${JSON.stringify(r.stages)}; eligible ${r.eligible.map((c) => `${c.sku}(${c.source})`).join(", ")}`);
-    expect(r.stages.fitting).toBe(16);
-    expect(r.stages.fittingSoldAsKit).toBe(2);
-    expect(r.stages.fittingSoldAsKitOrParts).toBe(6);
-    const kit2 = r.eligible.find((c) => c.sku === "RAM-GDS-U4-SAM90-KIT2");
+    expect(r.stages.fitting).toBe(E.stages.fitting);
+    expect(r.stages.fittingSoldAsKit).toBe(E.stages.fittingSoldAsKit);
+    expect(r.stages.fittingSoldAsKitOrParts).toBe(E.stages.fittingSoldAsKitOrParts);
+    const kit2 = r.eligible.find((c) => c.sku === E.borrowedKit);
     expect(kit2?.source).toBe("sold_as_parts");
-    expect(kit2?.reasons[0].text).toBe("Lists the Samsung Galaxy Tab Active5 (taken from its holder).");
+    expect(kit2?.reasons[0].text).toBe(E.borrowedReason);
   });
 
   test("G: no kit with an unknown mount method is ever eligible when drilling isn't OK (checked for 200 devices)", () => {

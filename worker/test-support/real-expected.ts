@@ -38,3 +38,19 @@ export function realExpected<T = number>(key: string): T {
   }
   return at as T;
 }
+
+/** RAM's file totals the import counts (feed.*), in the shape of the import's counts. */
+export function realFeedCounts() {
+  return {
+    products: realExpected("feed.products"),
+    kits: realExpected("feed.kits"),
+    kitsWithParts: realExpected("feed.kitsWithParts"),
+    partReferences: realExpected("feed.partReferences"),
+    devices: realExpected("feed.devices"),
+  };
+}
+
+/** One of the brief's Builder acceptance checks (A–E): the shopper's answers and what they must find. */
+export function realAcceptance<T extends Record<string, unknown>>(letter: "A" | "B" | "C" | "D" | "E"): { answers: import("../../engine/types").Answers } & T {
+  return realExpected(`acceptance.${letter}`);
+}

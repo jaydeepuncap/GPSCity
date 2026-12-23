@@ -5,6 +5,7 @@ import { openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "./run";
 import { pruneImports, rollBack } from "./switch";
 import { getLiveImportId } from "./write";
+import { realFeedCounts } from "../test-support/real-expected";
 
 // Whole import runs on a real local D1, with MADE-UP feed files.
 // Covers acceptance tests H (a staff correction survives) and I (a cut-off or
@@ -151,7 +152,7 @@ describe("full import runs (local D1)", () => {
 const realFile = process.env.RAM_FEED_FILE;
 describe.skipIf(!realFile || !existsSync(realFile))("RAM's real feed: whole run (RAM_FEED_FILE)", () => {
   test(
-    "goes live with the expected counts",
+    "goes live with the expected counts (answers in the private file)",
     async () => {
       const body = Readable.toWeb(createReadStream(realFile!)) as ReadableStream<Uint8Array>;
       const started = Date.now();
@@ -165,7 +166,7 @@ describe.skipIf(!realFile || !existsSync(realFile))("RAM's real feed: whole run 
         .first<{ saved: number; bad: number | null }>();
       expect(pics!.saved).toBeGreaterThan(0);
       expect(pics!.bad ?? 0).toBe(0);
-      expect(r.summary?.counts).toMatchObject({ products: 5117, kits: 1893, kitsWithParts: 1824, partReferences: 7815, devices: 1374 });
+      expect(r.summary?.counts).toMatchObject(realFeedCounts());
     },
     600_000,
   );

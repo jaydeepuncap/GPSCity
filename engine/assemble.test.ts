@@ -10,6 +10,7 @@ import { buildCatalog, type Catalog } from "./catalog";
 import { DEFAULT_RULES, explainKitJoins, joinBetween } from "./rules";
 import { selectCandidates } from "./select";
 import { DEFAULT_SETTINGS, type Answers, type SaleInfo } from "./types";
+import { realAcceptance, realExpected } from "../worker/test-support/real-expected";
 
 // MADE-UP data first; acceptance tests B and F on the real files at the end.
 
@@ -137,22 +138,24 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
     }
   }, 120_000);
 
-  test("B: Epson WorkForce WF-100, Car & Truck › Laptop Mount Pole → RAM-VPR-103-1; its holder joins by hole pattern, not ball size", () => {
-    const r = selectCandidates(catalog, sales, { path: "device", device: { make: "Epson", model: "WorkForce WF-100" }, location: { area: "Car & Truck", spot: "Laptop Mount Pole" }, market: "US" }, DEFAULT_SETTINGS);
-    const kit = r.eligible.find((c) => c.sku === "RAM-VPR-103-1");
-    expect(kit?.parts.map((p) => p.sku).sort()).toEqual(["RAM-201U", "RAM-202U", "RAM-235-1U", "RAM-VPR-103"]);
+  test("B: the brief's laptop on a pole → its kit; the holder joins by hole pattern, not ball size (answers in the private file)", () => {
+    const B = realAcceptance<{ kit: string; parts: string[]; holder: string; holderJoinText: string }>("B");
+    const r = selectCandidates(catalog, sales, B.answers, DEFAULT_SETTINGS);
+    const kit = r.eligible.find((c) => c.sku === B.kit);
+    expect(kit?.parts.map((p) => p.sku).sort()).toEqual(B.parts);
     const joins = kit!.reasons.filter((x) => x.rule.startsWith("join:"));
     console.log("[B]", joins.map((j) => j.text).join(" | "));
-    const holderJoins = joins.filter((j) => j.text.includes("RAM-VPR-103 "));
+    const holderJoins = joins.filter((j) => j.text.includes(`${B.holder} `));
     expect(holderJoins.map((j) => j.rule)).toEqual(["join:hole_pattern"]);
-    expect(holderJoins[0].text).toBe("Holder RAM-VPR-103 joins plate RAM-202U by the shared AMPS 4-Hole pattern.");
+    expect(holderJoins[0].text).toBe(B.holderJoinText);
     expect(joins.some((j) => j.rule === "join:not_described")).toBe(false);
   });
 
-  test("F: no RAM kit lists any of the 103 console radios; any assembled kit has every join proven and every part sold", () => {
+  test("F: no RAM kit lists any console radio; any assembled kit has every join proven and every part sold", () => {
     const radios = new Map<string, { make: string; model: string }>();
-    for (const p of catalog.parts.values()) for (const d of p.devices.value) if (d.types.includes("Radio (Console)")) radios.set(`${d.make}|${d.model}`, { make: d.make, model: d.model });
-    expect(radios.size).toBe(103);
+    const radioType = realExpected<string>("feed.consoleRadioType");
+    for (const p of catalog.parts.values()) for (const d of p.devices.value) if (d.types.includes(radioType)) radios.set(`${d.make}|${d.model}`, { make: d.make, model: d.model });
+    expect(radios.size).toBe(realExpected("feed.consoleRadios"));
     let withAssembled = 0;
     let assembledTotal = 0;
     for (const device of radios.values()) {
@@ -170,7 +173,7 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
       // Shoppers never see assembled kits while they're tester-only.
       expect(withAssembledKits(base, catalog, sales, a, DEFAULT_SETTINGS, DEFAULT_RULES, "shopper").eligible).toEqual([]);
     }
-    console.log(`[F] 103 console radios: RAM kits 0; ${withAssembled} radios have assembled options in the Kit tester (${assembledTotal} assembled kits)`);
+    console.log(`[F] ${radios.size} console radios: RAM kits 0; ${withAssembled} radios have assembled options in the Kit tester (${assembledTotal} assembled kits)`);
   });
 
   test("explanations for every eligible RAM kit never invent a holder–base join", () => {

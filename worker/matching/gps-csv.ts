@@ -4,7 +4,7 @@
 // In the export, a product's first row carries its fields; extra rows for the
 // same handle are images. So each field takes the first non-empty value seen
 // for that handle. RAM products have exactly one variant each (checked on the
-// 25 Nov 2026 file: 3,981 handles, one SKU each).
+// 25 Nov 2026 file: one SKU per handle).
 
 import type { GpsVariant } from "./match";
 
