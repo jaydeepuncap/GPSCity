@@ -1,6 +1,10 @@
 // A GPS City product with no RAM match ("GPS City only") on its own page
 // (R.3, approved choice 1): what it is, Open in Shopify, its history, and the
 // existing "Link to a RAM product" form (POST /api/matching/manual-link).
+//
+// Same frame as the RAM product page (Shopify App Home v2.0 s-page): "GPS City
+// only" as the accessory badge beside the heading, History in the aside slot,
+// and the product's facts as bordered tiles.
 
 import { useState } from "react";
 import { useParams } from "react-router";
@@ -10,7 +14,7 @@ import { when, who } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { LinkForm } from "./matching/LinkForm";
 import { listAddress } from "./ProductPage";
-import { productHref } from "./product/cards";
+import { FactTile, productHref } from "./product/cards";
 import { HistoryList } from "./products/HistoryList";
 import { AVAILABILITY, linkWarnings } from "./products/labels";
 import type { GpsProductDetail } from "./products/types";
@@ -64,68 +68,92 @@ export function GpsProductPage() {
   const { product: g, history } = detail.data;
   const avail = g.availability ? AVAILABILITY[g.availability.trim().toLowerCase() as keyof typeof AVAILABILITY] : null;
   const warnings = linkWarnings([g]);
+  const facts: Array<[string, string]> = [
+    ["SKU", g.gpsSku ?? "—"],
+    ["MPN", g.mpn ?? "—"],
+    ["Barcode", g.barcode ?? "—"],
+    ["Vendor", g.vendor ?? "—"],
+  ];
   return (
     <s-page heading={g.title ?? g.handle}>
       {back}
-      <s-stack gap="base">
-        <s-stack direction="inline" gap="small-200">
-          <s-badge tone="info">GPS City only</s-badge>
-          {avail && <s-badge tone={avail.tone}>{avail.label}</s-badge>}
+      <s-badge slot="accessory" tone="info" data-type-badge>
+        GPS City only
+      </s-badge>
+      <s-section heading="GPS City product" subheading="This GPS City product has no RAM match, so it has no RAM values to correct. If it really is a RAM product, link it below.">
+        <s-stack gap="base">
+          <s-text type="strong">{g.title ?? g.handle}</s-text>
+          {/* Fact tiles, like the RAM product page's Basic information: 3 across on a wide card, 2 on a narrow one. */}
+          <s-query-container>
+            <s-grid gridTemplateColumns="@container (inline-size > 560px) 1fr 1fr 1fr, 1fr 1fr" gap="small">
+              {facts.map(([k, v]) => (
+                <FactTile key={k} label={k} name={k}>
+                  <s-text fontWeight="semibold">{v}</s-text>
+                </FactTile>
+              ))}
+              <FactTile label="Availability" name="Availability">
+                {avail ? (
+                  <s-stack direction="inline">
+                    <s-badge tone={avail.tone}>{avail.label}</s-badge>
+                  </s-stack>
+                ) : (
+                  <s-text fontWeight="semibold">—</s-text>
+                )}
+              </FactTile>
+              <FactTile label="Read from Shopify" name="Read from Shopify">
+                <s-text fontWeight="semibold">{when(g.readAt)}</s-text>
+              </FactTile>
+            </s-grid>
+          </s-query-container>
+          {g.manual && (
+            <s-text color="subdued">
+              Marked by staff ({who(g.manual.by)}, {when(g.manual.at)}){g.manual.reason ? `: ${g.manual.reason}` : ""}.
+            </s-text>
+          )}
+          {warnings.length > 0 && (
+            <s-stack direction="inline" gap="small-300">
+              {warnings.map((w) => (
+                <s-badge key={w} tone="warning">
+                  {w}
+                </s-badge>
+              ))}
+            </s-stack>
+          )}
+          <s-stack direction="inline" gap="small">
+            {g.numericId ? (
+              <s-button href={`shopify://admin/products/${g.numericId}`} target="_top">
+                Open in Shopify
+              </s-button>
+            ) : (
+              <s-text color="subdued">Can't open in Shopify: this test product came from the spreadsheet file.</s-text>
+            )}
+            <s-button onClick={() => setChanging((c) => !c)} data-action="change-link">
+              {changing ? "Cancel" : "Link to a RAM product"}
+            </s-button>
+          </s-stack>
+          {changing && (
+            <s-box padding="base" border="base" borderRadius="large" data-link-form>
+              <LinkForm
+                row={{ ...g, ramSku: null }}
+                onCancel={() => setChanging(false)}
+                onDone={(message, linkedTo) => {
+                  toast(message);
+                  if (linkedTo) setLinked(linkedTo);
+                  else {
+                    setChanging(false);
+                    detail.reload();
+                  }
+                }}
+              />
+            </s-box>
+          )}
         </s-stack>
-        <s-paragraph color="subdued">This GPS City product has no RAM match, so it has no RAM values to correct. If it really is a RAM product, link it below.</s-paragraph>
-        <s-query-container>
-          <s-grid gridTemplateColumns="@container (inline-size > 900px) 1fr 1fr, 1fr" gap="base">
-            <s-section heading="GPS City product">
-              <s-stack gap="small">
-                <s-text type="strong">{g.title ?? g.handle}</s-text>
-                <s-text color="subdued">
-                  {[g.gpsSku ? `SKU ${g.gpsSku}` : null, g.mpn ? `MPN ${g.mpn}` : null, g.barcode ? `Barcode ${g.barcode}` : null, g.vendor ? `Vendor ${g.vendor}` : null].filter(Boolean).join(" · ") ||
-                    "No SKU, MPN or barcode"}
-                </s-text>
-                {g.manual && (
-                  <s-text color="subdued">
-                    Marked by staff ({who(g.manual.by)}, {when(g.manual.at)}){g.manual.reason ? `: ${g.manual.reason}` : ""}.
-                  </s-text>
-                )}
-                {warnings.map((w) => (
-                  <s-badge key={w} tone="warning">
-                    {w}
-                  </s-badge>
-                ))}
-                <s-text color="subdued">Read from Shopify {when(g.readAt)}.</s-text>
-                <s-stack direction="inline" gap="small">
-                  {g.numericId ? (
-                    <s-button href={`shopify://admin/products/${g.numericId}`} target="_top">
-                      Open in Shopify
-                    </s-button>
-                  ) : (
-                    <s-text color="subdued">Can't open in Shopify: this test product came from the spreadsheet file.</s-text>
-                  )}
-                  <s-button onClick={() => setChanging((c) => !c)} data-action="change-link">
-                    {changing ? "Cancel" : "Link to a RAM product"}
-                  </s-button>
-                </s-stack>
-                {changing && (
-                  <LinkForm
-                    row={{ ...g, ramSku: null }}
-                    onCancel={() => setChanging(false)}
-                    onDone={(message, linkedTo) => {
-                      toast(message);
-                      if (linkedTo) setLinked(linkedTo);
-                      else {
-                        setChanging(false);
-                        detail.reload();
-                      }
-                    }}
-                  />
-                )}
-              </s-stack>
-            </s-section>
-            <s-section heading="History">
-              <HistoryList initial={history} query={{ variantId }} />
-            </s-section>
-          </s-grid>
-        </s-query-container>
+      </s-section>
+
+      <s-stack slot="aside" gap="base" data-side-column>
+        <s-section heading="History">
+          <HistoryList initial={history} query={{ variantId }} />
+        </s-section>
       </s-stack>
     </s-page>
   );
