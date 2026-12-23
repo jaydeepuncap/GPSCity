@@ -13,7 +13,7 @@
 // (https://shopify.dev/docs/apps/build/webhooks/delivery-structure), so the
 // payload only tells us WHICH product changed.
 
-import { DEFAULT_RAM_VENDORS, UPSERT_COLUMNS, checkProductExport, deletedHistoryStmt, refreshProductDeleted, upsertVariantRows, type AdminGql, type SaveContext } from "./bulk";
+import { DEFAULT_RAM_VENDORS, IMAGE_FIELD, imageUrl, UPSERT_COLUMNS, checkProductExport, deletedHistoryStmt, refreshProductDeleted, upsertVariantRows, type AdminGql, type SaveContext } from "./bulk";
 import { relinkSafely, RAM_VENDORS_KEY } from "./relink";
 
 // 10.4 (review N1): variants are read 100 at a time (pageInfo/endCursor) until
@@ -31,6 +31,7 @@ const PRODUCT_QUERY = `query ProductForMatching($id: ID!, $after: String) {
     status
     mpn: metafield(namespace: "mm-google-shopping", key: "mpn") { value }
     availability: metafield(namespace: "custom", key: "availability_type") { value }
+    ${IMAGE_FIELD}
     variants(first: ${VARIANTS_PER_PAGE}, after: $after) {
       pageInfo { hasNextPage endCursor }
       nodes {
@@ -55,6 +56,7 @@ interface ProductPayload {
     status: string | null;
     mpn: { value: string | null } | null;
     availability: { value: string | null } | null;
+    image?: { preview?: { image?: { url?: string | null } | null } | null } | null;
     variants: {
       pageInfo?: { hasNextPage: boolean; endCursor: string | null } | null;
       nodes: Array<{
@@ -182,6 +184,7 @@ export async function handleProductWebhook(
     str(v.priceUs?.price?.amount),
     str(v.priceCa?.price?.amount),
     str(v.updatedAt),
+    imageUrl(product.image?.preview?.image?.url),
   ]);
   if (rows.some((r) => r.length !== UPSERT_COLUMNS.length)) throw new Error("variant row shape mismatch");
   await upsertVariantRows(db, rows, syncedAt, WEBHOOK);

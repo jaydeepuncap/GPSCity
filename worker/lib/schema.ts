@@ -322,6 +322,9 @@ export const shopifyProducts = sqliteTable(
     status: text("status"), // ACTIVE | DRAFT | ARCHIVED
     mpn: text("mpn"), // product metafield mm-google-shopping.mpn
     availability: text("availability"), // product metafield custom.availability_type (placeholder field name)
+    // Link to a small copy (max 160×160) of the product's main image on Shopify's
+    // CDN: featuredMedia.preview.image.url(transform). Null when there's no image.
+    imageUrl: text("image_url"),
     deleted: integer("deleted", { mode: "boolean" }).notNull().default(false), // true when every variant is deleted
     syncedAt: integer("synced_at", { mode: "timestamp_ms" })
       .notNull()

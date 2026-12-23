@@ -144,6 +144,13 @@ describe("Products list", () => {
 });
 
 describe("Product details and history", () => {
+  test("the GPS City product carries its image link (null when it has none)", async () => {
+    expect((await get("/api/products/ram/KIT-1")).json.product.gpsCity[0].imageUrl).toBeNull();
+    await local.db.prepare("UPDATE shopify_products SET image_url = ? WHERE id = 'gid://shopify/Product/1'").bind("https://cdn.example.test/made-up.jpg").run();
+    expect((await get("/api/products/ram/KIT-1")).json.product.gpsCity[0].imageUrl).toBe("https://cdn.example.test/made-up.jpg");
+    await local.db.prepare("UPDATE shopify_products SET image_url = NULL WHERE id = 'gid://shopify/Product/1'").run();
+  });
+
   test("a RAM product: Part data detail + kits using it + GPS City product + history incl. the linked product's lines", async () => {
     const kit = (await get("/api/products/ram/KIT-1")).json.product;
     expect(kit).toMatchObject({ sku: "KIT-1", isKit: true, usedInCount: 0, gpsCity: [{ variantId: V(1), numericId: "1", gpsSku: "GC-100", method: "mpn", manual: null }] });

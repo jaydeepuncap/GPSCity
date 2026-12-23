@@ -57,8 +57,8 @@ export function makeAdminGql(env: Env, shop: ShopRow, deps: TokenDeps = {}): Adm
 export const DEFAULT_RAM_VENDORS = ["RAM Mount"];
 /** Don't mark products deleted if a complete export returns fewer than this share of what we have. */
 const MIN_SHARE_FOR_DELETIONS = 0.5;
-/** Products and variants each have 8 bound columns → 12 rows per statement (D1: 100 values max). */
-const ROWS_PER_STATEMENT = 12;
+/** D1 takes at most 100 bound values per statement; rows per statement = 100 ÷ columns (products 9 → 11, variants 8 → 12). */
+const MAX_BOUND_VALUES = 100;
 const ROWS_PER_BATCH = 70;
 
 /** Shopify search query for the RAM vendors, e.g. vendor:'RAM Mount'. */
@@ -68,6 +68,24 @@ export function vendorSearch(vendors: string[]): string {
     .filter(Boolean)
     .map((v) => `vendor:'${v}'`)
     .join(" OR ");
+}
+
+/**
+ * The product's main image as a small copy (at most 160×160, enough for the
+ * admin's thumbnail at 2× screens). Admin API 2026-10: Product.featuredMedia →
+ * Media.preview (MediaPreviewImage) → image (null until READY) →
+ * Image.url(transform: ImageTransformInput). Needs read_products only.
+ */
+export const IMAGE_FIELD = "image: featuredMedia { preview { image { url(transform: { maxWidth: 160, maxHeight: 160 }) } } }";
+
+/** Keep an image link only if it's a plain https address (Shopify's CDN); anything else is dropped. */
+export function imageUrl(v: unknown): string | null {
+  if (typeof v !== "string" || v.length > 2000) return null;
+  try {
+    return new URL(v).protocol === "https:" ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 export function productsBulkQuery(vendors: string[], includePrices: boolean): string {
@@ -88,6 +106,7 @@ export function productsBulkQuery(vendors: string[], includePrices: boolean): st
         updatedAt
         mpn: metafield(namespace: "mm-google-shopping", key: "mpn") { value }
         availability: metafield(namespace: "custom", key: "availability_type") { value }
+        ${IMAGE_FIELD}
         variants {
           edges {
             node {
@@ -269,6 +288,7 @@ interface ProductLine {
   status?: string | null;
   mpn?: { value?: string | null } | null;
   availability?: { value?: string | null } | null;
+  image?: { preview?: { image?: { url?: string | null } | null } | null } | null;
 }
 interface VariantLine {
   id: string;
@@ -301,9 +321,11 @@ export const UPSERT_COLUMNS = [
   "price_us",
   "price_ca",
   "shopify_updated_at",
+  // Optional last value: readers without images (the local CSV loader) leave it off.
+  "image_url",
 ];
 
-const PRODUCT_COLUMNS = ["id", "numeric_id", "handle", "title", "vendor", "status", "mpn", "availability"];
+const PRODUCT_COLUMNS = ["id", "numeric_id", "handle", "title", "vendor", "status", "mpn", "availability", "image_url"];
 const VARIANT_COLUMNS = ["variant_id", "product_id", "sku", "barcode", "available_for_sale", "price_us", "price_ca", "shopify_updated_at"];
 
 /** "gid://shopify/Product/123" → "123" (for admin links); anything else → null. */
@@ -319,8 +341,9 @@ function upsertSql(db: D1Database, table: string, columns: string[], key: string
     .filter((c) => c !== key)
     .map((c) => `${c} = excluded.${c}`)
     .join(", ");
-  for (let i = 0; i < rows.length; i += ROWS_PER_STATEMENT) {
-    const chunk = rows.slice(i, i + ROWS_PER_STATEMENT);
+  const perStatement = Math.floor(MAX_BOUND_VALUES / columns.length);
+  for (let i = 0; i < rows.length; i += perStatement) {
+    const chunk = rows.slice(i, i + perStatement);
     out.push(
       db
         .prepare(
@@ -338,8 +361,8 @@ function upsertStatements(db: D1Database, rows: unknown[][], syncedAt: number): 
   const products = new Map<string, unknown[]>();
   const variants: unknown[][] = [];
   for (const r of rows) {
-    const [variantId, productId, handle, title, vendor, status, sku, barcode, mpn, availability, afs, priceUs, priceCa, updatedAt] = r;
-    products.set(String(productId), [productId, numericProductId(String(productId)), handle, title, vendor, status, mpn, availability]);
+    const [variantId, productId, handle, title, vendor, status, sku, barcode, mpn, availability, afs, priceUs, priceCa, updatedAt, image] = r;
+    products.set(String(productId), [productId, numericProductId(String(productId)), handle, title, vendor, status, mpn, availability, imageUrl(image)]);
     variants.push([variantId, productId, sku, barcode, afs, priceUs, priceCa, updatedAt]);
   }
   return [
@@ -473,6 +496,7 @@ export async function saveJsonl(db: D1Database, body: ReadableStream<Uint8Array>
       str(v.priceUs?.price?.amount),
       str(v.priceCa?.price?.amount),
       str(v.updatedAt),
+      imageUrl(p.image?.preview?.image?.url),
     ]);
     if (pending.length >= ROWS_PER_BATCH) await flush();
   }

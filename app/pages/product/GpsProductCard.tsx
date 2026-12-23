@@ -86,13 +86,14 @@ function Linked({ g, onRemove }: { g: LinkedDetail; onRemove?: () => void }) {
   const how = g.manual ? `chosen by staff (${who(g.manual.by)}, ${when(g.manual.at)}${g.manual.reason ? `: ${g.manual.reason}` : ""})` : g.method ? HOW_LINKED[g.method] ?? g.method : null;
   const hasBadges = !!avail || !!g.status || g.availableForSale === false;
   // One bordered tile per linked product, laid out like a product in Shopify's
-  // lists: thumbnail on the left (Shopify's placeholder picture when there's no
-  // image, Thumbnail docs "Show an empty state"), title and details beside it.
+  // lists: thumbnail on the left (the product's main image, read from Shopify;
+  // Shopify's placeholder picture when there's none, Thumbnail docs "Show an
+  // empty state"), title and details beside it.
   return (
     <s-box padding="base" border="base" borderRadius="large" data-linked={g.variantId}>
       <s-stack gap="small-200">
         <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="start">
-          <s-thumbnail alt={g.title ?? g.handle ?? "GPS City product"} size="base" data-thumbnail />
+          <s-thumbnail src={g.imageUrl ?? undefined} alt={g.title ?? g.handle ?? "GPS City product"} size="base" data-thumbnail={g.imageUrl ? "image" : "placeholder"} />
           <s-stack gap="small-200">
             <s-text type="strong">{g.title ?? g.handle}</s-text>
             <s-text color="subdued">{[g.gpsSku ? `SKU ${g.gpsSku}` : null, g.mpn ? `MPN ${g.mpn}` : null, g.barcode ? `Barcode ${g.barcode}` : null].filter(Boolean).join(" · ") || "No SKU, MPN or barcode"}</s-text>

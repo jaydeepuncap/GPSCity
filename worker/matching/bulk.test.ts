@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { openLocalDb, type LocalDb } from "../test-support/local-db";
-import { checkProductExport, EXPORT_FAILED, productsBulkQuery, startProductExport, vendorSearch, type AdminGql } from "./bulk";
+import { checkProductExport, EXPORT_FAILED, imageUrl, productsBulkQuery, startProductExport, vendorSearch, type AdminGql } from "./bulk";
 
 // Shopify is SIMULATED with made-up answers (no store, no internet). Results
 // are saved to a real local D1.
@@ -16,7 +16,7 @@ afterAll(async () => {
 const P = (n: number) => `gid://shopify/Product/${n}`;
 const V = (n: number) => `gid://shopify/ProductVariant/${n}`;
 
-function jsonl(products: Array<{ n: number; mpn?: string; barcode?: string; availability?: string; price?: string }>): string {
+function jsonl(products: Array<{ n: number; mpn?: string; barcode?: string; availability?: string; price?: string; image?: string }>): string {
   return products
     .flatMap((p) => [
       JSON.stringify({
@@ -28,6 +28,7 @@ function jsonl(products: Array<{ n: number; mpn?: string; barcode?: string; avai
         updatedAt: "2026-12-16T00:00:00Z",
         mpn: p.mpn ? { value: p.mpn } : null,
         availability: p.availability ? { value: p.availability } : null,
+        ...(p.image ? { image: { preview: { image: { url: p.image } } } } : {}),
       }),
       JSON.stringify({
         id: V(p.n),
@@ -185,5 +186,42 @@ describe("bulk export (simulated Shopify, local D1)", () => {
     const r = await checkProductExport(local.db, shop.gql, syncId, fetchReturning("gone", 403));
     expect(r).toMatchObject({ status: "failed", message: EXPORT_FAILED });
     expect(await rows()).toEqual(before);
+  });
+});
+
+describe("product images (made-up links)", () => {
+  test("the query asks for a small copy of each product's main image", () => {
+    expect(productsBulkQuery(["RAM Mount"], true)).toContain("image: featuredMedia { preview { image { url(transform: { maxWidth: 160, maxHeight: 160 }) } } }");
+    // Still no more than 2 connection levels (featuredMedia isn't a connection).
+    expect(productsBulkQuery(["RAM Mount"], true).match(/edges/g)).toHaveLength(2);
+  });
+
+  test("only plain https links are kept", () => {
+    expect(imageUrl("https://cdn.example.test/a.jpg?v=1")).toBe("https://cdn.example.test/a.jpg?v=1");
+    expect(imageUrl("http://cdn.example.test/a.jpg")).toBeNull();
+    expect(imageUrl("javascript:alert(1)")).toBeNull();
+    expect(imageUrl("not a link")).toBeNull();
+    expect(imageUrl(null)).toBeNull();
+    expect(imageUrl(`https://cdn.example.test/${"a".repeat(2100)}`)).toBeNull();
+  });
+
+  test("an export of 30 products saves every image link (more products than fit in one statement)", async () => {
+    const shop = fakeShopify({ status: ["COMPLETED"] });
+    const { syncId } = await startProductExport(local.db, shop.gql, { startedBy: "staff-1" });
+    const products = Array.from({ length: 30 }, (_, i) => ({ n: 200 + i, image: i % 3 === 0 ? undefined : `https://cdn.example.test/p${200 + i}.jpg` }));
+    expect(await checkProductExport(local.db, shop.gql, syncId, fetchReturning(jsonl(products)))).toMatchObject({ status: "completed", variantsSaved: 30 });
+    const saved = await local.db.prepare("SELECT id, image_url FROM shopify_products WHERE id IN (" + products.map(() => "?").join(",") + ")").bind(...products.map((p) => P(p.n))).all<{ id: string; image_url: string | null }>();
+    expect(new Map(saved.results.map((r) => [r.id, r.image_url]))).toEqual(new Map(products.map((p) => [P(p.n), p.image ?? null])));
+  });
+
+  test("a changed image is saved on the next export without a History line", async () => {
+    const history = async () => (await local.db.prepare("SELECT COUNT(*) AS n FROM product_history WHERE variant_id = ?").bind(V(201)).first<{ n: number }>())!.n;
+    const before = await history();
+    const shop = fakeShopify({ status: ["COMPLETED"] });
+    const { syncId } = await startProductExport(local.db, shop.gql, { startedBy: "staff-1" });
+    const products = Array.from({ length: 30 }, (_, i) => ({ n: 200 + i, image: `https://cdn.example.test/new-${200 + i}.jpg` }));
+    await checkProductExport(local.db, shop.gql, syncId, fetchReturning(jsonl(products)));
+    expect(await local.db.prepare("SELECT image_url FROM shopify_products WHERE id = ?").bind(P(201)).first()).toEqual({ image_url: "https://cdn.example.test/new-201.jpg" });
+    expect(await history()).toBe(before);
   });
 });

@@ -38,6 +38,8 @@ export interface LinkedDetail {
   variantId: string;
   productId: string;
   numericId: string | null;
+  /** Small copy of the product's main image on Shopify's CDN; null when there's none (or not read yet). */
+  imageUrl: string | null;
   handle: string;
   title: string | null;
   vendor: string | null;
@@ -103,7 +105,7 @@ export async function historyFor(
 async function linkedDetails(db: D1Database, where: string, key: string, importId?: string): Promise<LinkedDetail[]> {
   const rows = await db
     .prepare(
-      `SELECT sv.variant_id, sv.product_id, p.numeric_id, p.handle, p.title, p.vendor, p.status, sv.sku, p.mpn, sv.barcode, p.availability,
+      `SELECT sv.variant_id, sv.product_id, p.numeric_id, p.image_url, p.handle, p.title, p.vendor, p.status, sv.sku, p.mpn, sv.barcode, p.availability,
               sv.available_for_sale, sv.synced_at, l.method, l.problems,
               m.ram_sku AS m_ram_sku, m.reason AS m_reason, m.created_by AS m_by, m.created_at AS m_at
        FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0
@@ -117,6 +119,7 @@ async function linkedDetails(db: D1Database, where: string, key: string, importI
     variantId: String(r.variant_id),
     productId: String(r.product_id),
     numericId: (r.numeric_id as string | null) ?? null,
+    imageUrl: (r.image_url as string | null) ?? null,
     handle: String(r.handle),
     title: (r.title as string | null) ?? null,
     vendor: (r.vendor as string | null) ?? null,

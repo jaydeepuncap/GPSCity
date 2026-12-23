@@ -57,6 +57,13 @@
       "when": 1797933305715,
       "tag": "0007_ram_api_calls",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798014415914,
+      "tag": "0008_product_image",
+      "breakpoints": true
     }
   ]
 }

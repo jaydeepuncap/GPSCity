@@ -87,6 +87,27 @@ describe("product webhooks", () => {
     expect(await variant(10)).toMatchObject({ mpn: "RAM-B-1U" });
   });
 
+  test("the product's main image link is saved; an image-only change doesn't relink or add a History line", async () => {
+    const image = (url: string | null) => ({ ...productA({ mpn: "RAM-B-1U" }), image: url === null ? null : { preview: { image: { url } } } });
+    const imageOf = () => local.db.prepare("SELECT image_url FROM shopify_products WHERE id = 'gid://shopify/Product/1'").first<{ image_url: string | null }>();
+    const historyLines = async () => (await local.db.prepare("SELECT COUNT(*) AS n FROM product_history WHERE variant_id = 'gid://shopify/ProductVariant/10'").first<{ n: number }>())!.n;
+    const shop = { calls: [] as string[] };
+    const gql: AdminGql = async <T>(query: string) => {
+      shop.calls.push(query);
+      return { product: image("https://cdn.example.test/made-up.jpg?width=160") } as T;
+    };
+    const lines = await historyLines();
+    expect(await handleProductWebhook(local.db, gql, "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" })).toMatchObject({ action: "saved", relinkNeeded: false });
+    expect(shop.calls[0]).toContain("featuredMedia { preview { image { url(transform: { maxWidth: 160, maxHeight: 160 }) } } }");
+    expect(await imageOf()).toEqual({ image_url: "https://cdn.example.test/made-up.jpg?width=160" });
+    expect(await historyLines()).toBe(lines);
+    // Image removed in Shopify → back to no image; a non-https link is never saved.
+    await handleProductWebhook(local.db, shopifyWith(image(null)).gql, "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" });
+    expect(await imageOf()).toEqual({ image_url: null });
+    await handleProductWebhook(local.db, shopifyWith(image("javascript:alert(1)")).gql, "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" });
+    expect(await imageOf()).toEqual({ image_url: null });
+  });
+
   test("an update to an unknown non-RAM product is ignored without calling Shopify", async () => {
     const shop = shopifyWith(null);
     const r = await handleProductWebhook(local.db, shop.gql, "PRODUCTS_UPDATE", { id: 999, vendor: "Garmin" });
