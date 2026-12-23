@@ -92,7 +92,7 @@ export interface CartLineOut {
   variantId: string;
   sku: string;
   quantity: number;
-  /** Hidden at checkout (starts with "_"); absent for a part bought on its own */
+  /** Hidden at checkout (starts with "_"); absent for a part, or a kit sold as one product, added from search */
   properties?: { _kit: string };
 }
 export type CartCheck =
@@ -110,7 +110,9 @@ export async function checkCart(db: D1Database, req: CartRequest, live: LiveVari
   if (req.kind === "part") {
     const p = await searchPartForCart(db, req.sku);
     if (!p.ok) return fail(p.reason, req.sku);
-    lines = [{ sku: p.sku, variantId: p.variantId }];
+    lines = p.lines;
+    // A kit sold as its parts: the shared label keeps its lines together.
+    if (p.soldAs === "parts") kitLabel = req.sku;
   } else {
     if (!SHOPPER_PATHS.has(req.path)) return fail("That path isn't available.");
     const [published, data] = await Promise.all([getPublishedFlow(db), getFactsData(db)]);
