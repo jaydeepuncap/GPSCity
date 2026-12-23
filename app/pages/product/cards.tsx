@@ -2,7 +2,7 @@
 // Connects, Mounting, Devices it fits, Builder, and Kit parts / Listed as a part of.
 // Every editable value is part of ONE form, saved with one reason (useProductForm).
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Select } from "../../components/Select";
 import { TextField } from "../../components/TextField";
 import { num, when, who } from "../../lib/format";
@@ -12,6 +12,7 @@ import { roleText, show, type FieldName } from "../parts/types";
 import type { HideImpact, RamProductDetail } from "../products/types";
 import { ChipField, RemovableChip } from "./ChipField";
 import { DevicePicker } from "./DevicePicker";
+import { ADD_ONE, ADD_TWO } from "./layout";
 import type { ProductForm } from "./useProductForm";
 
 /** How many devices to show as chips before searching. */
@@ -61,10 +62,14 @@ function AddText({ label, placeholder, onAdd, name }: { label: string; placehold
     setText("");
   };
   return (
-    <s-stack direction="inline" gap="small-200" alignItems="end" data-add={name}>
-      <TextField label={label} value={text} onChange={onText} placeholder={placeholder} />
-      <s-button onClick={add}>Add</s-button>
-    </s-stack>
+    <s-query-container data-add={name}>
+      <s-grid gridTemplateColumns={ADD_ONE} gap="small" alignItems="end" justifyItems="start">
+        <s-box inlineSize="100%">
+          <TextField label={label} value={text} onChange={onText} placeholder={placeholder} />
+        </s-box>
+        <s-button onClick={add}>Add</s-button>
+      </s-grid>
+    </s-query-container>
   );
 }
 
@@ -85,11 +90,17 @@ function AddPair({ labels, placeholders, required, onAdd, name }: { labels: [str
   };
   return (
     <s-stack gap="small-200" data-add={name}>
-      <s-grid gridTemplateColumns="1fr 1fr auto" gap="small" alignItems="end">
-        <TextField label={labels[0]} value={a} onChange={onA} placeholder={placeholders[0]} />
-        <TextField label={labels[1]} value={b} onChange={onB} placeholder={placeholders[1]} />
-        <s-button onClick={add}>Add</s-button>
-      </s-grid>
+      <s-query-container>
+        <s-grid gridTemplateColumns={ADD_TWO} gap="small" alignItems="end" justifyItems="start">
+          <s-box inlineSize="100%">
+            <TextField label={labels[0]} value={a} onChange={onA} placeholder={placeholders[0]} />
+          </s-box>
+          <s-box inlineSize="100%">
+            <TextField label={labels[1]} value={b} onChange={onB} placeholder={placeholders[1]} />
+          </s-box>
+          <s-button onClick={add}>Add</s-button>
+        </s-grid>
+      </s-query-container>
       {error && <s-text tone="critical">{error}</s-text>}
     </s-stack>
   );
@@ -97,6 +108,24 @@ function AddPair({ labels, placeholders, required, onAdd, name }: { labels: [str
 
 /** Basic information's tiles: 3 across when the card is wider than 560px, else 2. */
 const FACT_COLUMNS = "@container (inline-size > 560px) 1fr 1fr 1fr, 1fr 1fr";
+/** A field next to a read-only tile: side by side on a wide card, stacked on a narrow one. */
+const FIELD_AND_FACT = "@container (inline-size > 500px) 1fr 1fr, 1fr";
+
+/**
+ * A read-only value from RAM in an editing card, in the same bordered tile as
+ * Basic information, so it reads as "can't be changed here".
+ */
+export function FactTile({ label, children, note, name }: { label: string; children: ReactNode; note?: string; name: string }) {
+  return (
+    <s-box padding="base" border="base" borderRadius="large" data-fact={name}>
+      <s-stack gap="small-300">
+        <s-text color="subdued">{label}</s-text>
+        {children}
+        {note && <s-text color="subdued">{note}</s-text>}
+      </s-stack>
+    </s-box>
+  );
+}
 
 /** A date only, e.g. "Dec 15, 2026" (US style, like the other dates in the app). */
 const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { dateStyle: "medium" });
@@ -157,17 +186,17 @@ export function ConnectsCard({ p, form }: { p: RamProductDetail; form: ProductFo
           <s-text color="subdued">The Builder reads these: Base, Socket Arm, Adapter Plate, Ball Adapter, Holder, Case, Lower Pole, Upper Pole.</s-text>
           <RamSays form={form} field="partTypes" />
         </ChipField>
-        <s-grid gridTemplateColumns="1fr 1fr" gap="base">
-          <s-stack gap="small-200" data-field="ballSize">
-            <Select label="Ball size" value={v.ballSize ?? ""} options={BALL_OPTIONS} onChange={(x) => form.set("ballSize", x === "" ? null : x)} />
-            <RamSays form={form} field="ballSize" />
-          </s-stack>
-          <s-stack gap="small-300">
-            <s-text color="subdued">Arm length</s-text>
-            <s-text>{p.armLength ?? "—"}</s-text>
-            <s-text color="subdued">From RAM's data.</s-text>
-          </s-stack>
-        </s-grid>
+        <s-query-container>
+          <s-grid gridTemplateColumns={FIELD_AND_FACT} gap="base" alignItems="start">
+            <s-stack gap="small-200" data-field="ballSize">
+              <Select label="Ball size" value={v.ballSize ?? ""} options={BALL_OPTIONS} onChange={(x) => form.set("ballSize", x === "" ? null : x)} />
+              <RamSays form={form} field="ballSize" />
+            </s-stack>
+            <FactTile label="Arm length" note="From RAM's data." name="armLength">
+              <s-text fontWeight="semibold">{p.armLength ?? "—"}</s-text>
+            </FactTile>
+          </s-grid>
+        </s-query-container>
         <ChipField label="Screw-hole patterns" name="holePatterns" chips={v.holePatterns} onRemove={(i) => form.set("holePatterns", v.holePatterns.filter((_, j) => j !== i))}>
           <AddText label="Add a hole pattern" name="holePatterns" placeholder="e.g. AMPS 4-Hole" onAdd={(x) => !v.holePatterns.includes(x) && form.set("holePatterns", [...v.holePatterns, x])} />
           <RamSays form={form} field="holePatterns" />
@@ -182,17 +211,17 @@ export function MountingCard({ p, form }: { p: RamProductDetail; form: ProductFo
   return (
     <s-section heading="Mounting">
       <s-stack gap="base">
-        <s-grid gridTemplateColumns="1fr 1fr" gap="base">
-          <s-stack gap="small-300">
-            <s-text color="subdued">Mounting method</s-text>
-            <s-text>{p.mountMethods.join(", ") || "Not given"}</s-text>
-            <s-text color="subdued">From RAM's data.</s-text>
-          </s-stack>
-          <s-stack gap="small-200" data-field="drilling">
-            <Select label="Drilling" value={v.drilling} options={DRILLING_OPTIONS} onChange={(x) => form.set("drilling", x)} />
-            <RamSays form={form} field="drilling" />
-          </s-stack>
-        </s-grid>
+        <s-query-container>
+          <s-grid gridTemplateColumns={FIELD_AND_FACT} gap="base" alignItems="start">
+            <FactTile label="Mounting method" note="From RAM's data." name="mountMethods">
+              <s-text fontWeight="semibold">{p.mountMethods.join(", ") || "Not given"}</s-text>
+            </FactTile>
+            <s-stack gap="small-200" data-field="drilling">
+              <Select label="Drilling" value={v.drilling} options={DRILLING_OPTIONS} onChange={(x) => form.set("drilling", x)} />
+              <RamSays form={form} field="drilling" />
+            </s-stack>
+          </s-grid>
+        </s-query-container>
         <ChipField
           label="Where it mounts"
           name="locations"
@@ -230,13 +259,15 @@ function DeviceTypeLine({ t }: { t: RamProductDetail["deviceTypes"] }) {
         ? `Taken from its holder ${t.from.join(", ")} (RAM gives this kit no type of its own). Used when a shopper picks only a device type (e.g. "${example}").`
         : `RAM gives no device type, so this won't show when a shopper picks only a device type (e.g. "Phone") without a model.`;
   return (
-    <s-stack gap="small-300" data-device-type={t.source}>
-      <s-stack direction="inline" gap="small-200" alignItems="center">
-        <s-text type="strong">Device type</s-text>
-        {t.value.length ? t.value.map((x) => <s-badge key={x}>{x}</s-badge>) : <s-badge tone="warning">Not given</s-badge>}
+    <s-box padding="base" border="base" borderRadius="large" data-device-type={t.source} data-fact="deviceType">
+      <s-stack gap="small-300">
+        <s-text color="subdued">Device type</s-text>
+        <s-stack direction="inline" gap="small-200">
+          {t.value.length ? t.value.map((x) => <s-badge key={x}>{x}</s-badge>) : <s-badge tone="warning">Not given</s-badge>}
+        </s-stack>
+        <s-text color="subdued">{note} It can't be changed here.</s-text>
       </s-stack>
-      <s-text color="subdued">{note} It can't be changed here.</s-text>
-    </s-stack>
+    </s-box>
   );
 }
 
@@ -265,7 +296,6 @@ export function DevicesCard({ p, form }: { p: RamProductDetail; form: ProductFor
     <s-section heading="Devices it fits">
       <s-stack gap="base">
         <DeviceTypeLine t={p.deviceTypes} />
-        <s-divider />
         {total === 0 ? (
           types.length ? (
             <s-banner tone="info" heading="No specific devices listed" data-no-devices>

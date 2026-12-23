@@ -6,6 +6,7 @@
 import { useMemo, useState } from "react";
 import { Select } from "../../components/Select";
 import { useApi } from "../../lib/useApi";
+import { ADD_TWO } from "./layout";
 import type { Choices } from "../tester/types";
 
 const NONE = "";
@@ -49,7 +50,9 @@ export function DevicePicker({ onList, onAdd }: { onList: Array<{ make: string; 
 
   return (
     <s-stack gap="small-200" data-add="devices">
-      <s-grid gridTemplateColumns="1fr 1fr auto" gap="small" alignItems="end">
+      <s-query-container>
+      <s-grid gridTemplateColumns={ADD_TWO} gap="small" alignItems="end" justifyItems="start">
+        <s-box inlineSize="100%">
         <Select
           label="Brand"
           value={make}
@@ -59,6 +62,8 @@ export function DevicePicker({ onList, onAdd }: { onList: Array<{ make: string; 
           }}
           options={[{ value: NONE, label: "Choose a brand…" }, ...brands.map((b) => ({ value: b, label: b }))]}
         />
+        </s-box>
+        <s-box inlineSize="100%">
         <Select
           label="Model"
           value={model}
@@ -70,10 +75,12 @@ export function DevicePicker({ onList, onAdd }: { onList: Array<{ make: string; 
             ...models.map((d) => ({ value: d.model, label: d.types?.length ? `${d.model} — ${d.types.join(", ")}` : d.model })),
           ]}
         />
+        </s-box>
         <s-button onClick={add} disabled={!chosen || undefined} data-action="add-device">
           Add
         </s-button>
       </s-grid>
+      </s-query-container>
       <s-text color="subdued">Only devices from RAM's data are listed, so shoppers can pick them.</s-text>
     </s-stack>
   );

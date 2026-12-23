@@ -27,6 +27,8 @@ interface Vehicle {
   best: string | null;
 }
 
+/** Brand boxes: 2 across when the card is wider than 500px, else 1. */
+const BRAND_COLUMNS = "@container (inline-size > 500px) 1fr 1fr, 1fr";
 const KIND_LABEL: Record<Row["kind"], string> = { car_truck: "Cars & trucks", motorcycle: "Motorcycles" };
 
 /** "2019", "2019–2020", or "Any year" when RAM gives no years. */
@@ -93,7 +95,7 @@ export function VehiclesCard({ p }: { p: RamProductDetail }) {
   }
 
   return (
-    <s-section heading="Vehicles it fits">
+    <s-section heading="Vehicles it fits" subheading="From RAM's data. These can't be changed here.">
       <s-stack gap="base">
         <s-stack gap="small-200">
           <s-text color="subdued" data-vehicles-count>
@@ -103,26 +105,32 @@ export function VehiclesCard({ p }: { p: RamProductDetail }) {
                 ? `Showing ${num(SHOW_VEHICLES)} of ${plural(all.length, "vehicle")} from ${plural(brands, "brand")}. Search to find the rest.`
                 : `${plural(all.length, "vehicle")} from ${plural(brands, "brand")}.`}
           </s-text>
-          <s-text color="subdued">From RAM's data. These can't be changed here.</s-text>
         </s-stack>
         {searchable && <TextField label="Search the vehicles" value={search} onChange={onSearch} placeholder="e.g. F-150 or 2020" />}
         {shown.length === 0 && <s-text color="subdued">No vehicle matches.</s-text>}
         {groups.map((g) => (
           <s-stack key={g.kind} gap="small" data-vehicle-kind={g.kind}>
             <s-heading>{KIND_LABEL[g.kind]}</s-heading>
-            {g.brands.map((b) => (
-              <s-stack key={b.make} gap="small-300" data-vehicle-brand={b.make}>
-                <s-text type="strong">{b.make}</s-text>
-                {b.lines.map((v) => (
-                  <s-stack key={v.model} direction="inline" gap="small-200" alignItems="center" data-vehicle={`${v.make} ${v.model}`}>
-                    <s-text>
-                      {v.model} · {v.years}
-                    </s-text>
-                    {v.best !== null && <s-badge tone="success">{v.best ? `Best fit ${v.best}` : "Best fit"}</s-badge>}
-                  </s-stack>
+            {/* One bordered box per brand: 2 across on a wide card, 1 on a narrow one. */}
+            <s-query-container>
+              <s-grid gridTemplateColumns={BRAND_COLUMNS} gap="small" alignItems="start">
+                {g.brands.map((b) => (
+                  <s-box key={b.make} padding="base" border="base" borderRadius="large" data-vehicle-brand={b.make}>
+                    <s-stack gap="small-300">
+                      <s-text type="strong">{b.make}</s-text>
+                      {b.lines.map((v) => (
+                        <s-stack key={v.model} direction="inline" gap="small-200" alignItems="center" data-vehicle={`${v.make} ${v.model}`}>
+                          <s-text>
+                            {v.model} · {v.years}
+                          </s-text>
+                          {v.best !== null && <s-badge tone="success">{v.best ? `Best fit ${v.best}` : "Best fit"}</s-badge>}
+                        </s-stack>
+                      ))}
+                    </s-stack>
+                  </s-box>
                 ))}
-              </s-stack>
-            ))}
+              </s-grid>
+            </s-query-container>
           </s-stack>
         ))}
       </s-stack>

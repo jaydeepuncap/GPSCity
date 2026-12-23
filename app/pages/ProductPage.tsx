@@ -7,9 +7,9 @@
 //    type badge beside the heading), supplemental-start (page messages) and
 //    aside (the side column: GPS City product, Builder, History; shown when the
 //    page's inlineSize is "base", the default).
-//  - No Update button at the bottom of the page (Page best practices: "Don't
-//    include any actions at the bottom of the page"); Update is at the top and
-//    in the save bar.
+//  - No Update or Discard button at the bottom of the page (Page best practices:
+//    "Don't include any actions at the bottom of the page"); Update is at the top,
+//    Save and Discard are in the save bar (or the "Unsaved changes" message).
 //  - Save Bar API: <ui-save-bar> + shopify.saveBar.show/hide while there are
 //    unsaved changes. Shopify guards link clicks and Back while it is visible.
 //    Outside the admin (no save bar), an "Unsaved changes" banner is shown instead.
@@ -185,13 +185,6 @@ function ProductEditor({ p, onSaved }: { p: RamProductDetail; onSaved: () => voi
               error={reasonError ?? undefined}
               details="One reason covers every change you save together. It is saved in the history."
             />
-            {form.dirty && (
-              <s-stack direction="inline" gap="base">
-                <s-button variant="tertiary" onClick={discard}>
-                  Discard changes
-                </s-button>
-              </s-stack>
-            )}
           </s-stack>
         </s-section>
       </s-stack>
