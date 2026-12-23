@@ -13,12 +13,18 @@
 //  - Save Bar API: <ui-save-bar> + shopify.saveBar.show/hide while there are
 //    unsaved changes. Shopify guards link clicks and Back while it is visible.
 //    Outside the admin (no save bar), an "Unsaved changes" banner is shown instead.
+//  - Update (and Save in the save bar) opens a confirmation pop-up (s-modal,
+//    approved) that asks for the one reason; a failed save keeps it open with
+//    the message. After saving, a green notice (s-banner, dismissible) at the
+//    top of the page says what was saved.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Modal from "../components/ui/modal";
 import { useParams } from "react-router";
 import { TextField } from "../components/TextField";
 import { ErrorState, Loading, OutsideAdmin } from "../components/states";
-import { apiSend, showSaveBar, toast } from "../lib/api";
+import { apiSend, showSaveBar } from "../lib/api";
+import { hideModal, showModal } from "../lib/modal";
 import { useApi } from "../lib/useApi";
 import { roleText } from "./parts/types";
 import { BasicCard, BuilderCard, ConnectsCard, DevicesCard, MountingCard, PartsCard } from "./product/cards";
@@ -45,6 +51,9 @@ export const listAddress = () => {
 export function ProductPage() {
   const sku = useParams().sku ?? "";
   const detail = useApi<{ product: RamProductDetail }>(`/products/ram/${encodeURIComponent(sku)}`);
+  const [notice, setNotice] = useState<string | null>(null);
+  const closeNotice = useCallback(() => setNotice(null), []);
+  useEffect(() => setNotice(null), [sku]); // another product: no old notice
   if (detail.status === "outside") {
     return (
       <s-page heading={sku}>
@@ -74,21 +83,46 @@ export function ProductPage() {
   }
   const p = detail.data.product;
   // A new form after every save (the newest history line changes), so it starts from the saved values.
-  return <ProductEditor key={`${p.sku}|${p.history.lines[0]?.id ?? ""}|${p.pinsHides.length}`} p={p} onSaved={detail.reload} />;
+  // The "updated" notice lives here, so it stays after that new form appears.
+  return (
+    <ProductEditor
+      key={`${p.sku}|${p.history.lines[0]?.id ?? ""}|${p.pinsHides.length}`}
+      p={p}
+      notice={notice}
+      onCloseNotice={closeNotice}
+      onSaved={(message) => {
+        setNotice(message);
+        detail.reload();
+      }}
+    />
+  );
 }
 
-function ProductEditor({ p, onSaved }: { p: RamProductDetail; onSaved: () => void }) {
+const REASON_MODAL_ID = "update-reason";
+
+/** The green "updated" notice at the top of the page; staff can close it (s-banner dismissible → dismiss event). */
+function SavedNotice({ sku, message, onClose }: { sku: string; message: string; onClose: () => void }) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.addEventListener("dismiss", onClose);
+    return () => el.removeEventListener("dismiss", onClose);
+  }, [onClose]);
+  return (
+    <s-banner ref={ref} slot="supplemental-start" tone="success" heading={`${sku} updated`} dismissible data-saved-notice>
+      <s-paragraph>{message}</s-paragraph>
+    </s-banner>
+  );
+}
+
+function ProductEditor({ p, notice, onCloseNotice, onSaved }: { p: RamProductDetail; notice: string | null; onCloseNotice: () => void; onSaved: (message: string) => void }) {
   const form = useProductForm(p);
   const [reason, setReason] = useState("");
-  const [reasonError, setReasonError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [hasBar, setHasBar] = useState(true);
-  const reasonRef = useRef<HTMLElement>(null);
-  const onReason = useCallback((v: string) => {
-    setReason(v);
-    setReasonError(null);
-  }, []);
+  const onReason = useCallback((v: string) => setReason(v), []);
 
   // Shopify's save bar while there are unsaved changes.
   useEffect(() => {
@@ -98,24 +132,26 @@ function ProductEditor({ p, onSaved }: { p: RamProductDetail; onSaved: () => voi
 
   const discard = () => {
     form.discard();
-    setReasonError(null);
     setError(null);
   };
+  /** Update / Save: ask for the reason in the confirmation pop-up. */
   const save = () => {
     if (!form.dirty || busy) return;
-    if (!reason.trim()) {
-      setReasonError("Please write why you made these changes. It is saved in the history.");
-      reasonRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-      return;
-    }
+    setError(null);
+    onCloseNotice();
+    showModal(REASON_MODAL_ID);
+  };
+  /** The pop-up's Update: save with the reason; on failure the pop-up stays open with the message. */
+  const confirm = () => {
+    if (!form.dirty || busy || !reason.trim()) return;
     setBusy(true);
     setError(null);
     apiSend<{ changes: string[] }>("POST", `/products/ram/${encodeURIComponent(p.sku)}/update`, form.request(reason.trim()))
       .then((r) => {
+        hideModal(REASON_MODAL_ID);
         showSaveBar(SAVE_BAR_ID, false);
         const n = r.changes.length;
-        toast(`${p.sku} saved: ${n} change${n === 1 ? "" : "s"} added to the history.`);
-        onSaved();
+        onSaved(`${n} change${n === 1 ? "" : "s"} added to the history.`);
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setBusy(false));
@@ -150,17 +186,38 @@ function ProductEditor({ p, onSaved }: { p: RamProductDetail; onSaved: () => voi
 
       {!hasBar && form.dirty && (
         <s-banner slot="supplemental-start" tone="warning" heading="Unsaved changes" data-unsaved>
-          <s-paragraph>{form.changes.join(", ")}. Write a reason below and press Update, or Discard.</s-paragraph>
+          <s-paragraph>{form.changes.join(", ")}. Press Update (you'll be asked why), or Discard.</s-paragraph>
           <s-button slot="secondary-actions" onClick={discard} data-action="discard">
             Discard
           </s-button>
         </s-banner>
       )}
-      {error && (
-        <s-banner slot="supplemental-start" tone="critical" heading="Not saved" data-save-error>
-          <s-paragraph>{error}</s-paragraph>
-        </s-banner>
-      )}
+      {notice && <SavedNotice sku={p.sku} message={notice} onClose={onCloseNotice} />}
+
+      {/* The confirmation pop-up: what's changing and the one reason (required). */}
+      <Modal id={REASON_MODAL_ID} heading={`Save changes to ${p.sku}`} data-dialog="update-reason">
+        <s-stack gap="base">
+          {form.changes.length > 0 && <s-text color="subdued">Changing: {form.changes.join(", ")}</s-text>}
+          <TextField
+            label="Why are you making these changes? (required)"
+            value={reason}
+            onChange={onReason}
+            placeholder="e.g. Checked the box photo: it's a C ball"
+            details="One reason covers every change you save together. It is saved in the history."
+          />
+          {error && (
+            <s-banner tone="critical" heading="Not saved" data-save-error>
+              <s-paragraph>{error}</s-paragraph>
+            </s-banner>
+          )}
+        </s-stack>
+        <s-button slot="primary-action" variant="primary" onClick={confirm} disabled={!reason.trim() || busy || undefined} loading={busy || undefined} data-action="confirm-update">
+          Update
+        </s-button>
+        <s-button slot="secondary-actions" onClick={() => hideModal(REASON_MODAL_ID)} data-action="cancel-update">
+          Cancel
+        </s-button>
+      </Modal>
 
       <s-stack gap="base">
         <ProductHeaderCard
@@ -180,18 +237,6 @@ function ProductEditor({ p, onSaved }: { p: RamProductDetail; onSaved: () => voi
         <DevicesCard p={p} form={form} />
         <VehiclesCard p={p} />
         <PartsCard p={p} />
-        <s-section heading="Reason for this update">
-          <s-stack gap="base" ref={reasonRef}>
-            <TextField
-              label="Why are you making these changes? (required)"
-              value={reason}
-              onChange={onReason}
-              placeholder="e.g. Checked the box photo: it's a C ball"
-              error={reasonError ?? undefined}
-              details="One reason covers every change you save together. It is saved in the history."
-            />
-          </s-stack>
-        </s-section>
       </s-stack>
 
       <s-stack slot="aside" gap="base" data-side-column>
