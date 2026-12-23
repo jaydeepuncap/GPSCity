@@ -11,11 +11,11 @@ interface SyncStatus {
 
 const POLL_MS = 5000;
 
+type ReadState = { kind: "idle" } | { kind: "running"; syncId: string } | { kind: "done"; result: SyncStatus } | { kind: "error"; message: string };
+
 /** "Read products from Shopify": start the bulk export, then check progress every few seconds. */
-export function ReadProducts({ onDone }: { onDone: () => void }) {
-  const [state, setState] = useState<{ kind: "idle" } | { kind: "running"; syncId: string } | { kind: "done"; result: SyncStatus } | { kind: "error"; message: string }>({
-    kind: "idle",
-  });
+export function useReadProducts(onDone: () => void): { state: ReadState; start: () => void } {
+  const [state, setState] = useState<ReadState>({ kind: "idle" });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
@@ -42,13 +42,23 @@ export function ReadProducts({ onDone }: { onDone: () => void }) {
       .catch((e: Error) => setState({ kind: "error", message: e.message }));
   };
 
+  return { state, start };
+}
+
+/** The button alone (Overview puts it in its card header). */
+export function ReadProductsButton({ rp, slot }: { rp: ReturnType<typeof useReadProducts>; slot?: string }) {
   return (
-    <s-stack gap="base">
-      <s-stack direction="inline" gap="base">
-        <s-button onClick={start} loading={state.kind === "running" || undefined} disabled={state.kind === "running" || undefined}>
-          Read products from Shopify
-        </s-button>
-      </s-stack>
+    <s-button slot={slot} inlineSize={slot ? "auto" : undefined} onClick={rp.start} loading={rp.state.kind === "running" || undefined} disabled={rp.state.kind === "running" || undefined}>
+      Read products from Shopify
+    </s-button>
+  );
+}
+
+/** Progress and result messages, shown under the button or inside the card. */
+export function ReadProductsMessages({ rp }: { rp: ReturnType<typeof useReadProducts> }) {
+  const state = rp.state;
+  return (
+    <>
       {state.kind === "running" && <s-paragraph>Shopify is preparing the product list… this usually takes a minute or two.</s-paragraph>}
       {state.kind === "error" && <s-banner tone="critical" heading="Products couldn't be read"><s-paragraph>{state.message}</s-paragraph></s-banner>}
       {state.kind === "done" && state.result.status === "completed" && (
@@ -65,6 +75,19 @@ export function ReadProducts({ onDone }: { onDone: () => void }) {
           <s-paragraph>{state.result.message}</s-paragraph>
         </s-banner>
       )}
+    </>
+  );
+}
+
+/** Button and messages together (as the Products page uses it). */
+export function ReadProducts({ onDone }: { onDone: () => void }) {
+  const rp = useReadProducts(onDone);
+  return (
+    <s-stack gap="base">
+      <s-stack direction="inline" gap="base">
+        <ReadProductsButton rp={rp} />
+      </s-stack>
+      <ReadProductsMessages rp={rp} />
     </s-stack>
   );
 }
