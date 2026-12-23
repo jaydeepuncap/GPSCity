@@ -360,8 +360,9 @@ Fixed, with tests (Uncap's OK):
    wrote in `X-Forwarded-For` (not the first, which a shopper can fake); one
    signed request address is capped too; the check before add to cart has its
    own limit (`PROXY_CART_LIMIT`, 20 a minute per shopper, `wrangler.toml`).
-   *Needs checking on the dev store:* that Shopify's own entry is where the
-   code expects it (dev-store check A.11).
+   Confirmed on the dev store (A.11, 23 Dec 2026): a made-up address doesn't
+   give a fresh limit. *Still to confirm:* that two different shoppers get
+   separate limits (see dev-store checks, section 13).
 2. The deploy check now runs whatever the project folder is called.
 3. `/v1/cart/check` answers odd `kind` values with the plain 400.
 

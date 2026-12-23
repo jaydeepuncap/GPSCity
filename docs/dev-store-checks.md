@@ -198,6 +198,12 @@ approved. Changed or replayed requests are covered by the automatic tests
 
 ## 13. Acceptance tests 1–14: where each one is proven
 
+**Dev-store run, 23 Dec 2026: every check in sections 1–12 passed** (reported
+by Uncap). A.11: refused after 60 requests a minute, also with a made-up
+address. Not yet shown: that two *different* shoppers get separate limits
+(a second device on another network should still work while the first is
+refused).
+
 "Automated" means it runs with `npm test` on made-up data. "Real files" means
 it runs only with the private files (`RAM_FEED_FILE`, `GPS_PRODUCTS_FILE`,
 `REAL_EXPECTED_FILE`); without them it is reported as **skipped**, never as
