@@ -262,7 +262,9 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   understands years), Kit parts, GPS City product (Shopify's product picker,
   RAM vendors only; or remove the link), Builder (show/hide switch; hiding a part
   warns how many kits it also hides) and History. Layout: the type badge beside the
-  SKU in the title bar, Basic information as fact tiles, and GPS City product,
+  SKU in the title bar; the product as one row in a card (thumbnail of the linked
+  GPS City product's Shopify image or the placeholder, bold title, SKU chip and
+  badges); Basic information as fact tiles, and GPS City product,
   Builder and History in Shopify's side column (`s-page` aside slot). Basic
   information shows only facts found nowhere else on the page (barcode, in RAM's
   data since, last RAM update, RAM group, sold by GPS City); GPS City product's

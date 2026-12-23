@@ -124,6 +124,8 @@ function ProductEditor({ p, onSaved }: { p: RamProductDetail; onSaved: () => voi
   const hidden = hiddenEverywhere(p);
   const problem = linkWarnings(p.gpsCity).length > 0;
   const corrected = p.fields.some((f) => f.source === "correction");
+  /** The first linked GPS City product's image (read from Shopify); none → Shopify's placeholder. */
+  const headerImage = p.gpsCity.find((g) => g.imageUrl)?.imageUrl ?? null;
 
   return (
     <s-page heading={p.sku}>
@@ -163,12 +165,22 @@ function ProductEditor({ p, onSaved }: { p: RamProductDetail; onSaved: () => voi
       )}
 
       <s-stack gap="base">
-        <s-stack direction="inline" gap="small-200" alignItems="center" data-title-line>
-          <s-text>{p.title}</s-text>
-          {corrected && <s-badge tone="info">Corrected</s-badge>}
-          {hidden && <s-badge tone="neutral">Hidden from Builder</s-badge>}
-          {problem && <s-badge tone="critical">Link problem</s-badge>}
-        </s-stack>
+        {/* The product as one row, like a line item in Shopify's lists: picture (the linked GPS City
+            product's image from Shopify, or Shopify's placeholder), title, then the SKU chip and badges. */}
+        <s-section>
+          <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="center" data-title-line>
+            <s-thumbnail src={headerImage ?? undefined} alt={p.title ?? p.sku} size="base" data-thumbnail={headerImage ? "image" : "placeholder"} />
+            <s-stack gap="small-200">
+              <s-text type="strong">{p.title}</s-text>
+              <s-stack direction="inline" gap="small-200" alignItems="center">
+                <s-badge tone="neutral" data-sku-chip>{p.sku}</s-badge>
+                {corrected && <s-badge tone="info">Corrected</s-badge>}
+                {hidden && <s-badge tone="neutral">Hidden from Builder</s-badge>}
+                {problem && <s-badge tone="critical">Link problem</s-badge>}
+              </s-stack>
+            </s-stack>
+          </s-grid>
+        </s-section>
         <BasicCard p={p} />
         <ConnectsCard p={p} form={form} />
         <MountingCard p={p} form={form} />
