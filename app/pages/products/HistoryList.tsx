@@ -29,14 +29,18 @@ export function HistoryList({ initial, query }: { initial: HistoryPage; query: {
 
   if (lines.length === 0) return <s-paragraph color="subdued">No history yet.</s-paragraph>;
   return (
-    <s-stack gap="small">
-      <s-unordered-list>
+    <s-stack gap="base">
+      {/* Like Shopify's timeline: the change, then "date · who" in grey under it. */}
+      <s-stack gap="base" data-history>
         {lines.map((h) => (
-          <s-list-item key={h.id}>
-            <s-text type="strong">{when(h.at)}</s-text> · {who(h.actor)}: {h.summary}
-          </s-list-item>
+          <s-stack key={h.id} gap="small-300" data-history-line>
+            <s-text>{h.summary}</s-text>
+            <s-text color="subdued">
+              {when(h.at)} · {who(h.actor)}
+            </s-text>
+          </s-stack>
         ))}
-      </s-unordered-list>
+      </s-stack>
       {error && (
         <s-banner tone="critical">
           <s-paragraph>{error}</s-paragraph>

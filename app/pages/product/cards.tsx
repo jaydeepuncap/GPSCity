@@ -108,6 +108,9 @@ function AddPair({ labels, placeholders, required, onAdd, name }: { labels: [str
 
 /** Basic information's tiles: 3 across when the card is wider than 560px, else 2. */
 const FACT_COLUMNS = "@container (inline-size > 560px) 1fr 1fr 1fr, 1fr 1fr";
+/** Part rows: SKU, title, role side by side on a wide card; stacked on a narrow one. */
+const PART_ROW = "@container (inline-size > 500px) auto 1fr auto, 1fr";
+const USED_IN_ROW = "@container (inline-size > 400px) auto 1fr, 1fr";
 /** A field next to a read-only tile: side by side on a wide card, stacked on a narrow one. */
 const FIELD_AND_FACT = "@container (inline-size > 500px) 1fr 1fr, 1fr";
 
@@ -410,23 +413,42 @@ export function BuilderCard({ p, form }: { p: RamProductDetail; form: ProductFor
         {v.show && !form.initial.show && <s-text color="subdued">After you update, it shows in the Builder again. Hides for one device stay.</s-text>}
         {(deviceHides.length > 0 || pins.length > 0) && (
           <s-stack gap="small-200">
-            {deviceHides.map((h) => (
-              <s-text key={h.id} color="subdued">
-                Hidden for the {h.device!.make} {h.device!.model}
-                {h.reason ? ` (${h.reason})` : ""}.
-              </s-text>
-            ))}
-            {pins.map((x) => (
-              <s-text key={x.id} color="subdued">
-                Pinned at position {x.position ?? 1}
-                {x.device ? ` for the ${x.device.make} ${x.device.model}` : " everywhere"}.
-              </s-text>
-            ))}
+            <s-box padding="base" border="base" borderRadius="large" data-pins-hides>
+              <s-stack gap="small-200">
+                {deviceHides.map((h) => (
+                  <s-text key={h.id} color="subdued">
+                    Hidden for the {h.device!.make} {h.device!.model}
+                    {h.reason ? ` (${h.reason})` : ""}.
+                  </s-text>
+                ))}
+                {pins.map((x) => (
+                  <s-text key={x.id} color="subdued">
+                    Pinned at position {x.position ?? 1}
+                    {x.device ? ` for the ${x.device.make} ${x.device.model}` : " everywhere"}.
+                  </s-text>
+                ))}
+              </s-stack>
+            </s-box>
             <s-link href="/rules">Change pins and per-device hides in Rules and ranking</s-link>
           </s-stack>
         )}
       </s-stack>
     </s-section>
+  );
+}
+
+/** One part or kit as a bordered row: SKU (a link to its page), title, and an optional end (role). Stacks on a narrow card. */
+function PartRow({ sku, link, title, end }: { sku: string; link: boolean; title: string | null; end?: ReactNode }) {
+  return (
+    <s-box padding="small" paddingInline="base" border="base" borderRadius="large" data-part-row={sku}>
+      <s-query-container>
+        <s-grid gridTemplateColumns={end ? PART_ROW : USED_IN_ROW} gap="small" alignItems="center" justifyItems="start">
+          {link ? <s-link href={productHref(sku)}>{sku}</s-link> : <s-text>{sku}</s-text>}
+          <s-text>{title ?? ""}</s-text>
+          {end}
+        </s-grid>
+      </s-query-container>
+    </s-box>
   );
 }
 
@@ -437,28 +459,34 @@ export function PartsCard({ p }: { p: RamProductDetail }) {
         <s-section heading={p.isKit ? "Kit parts" : "Built from"}>
           <s-stack gap="small">
             <s-text color="subdued">{p.isKit ? "This kit is built from these RAM parts. Hiding one of them also hides this kit." : "RAM lists these parts as part of this product."}</s-text>
-            <s-unordered-list>
+            <s-stack gap="small-200" data-part-rows>
               {p.parts.map((x) => (
-                <s-list-item key={x.sku}>
-                  {x.inRamData ? <s-link href={productHref(x.sku)}>{x.sku}</s-link> : x.sku} {x.title ? `· ${x.title}` : ""} · {roleText(x.roles)}
-                  {!x.inRamData && " (not in RAM's data)"}
-                </s-list-item>
+                <PartRow
+                  key={x.sku}
+                  sku={x.sku}
+                  link={x.inRamData}
+                  title={x.title}
+                  end={
+                    <s-stack direction="inline" gap="small-200" alignItems="center">
+                      <s-text color="subdued">{roleText(x.roles)}</s-text>
+                      {!x.inRamData && <s-badge tone="neutral">Not in RAM's data</s-badge>}
+                    </s-stack>
+                  }
+                />
               ))}
-            </s-unordered-list>
+            </s-stack>
           </s-stack>
         </s-section>
       )}
       {!p.isKit && (
         <s-section heading={`Listed as a part of ${num(p.usedInCount)} RAM product${p.usedInCount === 1 ? "" : "s"}`}>
-          <s-unordered-list>
+          <s-stack gap="small-200" data-used-in-rows>
             {p.usedIn.slice(0, LIST_USED_IN).map((k) => (
-              <s-list-item key={k.sku}>
-                <s-link href={productHref(k.sku)}>{k.sku}</s-link> · {k.title}
-              </s-list-item>
+              <PartRow key={k.sku} sku={k.sku} link title={k.title} />
             ))}
-            {p.usedInCount > LIST_USED_IN && <s-list-item>…and {num(p.usedInCount - LIST_USED_IN)} more</s-list-item>}
-            {p.usedInCount === 0 && <s-list-item>None</s-list-item>}
-          </s-unordered-list>
+            {p.usedInCount > LIST_USED_IN && <s-text color="subdued">…and {num(p.usedInCount - LIST_USED_IN)} more</s-text>}
+            {p.usedInCount === 0 && <s-text color="subdued">None</s-text>}
+          </s-stack>
         </s-section>
       )}
     </>

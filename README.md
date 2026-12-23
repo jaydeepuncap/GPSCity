@@ -267,6 +267,9 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   cards, values from RAM that can't be changed (arm length, mounting method, device
   type) are bordered tiles, add rows keep the box and Add together (stacked on a
   narrow card, `product/layout.ts`), and vehicles show one bordered box per brand.
+  Each linked GPS City product is one bordered tile with an "Open in Shopify"
+  button; kit parts and "Listed as a part of" are bordered rows (SKU link, title,
+  role); History reads like Shopify's timeline (the change, then "date · who").
   Edits are not saved until **Update** (at the top, and Save in the save bar; no
   Update or Discard button at the bottom, as Shopify's page guidelines ask), with
   one reason for all of them (R.1's update address). While there are

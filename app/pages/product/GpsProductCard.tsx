@@ -84,29 +84,41 @@ function Linked({ g }: { g: LinkedDetail }) {
   const warnings = linkWarnings([g]);
   const avail = g.availability ? AVAILABILITY[g.availability.trim().toLowerCase() as keyof typeof AVAILABILITY] : null;
   const how = g.manual ? `chosen by staff (${who(g.manual.by)}, ${when(g.manual.at)}${g.manual.reason ? `: ${g.manual.reason}` : ""})` : g.method ? HOW_LINKED[g.method] ?? g.method : null;
+  const hasBadges = !!avail || !!g.status || g.availableForSale === false;
+  // One bordered tile per linked product (same tile as the page's facts).
   return (
-    <s-stack gap="small-200" data-linked={g.variantId}>
-      <s-text type="strong">{g.title ?? g.handle}</s-text>
-      <s-text color="subdued">{[g.gpsSku ? `SKU ${g.gpsSku}` : null, g.mpn ? `MPN ${g.mpn}` : null, g.barcode ? `Barcode ${g.barcode}` : null].filter(Boolean).join(" · ") || "No SKU, MPN or barcode"}</s-text>
-      <s-stack direction="inline" gap="small-300">
-        {avail && <s-badge tone={avail.tone}>{avail.label}</s-badge>}
-        {g.status && <s-badge tone={g.status.toUpperCase() === "ACTIVE" ? "success" : "neutral"}>{g.status.charAt(0).toUpperCase() + g.status.slice(1).toLowerCase()}</s-badge>}
-        {g.availableForSale === false && <s-badge tone="warning">Out of stock</s-badge>}
+    <s-box padding="base" border="base" borderRadius="large" data-linked={g.variantId}>
+      <s-stack gap="small-200">
+        <s-text type="strong">{g.title ?? g.handle}</s-text>
+        <s-text color="subdued">{[g.gpsSku ? `SKU ${g.gpsSku}` : null, g.mpn ? `MPN ${g.mpn}` : null, g.barcode ? `Barcode ${g.barcode}` : null].filter(Boolean).join(" · ") || "No SKU, MPN or barcode"}</s-text>
+        {hasBadges && (
+          <s-stack direction="inline" gap="small-300">
+            {avail && <s-badge tone={avail.tone}>{avail.label}</s-badge>}
+            {g.status && <s-badge tone={g.status.toUpperCase() === "ACTIVE" ? "success" : "neutral"}>{g.status.charAt(0).toUpperCase() + g.status.slice(1).toLowerCase()}</s-badge>}
+            {g.availableForSale === false && <s-badge tone="warning">Out of stock</s-badge>}
+          </s-stack>
+        )}
+        {how && <s-text color="subdued">Linked {how}.</s-text>}
+        {warnings.length > 0 && (
+          <s-stack direction="inline" gap="small-300">
+            {warnings.map((w) => (
+              <s-badge key={w} tone="warning">
+                {w}
+              </s-badge>
+            ))}
+          </s-stack>
+        )}
+        {g.numericId ? (
+          // Shopify App Home v2.0 Navigation docs: shopify://admin/products/<id>, target _top.
+          <s-stack direction="inline">
+            <s-button href={`shopify://admin/products/${g.numericId}`} target="_top" data-action="open-in-shopify">
+              Open in Shopify
+            </s-button>
+          </s-stack>
+        ) : (
+          <s-text color="subdued">Can't open in Shopify: this test product came from the spreadsheet file and has no Shopify number.</s-text>
+        )}
       </s-stack>
-      {how && <s-text color="subdued">Linked {how}.</s-text>}
-      {warnings.map((w) => (
-        <s-badge key={w} tone="warning">
-          {w}
-        </s-badge>
-      ))}
-      {g.numericId ? (
-        // Shopify App Home v2.0 Navigation docs: shopify://admin/products/<id>, target _top.
-        <s-link href={`shopify://admin/products/${g.numericId}`} target="_top">
-          Open in Shopify
-        </s-link>
-      ) : (
-        <s-text color="subdued">Can't open in Shopify: this test product came from the spreadsheet file and has no Shopify number.</s-text>
-      )}
-    </s-stack>
+    </s-box>
   );
 }
