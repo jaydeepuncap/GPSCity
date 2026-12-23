@@ -325,7 +325,10 @@ question_flow_draft    (one row: the staff draft, with a revision number)
 question_flow_checks   (one row: the last dead-end check, reused if nothing changed)
 ```
 
-- **Tabs:** Device, Vehicle, Component (one per shopper path), Flow settings, History.
+- **Tabs:** Device, Vehicle, Other (Component, not available yet) (one per
+  shopper path), Flow settings, History. Component and Push-to-Talk kits are out
+  of scope for now, so staff see them as "Other"; in Settings they are one
+  greyed-out line, "Other (Component and Push-to-Talk kits, not available yet)".
 - **Questions** (each path): change the wording and help line, move, hide or
   show a question, and "select automatically when only one answer is possible".
   Questions that depend on each other (device type → make → model; vehicle

@@ -25,7 +25,8 @@ type Tab = "device" | "vehicle" | "component" | "settings" | "history";
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "device", label: "Device" },
   { id: "vehicle", label: "Vehicle" },
-  { id: "component", label: "Component" },
+  // Component (and Push-to-Talk) kits are out of scope for now: shown to staff as "Other".
+  { id: "component", label: "Other (Component, not available yet)" },
   { id: "settings", label: "Flow settings" },
   { id: "history", label: "History" },
 ];
@@ -79,7 +80,14 @@ function PathView({
           {on === null ? <s-badge>Not known</s-badge> : <s-badge tone={on ? "success" : undefined}>{on ? "On" : "Off"}</s-badge>}
           <s-link href="/settings">Change this in Settings</s-link>
         </s-stack>
-        {on === false && <s-paragraph>Shoppers can't use this path until it's switched on in Settings. You can still prepare its questions here.</s-paragraph>}
+        {on === false &&
+          (path.id === "component" ? (
+            <s-paragraph>
+              Not available yet: Component kits are out of scope for now, so shoppers can't use this path. In Settings it is under "Other". You can still prepare its questions here.
+            </s-paragraph>
+          ) : (
+            <s-paragraph>Shoppers can't use this path until it's switched on in Settings. You can still prepare its questions here.</s-paragraph>
+          ))}
         <s-table>
           <s-table-header-row>
             <s-table-header listSlot="kicker">#</s-table-header>

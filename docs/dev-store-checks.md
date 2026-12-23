@@ -143,13 +143,13 @@ Start with no draft (if the page says "You're looking at a draft", press
 
 | # | Do this | Expected | Pass / Fail |
 |---|---|---|---|
-| Q.1 | Open **Question flow** | Tabs **Device**, **Vehicle**, **Component**, **Flow settings**, **History**; a **Check and publish** section above them | |
+| Q.1 | Open **Question flow** | Tabs **Device**, **Vehicle**, **Other (Component, not available yet)**, **Flow settings**, **History**; a **Check and publish** section above them | |
 | Q.2 | Device tab: change a question's wording | Shopify's save bar appears. Press **Discard**: the old wording is back | |
 | Q.3 | Change the wording again and press **Save draft** | The bar goes; a box "You're looking at a draft" says shoppers still see version 1 | |
 | Q.4 | Open the **Where** question's answers; **Hide** one | A confirm box says what shoppers would lose ("…would no longer find it"). Confirm; the answer shows **Hidden** | |
 | Q.5 | **Rename** an answer, **Pin** another | **Renamed** and **Pinned 1** badges; RAM's own value is still shown beside the new wording | |
 | Q.6 | Long lists (Make and Model) | A search box, pages of 50 and a separate list of hidden answers | |
-| Q.7 | Component tab: create a group, add a part type, merge it into another group | Counts update; there is no Delete button; **Remove** is greyed out on a group's last part type | |
+| Q.7 | **Other (Component…)** tab: create a group, add a part type, merge it into another group | Counts update; there is no Delete button; **Remove** is greyed out on a group's last part type | |
 | Q.8 | Save the draft, then **Preview in Kit tester** | The Kit tester opens on **Question by question** with **Compare with the draft** ticked and two columns, **Live (version 1)** and **Draft** | |
 | Q.9 | Answer in either column | Both columns move on; a line above says where they differ (e.g. the draft asks another question here, or which kits are only in one list) | |
 | Q.10 | Choose, in the Live column, the answer you hid in Q.4 | The Draft column says **Not offered in the draft: "…"** | |

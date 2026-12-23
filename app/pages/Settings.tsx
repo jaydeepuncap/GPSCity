@@ -87,16 +87,26 @@ export function Settings() {
       <s-section heading="Builder">
         <s-stack gap="base">
           <s-text>Ways a shopper can start</s-text>
-          {d.paths.map((p) => (
+          {d.paths
+            .filter((p) => p.inScope)
+            .map((p) => (
+              <Checkbox
+                key={p.id}
+                label={p.label}
+                checked={builder.enabledPaths.includes(p.id)}
+                onChange={(on) => set("enabledPaths", toggle(builder.enabledPaths, p.id, on))}
+              />
+            ))}
+          {/* Component, Push-to-Talk and Other are out of scope for now: one line, always off. */}
+          {d.paths.some((p) => !p.inScope) && (
             <Checkbox
-              key={p.id}
-              label={p.label}
-              details={p.inScope ? undefined : "Off until its scope is confirmed (OUT OF SCOPE – needs Nil's approval)."}
-              disabled={!p.inScope}
-              checked={builder.enabledPaths.includes(p.id)}
-              onChange={(on) => set("enabledPaths", toggle(builder.enabledPaths, p.id, on))}
+              label="Other (Component and Push-to-Talk kits, not available yet)"
+              details="Off until its scope is confirmed (OUT OF SCOPE – needs Nil's approval)."
+              disabled
+              checked={d.paths.some((p) => !p.inScope && builder.enabledPaths.includes(p.id))}
+              onChange={() => {}}
             />
-          ))}
+          )}
           <Checkbox label='Hide "(Legacy)" products' details="RAM marks older versions of some kits as (Legacy)." checked={builder.hideLegacy} onChange={(on) => set("hideLegacy", on)} />
           <Select
             label="Special-order products"
