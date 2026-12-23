@@ -273,8 +273,10 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   (`product/AddModal.tsx`, opened by id with `lib/modal.ts`); each field sits in its
   own bordered box (`FieldBox` in `product/ChipField.tsx`), never a box in a box;
   and vehicles show one bordered box per brand.
-  Each linked GPS City product is one bordered tile with an "Open in Shopify"
-  button; kit parts and "Listed as a part of" are bordered rows (SKU link, title,
+  Each linked GPS City product is one bordered tile laid out like Shopify's
+  product lists (`s-thumbnail` on the left, which shows Shopify's placeholder
+  when there's no image; title, SKU/barcode and badges beside it), with "Open in
+  Shopify" and, when one product is linked, the remove-link bin on its last line; kit parts and "Listed as a part of" are bordered rows (SKU link, title,
   role); History reads like Shopify's timeline (the change, then "date · who").
   The GPS-City-only page has the same frame: "GPS City only" beside the heading,
   fact tiles (SKU, MPN, Barcode, Vendor, Availability, Read from Shopify), the link

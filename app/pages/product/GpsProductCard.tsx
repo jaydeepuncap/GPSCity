@@ -1,6 +1,8 @@
 // The GPS City product card of the product page (R.3, approved design): the
-// linked Shopify product(s), "Select product" (Shopify's own product picker,
-// only RAM-vendor products) and the bin icon to remove the link. The choice is
+// linked Shopify product(s), shown like Shopify's product lists (thumbnail,
+// title, details), "Select product" (Shopify's own product picker, only
+// RAM-vendor products) and the bin icon to remove the link (inside the
+// product's tile when one product is linked). The choice is
 // part of the form and saved with Update (R.1 server rules: known, not
 // deleted, RAM vendor; any other linked product becomes "no RAM match").
 
@@ -38,7 +40,7 @@ export function GpsProductCard({ p, form }: { p: RamProductDetail; form: Product
       <s-button slot="accessory" onClick={select} disabled={!hasResourcePicker() || undefined} data-action="select-product">
         Select product
       </s-button>
-      {link.kind === "keep" && p.gpsCity.length > 0 && (
+      {link.kind === "keep" && p.gpsCity.length > 1 && (
         <s-button slot="accessory" icon="delete" tone="critical" accessibilityLabel="Remove the link to the GPS City product" onClick={() => form.set("link", { kind: "remove" })} data-action="remove-link" />
       )}
       {link.kind !== "keep" && (
@@ -49,7 +51,7 @@ export function GpsProductCard({ p, form }: { p: RamProductDetail; form: Product
       <s-stack gap="base">
         {link.kind === "keep" &&
           (p.gpsCity.length ? (
-            p.gpsCity.map((g) => <Linked key={g.variantId} g={g} />)
+            p.gpsCity.map((g) => <Linked key={g.variantId} g={g} onRemove={p.gpsCity.length === 1 ? () => form.set("link", { kind: "remove" }) : undefined} />)
           ) : (
             <s-text color="subdued">Not sold by GPS City. Select the GPS City product that is this RAM product.</s-text>
           ))}
@@ -78,24 +80,31 @@ export function GpsProductCard({ p, form }: { p: RamProductDetail; form: Product
   );
 }
 
-function Linked({ g }: { g: LinkedDetail }) {
+function Linked({ g, onRemove }: { g: LinkedDetail; onRemove?: () => void }) {
   const warnings = linkWarnings([g]);
   const avail = g.availability ? AVAILABILITY[g.availability.trim().toLowerCase() as keyof typeof AVAILABILITY] : null;
   const how = g.manual ? `chosen by staff (${who(g.manual.by)}, ${when(g.manual.at)}${g.manual.reason ? `: ${g.manual.reason}` : ""})` : g.method ? HOW_LINKED[g.method] ?? g.method : null;
   const hasBadges = !!avail || !!g.status || g.availableForSale === false;
-  // One bordered tile per linked product (same tile as the page's facts).
+  // One bordered tile per linked product, laid out like a product in Shopify's
+  // lists: thumbnail on the left (Shopify's placeholder picture when there's no
+  // image, Thumbnail docs "Show an empty state"), title and details beside it.
   return (
     <s-box padding="base" border="base" borderRadius="large" data-linked={g.variantId}>
       <s-stack gap="small-200">
-        <s-text type="strong">{g.title ?? g.handle}</s-text>
-        <s-text color="subdued">{[g.gpsSku ? `SKU ${g.gpsSku}` : null, g.mpn ? `MPN ${g.mpn}` : null, g.barcode ? `Barcode ${g.barcode}` : null].filter(Boolean).join(" · ") || "No SKU, MPN or barcode"}</s-text>
-        {hasBadges && (
-          <s-stack direction="inline" gap="small-300">
-            {avail && <s-badge tone={avail.tone}>{avail.label}</s-badge>}
-            {g.status && <s-badge tone={g.status.toUpperCase() === "ACTIVE" ? "success" : "neutral"}>{g.status.charAt(0).toUpperCase() + g.status.slice(1).toLowerCase()}</s-badge>}
-            {g.availableForSale === false && <s-badge tone="warning">Out of stock</s-badge>}
+        <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="start">
+          <s-thumbnail alt={g.title ?? g.handle ?? "GPS City product"} size="base" data-thumbnail />
+          <s-stack gap="small-200">
+            <s-text type="strong">{g.title ?? g.handle}</s-text>
+            <s-text color="subdued">{[g.gpsSku ? `SKU ${g.gpsSku}` : null, g.mpn ? `MPN ${g.mpn}` : null, g.barcode ? `Barcode ${g.barcode}` : null].filter(Boolean).join(" · ") || "No SKU, MPN or barcode"}</s-text>
+            {hasBadges && (
+              <s-stack direction="inline" gap="small-300">
+                {avail && <s-badge tone={avail.tone}>{avail.label}</s-badge>}
+                {g.status && <s-badge tone={g.status.toUpperCase() === "ACTIVE" ? "success" : "neutral"}>{g.status.charAt(0).toUpperCase() + g.status.slice(1).toLowerCase()}</s-badge>}
+                {g.availableForSale === false && <s-badge tone="warning">Out of stock</s-badge>}
+              </s-stack>
+            )}
           </s-stack>
-        )}
+        </s-grid>
         {how && <s-text color="subdued">Linked {how}.</s-text>}
         {warnings.length > 0 && (
           <s-stack direction="inline" gap="small-300">
@@ -106,16 +115,20 @@ function Linked({ g }: { g: LinkedDetail }) {
             ))}
           </s-stack>
         )}
-        {g.numericId ? (
-          // Shopify App Home v2.0 Navigation docs: shopify://admin/products/<id>, target _top.
-          <s-stack direction="inline">
-            <s-button href={`shopify://admin/products/${g.numericId}`} target="_top" data-action="open-in-shopify">
-              Open in Shopify
-            </s-button>
-          </s-stack>
-        ) : (
-          <s-text color="subdued">Can't open in Shopify: this test product came from the spreadsheet file and has no Shopify number.</s-text>
-        )}
+        {/* Bottom line: "Open in Shopify" on the left, the bin (remove this link) at the right end. */}
+        <s-grid gridTemplateColumns="1fr auto" gap="small" alignItems="center">
+          {g.numericId ? (
+            // Shopify App Home v2.0 Navigation docs: shopify://admin/products/<id>, target _top.
+            <s-stack direction="inline">
+              <s-button href={`shopify://admin/products/${g.numericId}`} target="_top" data-action="open-in-shopify">
+                Open in Shopify
+              </s-button>
+            </s-stack>
+          ) : (
+            <s-text color="subdued">Can't open in Shopify: this test product came from the spreadsheet file and has no Shopify number.</s-text>
+          )}
+          {onRemove && <s-button icon="delete" tone="critical" accessibilityLabel="Remove the link to the GPS City product" onClick={onRemove} data-action="remove-link" />}
+        </s-grid>
       </s-stack>
     </s-box>
   );

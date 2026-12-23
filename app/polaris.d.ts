@@ -53,6 +53,7 @@ declare global {
       "s-clickable": Props & { href?: string };
       "s-tooltip": Props & { id?: string };
       "s-modal": Props & { heading?: string };
+      "s-thumbnail": Props & { src?: string; alt?: string; size?: string };
       "s-number-field": Props & { label?: string; value?: string; min?: number; max?: number };
     }
   }
