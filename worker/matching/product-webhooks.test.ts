@@ -108,6 +108,25 @@ describe("product webhooks", () => {
     expect(await imageOf()).toEqual({ image_url: null });
   });
 
+  test("each variant's own first picture is saved too (none → empty)", async () => {
+    const withVariantPicture = (url: string | null) => {
+      const prod = productA({ mpn: "RAM-B-1U" });
+      prod.variants.nodes = prod.variants.nodes.map((v) => ({ ...v, media: { nodes: url ? [{ preview: { image: { url } } }, { preview: { image: { url: "https://cdn.example.test/second.jpg" } } }] : [] } }));
+      return prod;
+    };
+    const variantImage = () => local.db.prepare("SELECT image_url FROM shopify_variants WHERE variant_id = 'gid://shopify/ProductVariant/10'").first<{ image_url: string | null }>();
+    const calls: string[] = [];
+    const gql: AdminGql = async <T>(query: string) => {
+      calls.push(query);
+      return { product: withVariantPicture("https://cdn.example.test/variant-10.jpg") } as T;
+    };
+    expect(await handleProductWebhook(local.db, gql, "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" })).toMatchObject({ action: "saved", relinkNeeded: false });
+    expect(calls[0]).toContain("media(first: 1) { nodes { preview { image { url(transform: { maxWidth: 160, maxHeight: 160 }) } } } }");
+    expect(await variantImage()).toEqual({ image_url: "https://cdn.example.test/variant-10.jpg" });
+    await handleProductWebhook(local.db, shopifyWith(withVariantPicture(null)).gql, "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" });
+    expect(await variantImage()).toEqual({ image_url: null });
+  });
+
   test("an update to an unknown non-RAM product is ignored without calling Shopify", async () => {
     const shop = shopifyWith(null);
     const r = await handleProductWebhook(local.db, shop.gql, "PRODUCTS_UPDATE", { id: 999, vendor: "Garmin" });

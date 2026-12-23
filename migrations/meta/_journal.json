@@ -64,6 +64,13 @@
       "when": 1798014415914,
       "tag": "0008_product_image",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798019454429,
+      "tag": "0009_variant_image",
+      "breakpoints": true
     }
   ]
 }

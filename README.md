@@ -332,12 +332,16 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
 **Product images:** reading products from Shopify (the bulk read and the
 product webhooks) also asks for each product's main image as a small copy:
 `featuredMedia { preview { image { url(transform: { maxWidth: 160, maxHeight: 160 }) } } }`
-(Admin API 2026-10, `read_products`, no new scope). Only `https://` links are
-saved (`shopify_products.image_url`); a changed image adds no History line and
-doesn't relink. Products loaded from the local spreadsheet have no image. After
+(Admin API 2026-10, `read_products`, no new scope), and each variant's own first
+picture: `media(first: 1)` under variants, the same small copy (in the bulk read it
+is a nested list, products > variants > media, which is Shopify's two-level limit;
+`first` is ignored there, so the first picture line per variant is kept). Only
+`https://` links are saved (`shopify_products.image_url`,
+`shopify_variants.image_url`); the page shows the variant's picture, else the
+product's main picture. A changed picture adds no History line and doesn't relink. Products loaded from the local spreadsheet have no image. After
 deploying, press **Read products from Shopify** once so saved products get theirs.
 
-**Deploy order:** run the database migrations **0001–0008 before** deploying this
+**Deploy order:** run the database migrations **0001–0009 before** deploying this
 code (`npm run db:migrate:development:remote`, then `npm run deploy:development`).
 Migration 0004 moves the old `shopify_products` rows into products + variants and
 backfills history; the code expects the new tables. Migration 0005 adds two empty
@@ -346,8 +350,9 @@ approved default steps are saved as version 1 the first time the Builder needs t
 Migration 0006 adds the saved dead-end check (`question_flow_checks`, one row) and
 `question_flow_draft.restored_from`. Migration 0007 adds `ram_api_calls`: RAM's
 10-requests-a-minute limit, shared by the nightly import and Settings → Test key.
-Migration 0008 adds `shopify_products.image_url` (product images, below); without
-it, reading products from Shopify fails, so apply it before this code.
+Migration 0008 adds `shopify_products.image_url` and 0009 `shopify_variants.image_url`
+(product and variant pictures, below); without them, reading products from Shopify
+fails, so apply them before this code.
 Every deploy command first runs `scripts/check-deploy-config.mjs`, which refuses
 to release while both Shopify app files share one app ID or a database ID,
 app ID or store address is still a placeholder.

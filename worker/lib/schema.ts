@@ -353,6 +353,10 @@ export const shopifyVariants = sqliteTable(
     priceUs: text("price_us"),
     priceCa: text("price_ca"),
     shopifyUpdatedAt: text("shopify_updated_at"), // Shopify's variant updatedAt (ISO)
+    // The variant's own first picture (small copy, max 160×160): ProductVariant.media
+    // → preview.image.url(transform). Null when it has none: the page then uses
+    // the product's main picture (shopify_products.image_url).
+    imageUrl: text("image_url"),
     deleted: integer("deleted", { mode: "boolean" }).notNull().default(false),
     syncedAt: integer("synced_at", { mode: "timestamp_ms" })
       .notNull()

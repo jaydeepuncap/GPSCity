@@ -151,6 +151,16 @@ describe("Product details and history", () => {
     await local.db.prepare("UPDATE shopify_products SET image_url = NULL WHERE id = 'gid://shopify/Product/1'").run();
   });
 
+  test("the linked variant's own picture comes first; the product's main picture is the fallback", async () => {
+    const pic = async () => (await get("/api/products/ram/KIT-1")).json.product.gpsCity[0].imageUrl;
+    await local.db.prepare("UPDATE shopify_products SET image_url = 'https://cdn.example.test/main.jpg' WHERE id = 'gid://shopify/Product/1'").run();
+    expect(await pic()).toBe("https://cdn.example.test/main.jpg");
+    await local.db.prepare("UPDATE shopify_variants SET image_url = 'https://cdn.example.test/variant.jpg' WHERE variant_id = ?").bind(V(1)).run();
+    expect(await pic()).toBe("https://cdn.example.test/variant.jpg");
+    await local.db.prepare("UPDATE shopify_variants SET image_url = NULL WHERE variant_id = ?").bind(V(1)).run();
+    await local.db.prepare("UPDATE shopify_products SET image_url = NULL WHERE id = 'gid://shopify/Product/1'").run();
+  });
+
   test("a RAM product: Part data detail + kits using it + GPS City product + history incl. the linked product's lines", async () => {
     const kit = (await get("/api/products/ram/KIT-1")).json.product;
     expect(kit).toMatchObject({ sku: "KIT-1", isKit: true, usedInCount: 0, gpsCity: [{ variantId: V(1), numericId: "1", gpsSku: "GC-100", method: "mpn", manual: null }] });

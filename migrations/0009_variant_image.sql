@@ -1,0 +1,1 @@
+ALTER TABLE `shopify_variants` ADD `image_url` text;

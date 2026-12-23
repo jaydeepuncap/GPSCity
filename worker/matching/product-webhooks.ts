@@ -13,7 +13,7 @@
 // (https://shopify.dev/docs/apps/build/webhooks/delivery-structure), so the
 // payload only tells us WHICH product changed.
 
-import { DEFAULT_RAM_VENDORS, IMAGE_FIELD, imageUrl, UPSERT_COLUMNS, checkProductExport, deletedHistoryStmt, refreshProductDeleted, upsertVariantRows, type AdminGql, type SaveContext } from "./bulk";
+import { DEFAULT_RAM_VENDORS, IMAGE_FIELD, imageUrl, UPSERT_COLUMNS, VARIANT_MEDIA_NODES, checkProductExport, deletedHistoryStmt, refreshProductDeleted, upsertVariantRows, type AdminGql, type SaveContext } from "./bulk";
 import { relinkSafely, RAM_VENDORS_KEY } from "./relink";
 
 // 10.4 (review N1): variants are read 100 at a time (pageInfo/endCursor) until
@@ -42,6 +42,7 @@ const PRODUCT_QUERY = `query ProductForMatching($id: ID!, $after: String) {
         updatedAt
         priceUs: contextualPricing(context: { country: US }) { price { amount } }
         priceCa: contextualPricing(context: { country: CA }) { price { amount } }
+        ${VARIANT_MEDIA_NODES}
       }
     }
   }
@@ -67,6 +68,7 @@ interface ProductPayload {
         updatedAt: string | null;
         priceUs: { price: { amount: string | null } | null } | null;
         priceCa: { price: { amount: string | null } | null } | null;
+        media?: { nodes?: Array<{ preview?: { image?: { url?: string | null } | null } | null }> | null } | null;
       }>;
     };
   } | null;
@@ -185,6 +187,7 @@ export async function handleProductWebhook(
     str(v.priceCa?.price?.amount),
     str(v.updatedAt),
     imageUrl(product.image?.preview?.image?.url),
+    imageUrl(v.media?.nodes?.[0]?.preview?.image?.url),
   ]);
   if (rows.some((r) => r.length !== UPSERT_COLUMNS.length)) throw new Error("variant row shape mismatch");
   await upsertVariantRows(db, rows, syncedAt, WEBHOOK);

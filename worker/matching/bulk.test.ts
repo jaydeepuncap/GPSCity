@@ -16,7 +16,7 @@ afterAll(async () => {
 const P = (n: number) => `gid://shopify/Product/${n}`;
 const V = (n: number) => `gid://shopify/ProductVariant/${n}`;
 
-function jsonl(products: Array<{ n: number; mpn?: string; barcode?: string; availability?: string; price?: string; image?: string }>): string {
+function jsonl(products: Array<{ n: number; mpn?: string; barcode?: string; availability?: string; price?: string; image?: string; variantImages?: string[] }>): string {
   return products
     .flatMap((p) => [
       JSON.stringify({
@@ -40,6 +40,8 @@ function jsonl(products: Array<{ n: number; mpn?: string; barcode?: string; avai
         priceCa: p.price ? { price: { amount: "99.00" } } : undefined,
         __parentId: P(p.n),
       }),
+      // The variant's pictures: each its own line after the variant (nested list).
+      ...(p.variantImages ?? []).map((url) => JSON.stringify({ preview: { image: { url } }, __parentId: V(p.n) })),
     ])
     .join("\n");
 }
@@ -90,8 +92,9 @@ describe("query building", () => {
     expect(q).toContain('metafield(namespace: "custom", key: "availability_type")');
     expect(q).toContain("contextualPricing(context: { country: CA })");
     expect(productsBulkQuery(["RAM Mount"], false)).not.toContain("contextualPricing");
-    // Bulk rules: no more than 2 connection levels (products > variants).
-    expect(q.match(/edges/g)).toHaveLength(2);
+    // Bulk rules: at most two levels nested under the top list (products > variants > variant
+    // pictures). Changed from 2 to 3 lists with Nil's approval when variant pictures were added.
+    expect(q.match(/edges/g)).toHaveLength(3);
   });
 });
 
@@ -192,8 +195,9 @@ describe("bulk export (simulated Shopify, local D1)", () => {
 describe("product images (made-up links)", () => {
   test("the query asks for a small copy of each product's main image", () => {
     expect(productsBulkQuery(["RAM Mount"], true)).toContain("image: featuredMedia { preview { image { url(transform: { maxWidth: 160, maxHeight: 160 }) } } }");
-    // Still no more than 2 connection levels (featuredMedia isn't a connection).
-    expect(productsBulkQuery(["RAM Mount"], true).match(/edges/g)).toHaveLength(2);
+    // featuredMedia isn't a list, so it adds no level (3 lists = products > variants > variant
+    // pictures; changed from 2 with Nil's approval when variant pictures were added).
+    expect(productsBulkQuery(["RAM Mount"], true).match(/edges/g)).toHaveLength(3);
   });
 
   test("only plain https links are kept", () => {
@@ -223,5 +227,31 @@ describe("product images (made-up links)", () => {
     await checkProductExport(local.db, shop.gql, syncId, fetchReturning(jsonl(products)));
     expect(await local.db.prepare("SELECT image_url FROM shopify_products WHERE id = ?").bind(P(201)).first()).toEqual({ image_url: "https://cdn.example.test/new-201.jpg" });
     expect(await history()).toBe(before);
+  });
+});
+
+describe("variant pictures (made-up links)", () => {
+  test("the query asks for each variant's own first picture as a small copy, nested under variants", () => {
+    const q = productsBulkQuery(["RAM Mount"], true);
+    expect(q).toContain("media(first: 1) { edges { node { preview { image { url(transform: { maxWidth: 160, maxHeight: 160 }) } } } } }");
+    expect(q.indexOf("media(first: 1)")).toBeGreaterThan(q.indexOf("variants {"));
+  });
+
+  test("each variant keeps its own FIRST picture; one without pictures has none; unsafe links are dropped", async () => {
+    const shop = fakeShopify({ status: ["COMPLETED"] });
+    const { syncId } = await startProductExport(local.db, shop.gql, { startedBy: "staff-1" });
+    const products = [
+      { n: 300, image: "https://cdn.example.test/main-300.jpg", variantImages: ["https://cdn.example.test/v300-a.jpg", "https://cdn.example.test/v300-b.jpg"] },
+      { n: 301, image: "https://cdn.example.test/main-301.jpg" },
+      { n: 302, variantImages: ["javascript:alert(1)"] },
+      // More than one save batch, so pictures are kept across batches too.
+      ...Array.from({ length: 80 }, (_, i) => ({ n: 400 + i, variantImages: [`https://cdn.example.test/v${400 + i}.jpg`] })),
+    ];
+    expect(await checkProductExport(local.db, shop.gql, syncId, fetchReturning(jsonl(products)))).toMatchObject({ status: "completed", variantsSaved: 83 });
+    const img = async (n: number) => (await local.db.prepare("SELECT image_url FROM shopify_variants WHERE variant_id = ?").bind(V(n)).first<{ image_url: string | null }>())?.image_url;
+    expect(await img(300)).toBe("https://cdn.example.test/v300-a.jpg");
+    expect(await img(301)).toBeNull();
+    expect(await img(302)).toBeNull();
+    for (const n of [400, 469, 470, 479]) expect(await img(n)).toBe(`https://cdn.example.test/v${n}.jpg`);
   });
 });

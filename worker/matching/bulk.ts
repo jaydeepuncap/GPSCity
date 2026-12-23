@@ -77,6 +77,16 @@ export function vendorSearch(vendors: string[]): string {
  * Image.url(transform: ImageTransformInput). Needs read_products only.
  */
 export const IMAGE_FIELD = "image: featuredMedia { preview { image { url(transform: { maxWidth: 160, maxHeight: 160 }) } } }";
+/** The picture itself, as a small copy (same transform as IMAGE_FIELD). */
+const PREVIEW_URL = "preview { image { url(transform: { maxWidth: 160, maxHeight: 160 }) } }";
+/**
+ * A variant's own first picture (ProductVariant.media, Admin API 2026-10). In
+ * the bulk read it's a nested list (products > variants > media: two levels
+ * nested, Shopify's bulk limit; "first" is ignored there, so every picture
+ * comes as its own line and the first one per variant is kept).
+ */
+export const VARIANT_MEDIA_BULK = `media(first: 1) { edges { node { ${PREVIEW_URL} } } }`;
+export const VARIANT_MEDIA_NODES = `media(first: 1) { nodes { ${PREVIEW_URL} } }`;
 
 /** Keep an image link only if it's a plain https address (Shopify's CDN); anything else is dropped. */
 export function imageUrl(v: unknown): string | null {
@@ -115,6 +125,7 @@ export function productsBulkQuery(vendors: string[], includePrices: boolean): st
               barcode
               availableForSale
               updatedAt${prices}
+              ${VARIANT_MEDIA_BULK}
             }
           }
         }
@@ -300,6 +311,11 @@ interface VariantLine {
   priceUs?: { price?: { amount?: string | null } | null } | null;
   priceCa?: { price?: { amount?: string | null } | null } | null;
 }
+/** A variant's picture line in the bulk file (a nested list item; its parent is the variant). */
+interface MediaLine {
+  __parentId: string;
+  preview?: { image?: { url?: string | null } | null } | null;
+}
 
 /**
  * The shape of one input row (one variant joined to its product), in this
@@ -321,12 +337,13 @@ export const UPSERT_COLUMNS = [
   "price_us",
   "price_ca",
   "shopify_updated_at",
-  // Optional last value: readers without images (the local CSV loader) leave it off.
-  "image_url",
+  // Optional last values: readers without images (the local CSV loader) leave them off.
+  "image_url", // the product's main picture
+  "variant_image_url", // the variant's own first picture
 ];
 
 const PRODUCT_COLUMNS = ["id", "numeric_id", "handle", "title", "vendor", "status", "mpn", "availability", "image_url"];
-const VARIANT_COLUMNS = ["variant_id", "product_id", "sku", "barcode", "available_for_sale", "price_us", "price_ca", "shopify_updated_at"];
+const VARIANT_COLUMNS = ["variant_id", "product_id", "sku", "barcode", "available_for_sale", "price_us", "price_ca", "shopify_updated_at", "image_url"];
 
 /** "gid://shopify/Product/123" → "123" (for admin links); anything else → null. */
 export function numericProductId(id: string): string | null {
@@ -361,9 +378,9 @@ function upsertStatements(db: D1Database, rows: unknown[][], syncedAt: number): 
   const products = new Map<string, unknown[]>();
   const variants: unknown[][] = [];
   for (const r of rows) {
-    const [variantId, productId, handle, title, vendor, status, sku, barcode, mpn, availability, afs, priceUs, priceCa, updatedAt, image] = r;
+    const [variantId, productId, handle, title, vendor, status, sku, barcode, mpn, availability, afs, priceUs, priceCa, updatedAt, image, variantImage] = r;
     products.set(String(productId), [productId, numericProductId(String(productId)), handle, title, vendor, status, mpn, availability, imageUrl(image)]);
-    variants.push([variantId, productId, sku, barcode, afs, priceUs, priceCa, updatedAt]);
+    variants.push([variantId, productId, sku, barcode, afs, priceUs, priceCa, updatedAt, imageUrl(variantImage)]);
   }
   return [
     ...upsertSql(db, "shopify_products", PRODUCT_COLUMNS, "id", [...products.values()], syncedAt),
@@ -463,6 +480,10 @@ export async function upsertVariantRows(db: D1Database, rows: unknown[][], synce
 export async function saveJsonl(db: D1Database, body: ReadableStream<Uint8Array>, syncedAt: number, ctx: SaveContext = { actor: "system" }): Promise<number> {
   const products = new Map<string, ProductLine>();
   let pending: unknown[][] = [];
+  /** Rows not saved yet, by variant id, so a picture line that follows its variant fills it in. */
+  let pendingById = new Map<string, unknown[]>();
+  /** Pictures whose variant row was already saved (only if Shopify sends one late): set at the end. */
+  const late = new Map<string, string>();
   let saved = 0;
 
   const flush = async () => {
@@ -470,18 +491,31 @@ export async function saveJsonl(db: D1Database, body: ReadableStream<Uint8Array>
     await saveBatch(db, pending, syncedAt, ctx);
     saved += pending.length;
     pending = [];
+    pendingById = new Map();
   };
 
   for await (const line of lines(body)) {
-    const obj = JSON.parse(line) as ProductLine | VariantLine;
+    const obj = JSON.parse(line) as ProductLine | VariantLine | MediaLine;
     if (!("__parentId" in obj) || !obj.__parentId) {
-      if (typeof obj.id === "string" && obj.id.startsWith("gid://shopify/Product/")) products.set(obj.id, obj as ProductLine);
+      if (typeof (obj as ProductLine).id === "string" && (obj as ProductLine).id.startsWith("gid://shopify/Product/")) products.set((obj as ProductLine).id, obj as ProductLine);
+      continue;
+    }
+    if (obj.__parentId.startsWith("gid://shopify/ProductVariant/")) {
+      // A variant's picture: keep the first one only.
+      const url = imageUrl((obj as MediaLine).preview?.image?.url);
+      if (!url) continue;
+      const row = pendingById.get(obj.__parentId);
+      if (row) {
+        if (row[15] == null) row[15] = url;
+      } else if (!late.has(obj.__parentId)) late.set(obj.__parentId, url);
       continue;
     }
     const v = obj as VariantLine;
     const p = products.get(v.__parentId);
-    if (!p || !v.id.startsWith("gid://shopify/ProductVariant/")) continue;
-    pending.push([
+    if (!p || typeof v.id !== "string" || !v.id.startsWith("gid://shopify/ProductVariant/")) continue;
+    // Save a full batch only now, so the previous variant's picture lines (which follow it) are already in.
+    if (pending.length >= ROWS_PER_BATCH) await flush();
+    const row = [
       v.id,
       p.id,
       p.handle ?? "",
@@ -497,10 +531,16 @@ export async function saveJsonl(db: D1Database, body: ReadableStream<Uint8Array>
       str(v.priceCa?.price?.amount),
       str(v.updatedAt),
       imageUrl(p.image?.preview?.image?.url),
-    ]);
-    if (pending.length >= ROWS_PER_BATCH) await flush();
+      null, // the variant's own picture: filled by the picture line that follows, if any
+    ];
+    pending.push(row);
+    pendingById.set(v.id, row);
   }
   await flush();
+  if (late.size) {
+    const stmts = [...late].map(([id, url]) => db.prepare("UPDATE shopify_variants SET image_url = ? WHERE variant_id = ? AND synced_at = ?").bind(url, id, syncedAt));
+    for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+  }
   return saved;
 }
 
