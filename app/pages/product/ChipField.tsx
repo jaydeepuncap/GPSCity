@@ -24,7 +24,7 @@ export function ChipField({
   add?: ReactNode;
 }) {
   return (
-    <s-stack gap="small-200">
+    <FieldBox name={name}>
       {/* The field's name as a small heading, with "+ Add" at the end of the line. */}
       <s-grid gridTemplateColumns="1fr auto" gap="small" alignItems="center">
         <s-heading>{label}</s-heading>
@@ -37,7 +37,19 @@ export function ChipField({
         ))}
       </s-stack>
       {children}
-    </s-stack>
+    </FieldBox>
+  );
+}
+
+/**
+ * One field of an editing card in its own bordered box (approved: "one box per
+ * field"), so it's clear where each field starts and ends.
+ */
+export function FieldBox({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <s-box padding="base" border="base" borderRadius="large" data-field-box={name}>
+      <s-stack gap="small-200">{children}</s-stack>
+    </s-box>
   );
 }
 

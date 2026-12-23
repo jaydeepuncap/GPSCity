@@ -10,7 +10,7 @@ import { plural } from "../products/labels";
 import { useApi } from "../../lib/useApi";
 import { roleText, show, type FieldName } from "../parts/types";
 import type { HideImpact, RamProductDetail } from "../products/types";
-import { ChipField, RemovableChip } from "./ChipField";
+import { ChipField, FieldBox, RemovableChip } from "./ChipField";
 import { DevicePicker } from "./DevicePicker";
 import { AddButtonModal, AddPairForm, AddTextForm } from "./AddModal";
 import type { ProductForm } from "./useProductForm";
@@ -73,6 +73,17 @@ export function FactTile({ label, children, note, name }: { label: string; child
         {note && <s-text color="subdued">{note}</s-text>}
       </s-stack>
     </s-box>
+  );
+}
+
+/** A read-only value from RAM inside a field's box (no border of its own, so no box in a box). */
+function PlainFact({ label, children, note, name }: { label: string; children: ReactNode; note?: string; name: string }) {
+  return (
+    <s-stack gap="small-300" data-fact={name}>
+      <s-text color="subdued">{label}</s-text>
+      {children}
+      {note && <s-text color="subdued">{note}</s-text>}
+    </s-stack>
   );
 }
 
@@ -150,17 +161,19 @@ export function ConnectsCard({ p, form }: { p: RamProductDetail; form: ProductFo
         >
           <RamSays form={form} field="partTypes" />
         </ChipField>
-        <s-query-container>
-          <s-grid gridTemplateColumns={FIELD_AND_FACT} gap="base" alignItems="start">
-            <s-stack gap="small-200" data-field="ballSize">
-              <Select label="Ball size" value={v.ballSize ?? ""} options={BALL_OPTIONS} onChange={(x) => form.set("ballSize", x === "" ? null : x)} />
-              <RamSays form={form} field="ballSize" />
-            </s-stack>
-            <FactTile label="Arm length" note="From RAM's data." name="armLength">
-              <s-text fontWeight="semibold">{p.armLength ?? "—"}</s-text>
-            </FactTile>
-          </s-grid>
-        </s-query-container>
+        <FieldBox name="ballSize">
+          <s-query-container>
+            <s-grid gridTemplateColumns={FIELD_AND_FACT} gap="base" alignItems="start">
+              <s-stack gap="small-200" data-field="ballSize">
+                <Select label="Ball size" value={v.ballSize ?? ""} options={BALL_OPTIONS} onChange={(x) => form.set("ballSize", x === "" ? null : x)} />
+                <RamSays form={form} field="ballSize" />
+              </s-stack>
+              <PlainFact label="Arm length" note="From RAM's data." name="armLength">
+                <s-text fontWeight="semibold">{p.armLength ?? "—"}</s-text>
+              </PlainFact>
+            </s-grid>
+          </s-query-container>
+        </FieldBox>
         <ChipField
           label="Screw-hole patterns"
           name="holePatterns"
@@ -194,17 +207,19 @@ export function MountingCard({ p, form }: { p: RamProductDetail; form: ProductFo
   return (
     <s-section heading="Mounting">
       <s-stack gap="base">
-        <s-query-container>
-          <s-grid gridTemplateColumns={FIELD_AND_FACT} gap="base" alignItems="start">
-            <FactTile label="Mounting method" note="From RAM's data." name="mountMethods">
-              <s-text fontWeight="semibold">{p.mountMethods.join(", ") || "Not given"}</s-text>
-            </FactTile>
-            <s-stack gap="small-200" data-field="drilling">
-              <Select label="Drilling" value={v.drilling} options={DRILLING_OPTIONS} onChange={(x) => form.set("drilling", x)} />
-              <RamSays form={form} field="drilling" />
-            </s-stack>
-          </s-grid>
-        </s-query-container>
+        <FieldBox name="drilling">
+          <s-query-container>
+            <s-grid gridTemplateColumns={FIELD_AND_FACT} gap="base" alignItems="start">
+              <PlainFact label="Mounting method" note="From RAM's data." name="mountMethods">
+                <s-text fontWeight="semibold">{p.mountMethods.join(", ") || "Not given"}</s-text>
+              </PlainFact>
+              <s-stack gap="small-200" data-field="drilling">
+                <Select label="Drilling" value={v.drilling} options={DRILLING_OPTIONS} onChange={(x) => form.set("drilling", x)} />
+                <RamSays form={form} field="drilling" />
+              </s-stack>
+            </s-grid>
+          </s-query-container>
+        </FieldBox>
         <ChipField
           label="Where it mounts"
           name="locations"
@@ -286,65 +301,69 @@ export function DevicesCard({ p, form }: { p: RamProductDetail; form: ProductFor
   const types = p.deviceTypes.value;
   return (
     <s-section heading="Devices it fits">
-      {/* "+ Add" in the card's header (the card is the device list), opening the Brand / Model pop-up. */}
-      <AddButtonModal
-        slot="accessory"
-        name="devices"
-        title="Add a device"
-        form={(close) => (
-          <DevicePicker
-            close={close}
-            onList={v.devices}
-            onAdd={(d) =>
-              !v.devices.some((x) => `${x.make}|${x.model}`.toLowerCase() === `${d.make}|${d.model}`.toLowerCase()) && form.set("devices", [...v.devices, d])
-            }
-          />
-        )}
-      />
       <s-stack gap="base">
         <DeviceTypeLine t={p.deviceTypes} />
-        {total === 0 ? (
-          types.length ? (
-            <s-banner tone="info" heading="No specific devices listed" data-no-devices>
-              <s-paragraph>
-                It still shows when a shopper picks only a device type ({types.join(" or ")}). It won't show when they pick a specific device (brand and model).
-              </s-paragraph>
-            </s-banner>
+        {/* The device list in its own box: "Devices" with "+ Add" at the end of the line, like the other fields. */}
+        <FieldBox name="devices">
+          <s-grid gridTemplateColumns="1fr auto" gap="small" alignItems="center">
+            <s-heading>Devices</s-heading>
+            <AddButtonModal
+              name="devices"
+              title="Add a device"
+              form={(close) => (
+                <DevicePicker
+                  close={close}
+                  onList={v.devices}
+                  onAdd={(d) =>
+                    !v.devices.some((x) => `${x.make}|${x.model}`.toLowerCase() === `${d.make}|${d.model}`.toLowerCase()) && form.set("devices", [...v.devices, d])
+                  }
+                />
+              )}
+            />
+          </s-grid>
+          {total === 0 ? (
+            types.length ? (
+              <s-banner tone="info" heading="No specific devices listed" data-no-devices>
+                <s-paragraph>
+                  It still shows when a shopper picks only a device type ({types.join(" or ")}). It won't show when they pick a specific device (brand and model).
+                </s-paragraph>
+              </s-banner>
+            ) : (
+              <s-banner tone="info" heading="No devices on the list" data-no-devices>
+                <s-paragraph>This product won't show when a shopper picks a specific device. It can still show when they search by vehicle or don't pick a device.</s-paragraph>
+              </s-banner>
+            )
           ) : (
-            <s-banner tone="info" heading="No devices on the list" data-no-devices>
-              <s-paragraph>This product won't show when a shopper picks a specific device. It can still show when they search by vehicle or don't pick a device.</s-paragraph>
-            </s-banner>
-          )
-        ) : (
-          <s-stack gap="small-200">
-            <s-text color="subdued" data-devices-count>
-              {search.trim()
-                ? `${num(matches.length)} of ${plural(total, "device")} match.`
-                : total > SHOW_DEVICES
-                  ? `Showing ${num(SHOW_DEVICES)} of ${plural(total, "device")}. Search to find the rest.`
-                  : `${plural(total, "device")}.`}
-            </s-text>
-            {searchable && <TextField label="Search the devices" value={search} onChange={onSearch} placeholder="e.g. iPhone 15 or tablet" />}
-            <s-stack gap="base" data-field="devices">
-              {shown.length === 0 && <s-text color="subdued">No device matches.</s-text>}
-              {groups.map((g) => (
-                <s-stack key={g} gap="small-200" data-device-group={g}>
-                  <s-text type="strong">
-                    {g} · {num(groupCount.get(g) ?? 0)}
-                  </s-text>
-                  <s-stack direction="inline" gap="small-200">
-                    {shown
-                      .filter(({ d }) => deviceGroup(d.types ?? []) === g)
-                      .map(({ d, i }) => (
-                        <RemovableChip key={`${d.make}|${d.model}|${i}`} label={`${d.make} ${d.model}`} onRemove={() => form.set("devices", v.devices.filter((_, j) => j !== i))} />
-                      ))}
+            <s-stack gap="small-200">
+              <s-text color="subdued" data-devices-count>
+                {search.trim()
+                  ? `${num(matches.length)} of ${plural(total, "device")} match.`
+                  : total > SHOW_DEVICES
+                    ? `Showing ${num(SHOW_DEVICES)} of ${plural(total, "device")}. Search to find the rest.`
+                    : `${plural(total, "device")}.`}
+              </s-text>
+              {searchable && <TextField label="Search the devices" value={search} onChange={onSearch} placeholder="e.g. iPhone 15 or tablet" />}
+              <s-stack gap="base" data-field="devices">
+                {shown.length === 0 && <s-text color="subdued">No device matches.</s-text>}
+                {groups.map((g) => (
+                  <s-stack key={g} gap="small-200" data-device-group={g}>
+                    <s-text type="strong">
+                      {g} · {num(groupCount.get(g) ?? 0)}
+                    </s-text>
+                    <s-stack direction="inline" gap="small-200">
+                      {shown
+                        .filter(({ d }) => deviceGroup(d.types ?? []) === g)
+                        .map(({ d, i }) => (
+                          <RemovableChip key={`${d.make}|${d.model}|${i}`} label={`${d.make} ${d.model}`} onRemove={() => form.set("devices", v.devices.filter((_, j) => j !== i))} />
+                        ))}
+                    </s-stack>
                   </s-stack>
-                </s-stack>
-              ))}
+                ))}
+              </s-stack>
             </s-stack>
-          </s-stack>
-        )}
-        <RamSays form={form} field="devices" />
+          )}
+          <RamSays form={form} field="devices" />
+        </FieldBox>
         {changed && (
           <s-banner tone="warning">
             <s-paragraph>Saving replaces RAM's device list for this product. RAM's future changes to it won't show until you use RAM's value again.</s-paragraph>
