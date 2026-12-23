@@ -3,6 +3,7 @@ import { ErrorState, Loading, OutsideAdmin } from "../components/states";
 import type { ShopResponse } from "../lib/api";
 import { ago, IMPORT_STATUS, num, when, who } from "../lib/format";
 import { useApi } from "../lib/useApi";
+import { mostUrgentFirst } from "./overview/attention-order";
 import { ReadProducts } from "./overview/ReadProducts";
 import { RunImport } from "./overview/RunImport";
 import type { AttentionItem, ImportInfo, OverviewData } from "./overview/types";
@@ -86,8 +87,8 @@ export function Overview() {
         <>
           {data.data.attention.length > 0 && (
             <s-section heading="Needs attention">
-              <s-stack gap="small">
-                {data.data.attention.map((a) => (
+              <s-stack gap="base">
+                {mostUrgentFirst(data.data.attention).map((a) => (
                   <s-banner key={a.text} tone={TONE[a.level]}>
                     <s-paragraph>{a.text}</s-paragraph>
                     {a.screen && SCREEN_PATH[a.screen] && (
@@ -144,15 +145,19 @@ export function Overview() {
         </>
       )}
 
-      <s-section>
-        {shop.status === "ready" && (
-          <s-text color="subdued">
-            Connected to {shop.data.shop.name ?? shop.data.shop.domain} ({shop.data.shop.domain}). Store access {shop.data.token.fresh ? "is working" : "needs renewing"}
-            {shop.data.token.refreshable ? " and renews automatically" : ""}.
-          </s-text>
-        )}
-        {shop.status === "error" && <s-text color="subdued">Store connection: {shop.message}</s-text>}
-      </s-section>
+      {/* A quiet footer line, outside any box (Polaris has no footer component). */}
+      {(shop.status === "ready" || shop.status === "error") && (
+        <s-box paddingBlock="base" paddingInline="base" data-store-connection>
+          {shop.status === "ready" ? (
+            <s-text color="subdued">
+              Connected to {shop.data.shop.name ?? shop.data.shop.domain} ({shop.data.shop.domain}). Store access {shop.data.token.fresh ? "is working" : "needs renewing"}
+              {shop.data.token.refreshable ? " and renews automatically" : ""}.
+            </s-text>
+          ) : (
+            <s-text color="subdued">Store connection: {shop.message}</s-text>
+          )}
+        </s-box>
+      )}
     </s-page>
   );
 }
