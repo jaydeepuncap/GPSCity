@@ -140,19 +140,44 @@ const shopifyGlobal = () => (typeof window !== "undefined" ? (window.shopify as 
 /** Is Shopify's product picker available (inside the admin)? */
 export const hasResourcePicker = () => typeof shopifyGlobal()?.resourcePicker === "function";
 
+/** Shown when staff tick more than one variant (or a whole product with several variants) in the picker. */
+export const PICK_ONE_VARIANT = "Choose one variant only: tick the one variant under its product, then Select.";
+
 /**
- * Shopify's product picker (Resource Picker API, App Home v2.0), one variant.
- * `query` filters what it shows (Shopify search syntax, e.g. vendor:'RAM Mount').
- * Returns null when staff close it without choosing.
+ * Shopify's product picker (Resource Picker API, App Home v2.0) in PRODUCT mode
+ * with variants shown (approved: "show the product and variant both"): each
+ * product by name with its picture, its variants listed under it. One variant
+ * is linked. `query` filters what it shows (Shopify search syntax, e.g.
+ * vendor:'RAM Mount'). Returns null when staff close it without choosing.
  */
-export async function pickVariant(query: string): Promise<{ variantId: string; title: string; sku: string | null } | null> {
+export async function pickVariant(query: string): Promise<PickedVariant | null> {
   const picker = shopifyGlobal()?.resourcePicker;
   if (!picker) throw new ApiError("Shopify's product picker only works inside the Shopify admin.", 0, "no_app_bridge");
-  const picked = (await picker({ type: "variant", action: "select", multiple: false, filter: { query } })) as Array<Record<string, any>> | undefined;
-  const v = picked?.[0];
-  if (!v || typeof v.id !== "string") return null;
-  const productTitle = typeof v.product?.title === "string" ? v.product.title : null;
-  const variantTitle = typeof v.title === "string" && v.title !== "Default Title" ? v.title : null;
+  const picked = await picker({ type: "product", action: "select", multiple: false, filter: { query, variants: true } });
+  return variantFromPicked(picked);
+}
+
+export interface PickedVariant {
+  variantId: string;
+  /** "Product title – variant title" (just the product title for a one-variant product). */
+  title: string;
+  sku: string | null;
+}
+
+/**
+ * The one chosen variant from the product picker's answer (Product[], each with
+ * the chosen variants). Docs: with type "product", staff can still tick several
+ * variants of one product even when multiple is false, so anything but exactly
+ * one variant is refused with PICK_ONE_VARIANT.
+ */
+export function variantFromPicked(picked: unknown): PickedVariant | null {
+  if (!Array.isArray(picked) || picked.length === 0) return null;
+  const variants = picked.flatMap((p: Record<string, any>) => (Array.isArray(p?.variants) ? p.variants.map((v: Record<string, any>) => ({ p, v })) : []));
+  if (picked.length !== 1 || variants.length !== 1) throw new ApiError(PICK_ONE_VARIANT, 0, "pick_one_variant");
+  const { p, v } = variants[0];
+  if (!v || typeof v.id !== "string" || !v.id.startsWith("gid://shopify/ProductVariant/")) throw new ApiError(PICK_ONE_VARIANT, 0, "pick_one_variant");
+  const productTitle = typeof p.title === "string" && p.title ? p.title : null;
+  const variantTitle = typeof v.title === "string" && v.title && v.title !== "Default Title" ? v.title : null;
   return {
     variantId: v.id,
     title: [productTitle, variantTitle].filter(Boolean).join(" – ") || (typeof v.displayName === "string" ? v.displayName : v.id),

@@ -259,7 +259,8 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   add by Brand and Model drop-downs from RAM's device list, models show their type, e.g.
   "iPad (10th Gen) — Tablet"; remove with ×; a note when the list is empty), Vehicles it fits (RAM's list,
   read-only: one line per model with its years and a Best fit badge; search
-  understands years), Kit parts, GPS City product (Shopify's product picker,
+  understands years), Kit parts, GPS City product (Shopify's product picker in product mode, each product with its variants
+  under it; exactly one variant is linked, otherwise "Choose one variant only";
   RAM vendors only; or remove the link), Builder (show/hide switch; hiding a part
   warns how many kits it also hides) and History. Layout: the type badge beside the
   SKU in the title bar; one product card at the top (`ProductHeaderCard` in

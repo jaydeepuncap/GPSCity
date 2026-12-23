@@ -60,8 +60,9 @@ The set-up steps that come before this list are in [`handover-developer.md`](han
 
 | # | Do this | You should see | Pass / Fail |
 |---|---|---|---|
-| 4.1 | On a RAM product, press **Select product** | Shopify's own product picker opens, showing only RAM-brand products | |
-| 4.2 | Pick a product, write a reason, **Update** | "Linked chosen by staff"; takes 2–3 seconds; History shows "Staff linked this product…" | |
+| 4.1 | On a RAM product, press **Select product** | Shopify's own product picker opens, showing only RAM-brand products: each product by name with its picture, and its variants listed under it | |
+| 4.1a | Tick **two** variants of one product (or tick a whole product that has several variants) and press **Select** | A red message "Choose one variant only: tick the one variant under its product, then Select."; nothing changes | |
+| 4.2 | Tick **one** variant under its product, press **Select**, write a reason, **Update** | Before Update: "Will be linked when you update" with "Product title – variant title (SKU …)"; after: "Linked chosen by staff"; takes 2–3 seconds; History shows "Staff linked this product…" | |
 | 4.3 | Pick a product that was never read from Shopify | A plain message asking to read products from Shopify first; nothing saved | |
 | 4.4 | Press the bin icon, write a reason, **Update** | "Not sold by GPS City"; the old product shows under GPS City only | |
 

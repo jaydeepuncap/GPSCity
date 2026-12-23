@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { apiDownload, apiGet, apiSend, ApiError, PLAIN_ERRORS } from "./api";
+import { apiDownload, apiGet, apiSend, ApiError, PICK_ONE_VARIANT, pickVariant, PLAIN_ERRORS, variantFromPicked } from "./api";
 
 // 10.5 (S5): the app never shows the browser's own technical text ("Failed to
 // fetch", "signal timed out", "Request failed (500)"). It shows a plain
@@ -65,5 +65,38 @@ describe("plain messages in the app when a request fails (10.5)", () => {
       },
     );
     expect((await failure(apiGet("/shop"))).message).toBe(PLAIN_ERRORS.signIn);
+  });
+});
+
+// "Select product": Shopify's picker in product mode (each product with its
+// variants under it); exactly one variant is linked. Made-up products.
+describe("Select product picks one variant of one product", () => {
+  const V = (n: number) => `gid://shopify/ProductVariant/${n}`;
+  test("opens Shopify's picker in product mode with variants shown, filtered to the RAM vendors", async () => {
+    const picker = vi.fn(async () => [{ id: "gid://shopify/Product/1", title: "Made-up Pipe", variants: [{ id: V(11), title: "1 inch", sku: "MU-1" }] }]);
+    vi.stubGlobal("window", { shopify: { resourcePicker: picker } });
+    expect(await pickVariant("vendor:'RAM Mount'")).toEqual({ variantId: V(11), title: "Made-up Pipe – 1 inch", sku: "MU-1" });
+    expect(picker).toHaveBeenCalledWith({ type: "product", action: "select", multiple: false, filter: { query: "vendor:'RAM Mount'", variants: true } });
+  });
+  test("closing the picker without choosing changes nothing", () => {
+    expect(variantFromPicked(undefined)).toBeNull();
+    expect(variantFromPicked([])).toBeNull();
+  });
+  test("a one-variant product: just the product's title", () => {
+    expect(variantFromPicked([{ title: "Made-up Base", variants: [{ id: V(5), title: "Default Title", sku: null }] }])).toEqual({ variantId: V(5), title: "Made-up Base", sku: null });
+  });
+  test("several variants ticked, or a whole product with several variants: refused in plain words", () => {
+    const err = (picked: unknown) => {
+      try {
+        variantFromPicked(picked);
+        return null;
+      } catch (e) {
+        return e as ApiError;
+      }
+    };
+    expect(err([{ title: "Made-up Pipe", variants: [{ id: V(1) }, { id: V(2) }] }])).toMatchObject({ message: PICK_ONE_VARIANT, code: "pick_one_variant" });
+    expect(err([{ title: "Made-up Pipe", variants: [] }])?.message).toBe(PICK_ONE_VARIANT);
+    expect(err([{ title: "A", variants: [{ id: V(1) }] }, { title: "B", variants: [{ id: V(2) }] }])?.message).toBe(PICK_ONE_VARIANT);
+    expect(err([{ title: "A", variants: [{ id: "gid://shopify/Product/1" }] }])?.message).toBe(PICK_ONE_VARIANT);
   });
 });
