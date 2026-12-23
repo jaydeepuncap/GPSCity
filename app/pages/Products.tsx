@@ -4,6 +4,7 @@ import { TextField } from "../components/TextField";
 import { ErrorState, OutsideAdmin } from "../components/states";
 import Modal from "../components/ui/modal";
 import { apiGet, apiSend, inShopifyAdmin, toast } from "../lib/api";
+import { hideModal, showModal } from "../lib/modal";
 import { num, when } from "../lib/format";
 import { ReadProducts } from "./overview/ReadProducts";
 import { RunImport } from "./overview/RunImport";
@@ -308,24 +309,6 @@ export function Products() {
 /** The id of each pop-up window (s-modal). */
 const MODAL_IDS = { ram: "run-ram-update", shopify: "read-products", hide: "hide-product", show: "show-product" } as const;
 
-type OverlayElement = HTMLElement & { showOverlay?: () => void; hideOverlay?: () => void };
-type ModalApi = { show?: (id: string) => Promise<void>; hide?: (id: string) => Promise<void> };
-const modalApi = () => (window.shopify as { modal?: ModalApi } | undefined)?.modal;
-const overlay = (id: string) => document.getElementById(id) as OverlayElement | null;
-
-/** Open a pop-up window by its id: Shopify's Modal API (App Home v2.0), or the window's own method outside the admin. */
-function showModal(id: string) {
-  const api = modalApi();
-  if (typeof api?.show === "function") void api.show(id).catch(() => overlay(id)?.showOverlay?.());
-  else overlay(id)?.showOverlay?.();
-}
-
-/** Close a pop-up window by its id (same rules as showModal). */
-function hideModal(id: string) {
-  const api = modalApi();
-  if (typeof api?.hide === "function") void api.hide(id).catch(() => overlay(id)?.hideOverlay?.());
-  else overlay(id)?.hideOverlay?.();
-}
 
 /** "RAM data from … · GPS City products read …", and the matching summary (from the old Product matching screen). */
 function DataDates({ data }: { data: ProductList }) {

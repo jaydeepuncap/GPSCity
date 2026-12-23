@@ -12,7 +12,7 @@ import { roleText, show, type FieldName } from "../parts/types";
 import type { HideImpact, RamProductDetail } from "../products/types";
 import { ChipField, RemovableChip } from "./ChipField";
 import { DevicePicker } from "./DevicePicker";
-import { ADD_ONE, ADD_TWO } from "./layout";
+import { AddButtonModal, AddPairForm, AddTextForm } from "./AddModal";
 import type { ProductForm } from "./useProductForm";
 
 /** How many devices to show as chips before searching. */
@@ -48,60 +48,6 @@ function RamSays({ form, field }: { form: ProductForm; field: FieldName }) {
       <s-button variant="tertiary" onClick={() => form.backToRam(field)} data-action={`ram-value-${field}`}>
         Use RAM's value
       </s-button>
-    </s-stack>
-  );
-}
-
-/** A text box and an Add button (the box empties after adding). */
-function AddText({ label, placeholder, onAdd, name }: { label: string; placeholder: string; onAdd: (value: string) => void; name: string }) {
-  const [text, setText] = useState("");
-  const onText = useCallback((v: string) => setText(v), []);
-  const add = () => {
-    if (!text.trim()) return;
-    onAdd(text.trim());
-    setText("");
-  };
-  return (
-    <s-query-container data-add={name}>
-      <s-grid gridTemplateColumns={ADD_ONE} gap="small" alignItems="end" justifyItems="start">
-        <s-box inlineSize="100%">
-          <TextField label={label} value={text} onChange={onText} placeholder={placeholder} />
-        </s-box>
-        <s-button onClick={add}>Add</s-button>
-      </s-grid>
-    </s-query-container>
-  );
-}
-
-/** Two text boxes (e.g. brand + model) and an Add button. */
-function AddPair({ labels, placeholders, required, onAdd, name }: { labels: [string, string]; placeholders: [string, string]; required: [boolean, boolean]; onAdd: (a: string, b: string) => void; name: string }) {
-  const [a, setA] = useState("");
-  const [b, setB] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const onA = useCallback((v: string) => setA(v), []);
-  const onB = useCallback((v: string) => setB(v), []);
-  const add = () => {
-    if (required[0] && !a.trim()) return setError(`Type the ${labels[0].toLowerCase()}.`);
-    if (required[1] && !b.trim()) return setError(`Type the ${labels[1].toLowerCase()}.`);
-    onAdd(a.trim(), b.trim());
-    setA("");
-    setB("");
-    setError(null);
-  };
-  return (
-    <s-stack gap="small-200" data-add={name}>
-      <s-query-container>
-        <s-grid gridTemplateColumns={ADD_TWO} gap="small" alignItems="end" justifyItems="start">
-          <s-box inlineSize="100%">
-            <TextField label={labels[0]} value={a} onChange={onA} placeholder={placeholders[0]} />
-          </s-box>
-          <s-box inlineSize="100%">
-            <TextField label={labels[1]} value={b} onChange={onB} placeholder={placeholders[1]} />
-          </s-box>
-          <s-button onClick={add}>Add</s-button>
-        </s-grid>
-      </s-query-container>
-      {error && <s-text tone="critical">{error}</s-text>}
     </s-stack>
   );
 }
@@ -180,9 +126,28 @@ export function ConnectsCard({ p, form }: { p: RamProductDetail; form: ProductFo
   return (
     <s-section heading="Connects">
       <s-stack gap="base">
-        <ChipField label="Part types" name="partTypes" chips={v.partTypes} onRemove={(i) => form.set("partTypes", v.partTypes.filter((_, j) => j !== i))}>
-          <AddText label="Add a part type" name="partTypes" placeholder="e.g. Socket Arm" onAdd={(x) => !v.partTypes.includes(x) && form.set("partTypes", [...v.partTypes, x])} />
-          <s-text color="subdued">The Builder reads these: Base, Socket Arm, Adapter Plate, Ball Adapter, Holder, Case, Lower Pole, Upper Pole.</s-text>
+        <ChipField
+          label="Part types"
+          name="partTypes"
+          chips={v.partTypes}
+          onRemove={(i) => form.set("partTypes", v.partTypes.filter((_, j) => j !== i))}
+          add={
+            <AddButtonModal
+              name="partTypes"
+              title="Add a part type"
+              form={(close) => (
+                <AddTextForm
+                  name="partTypes"
+                  label="Part type"
+                  placeholder="e.g. Socket Arm"
+                  help="The Builder reads these: Base, Socket Arm, Adapter Plate, Ball Adapter, Holder, Case, Lower Pole, Upper Pole."
+                  close={close}
+                  onAdd={(x) => !v.partTypes.includes(x) && form.set("partTypes", [...v.partTypes, x])}
+                />
+              )}
+            />
+          }
+        >
           <RamSays form={form} field="partTypes" />
         </ChipField>
         <s-query-container>
@@ -196,8 +161,27 @@ export function ConnectsCard({ p, form }: { p: RamProductDetail; form: ProductFo
             </FactTile>
           </s-grid>
         </s-query-container>
-        <ChipField label="Screw-hole patterns" name="holePatterns" chips={v.holePatterns} onRemove={(i) => form.set("holePatterns", v.holePatterns.filter((_, j) => j !== i))}>
-          <AddText label="Add a hole pattern" name="holePatterns" placeholder="e.g. AMPS 4-Hole" onAdd={(x) => !v.holePatterns.includes(x) && form.set("holePatterns", [...v.holePatterns, x])} />
+        <ChipField
+          label="Screw-hole patterns"
+          name="holePatterns"
+          chips={v.holePatterns}
+          onRemove={(i) => form.set("holePatterns", v.holePatterns.filter((_, j) => j !== i))}
+          add={
+            <AddButtonModal
+              name="holePatterns"
+              title="Add a hole pattern"
+              form={(close) => (
+                <AddTextForm
+                  name="holePatterns"
+                  label="Hole pattern"
+                  placeholder="e.g. AMPS 4-Hole"
+                  close={close}
+                  onAdd={(x) => !v.holePatterns.includes(x) && form.set("holePatterns", [...v.holePatterns, x])}
+                />
+              )}
+            />
+          }
+        >
           <RamSays form={form} field="holePatterns" />
         </ChipField>
       </s-stack>
@@ -226,17 +210,26 @@ export function MountingCard({ p, form }: { p: RamProductDetail; form: ProductFo
           name="locations"
           chips={v.locations.map((l) => (l.spot ? `${l.area} › ${l.spot}` : l.area))}
           onRemove={(i) => form.set("locations", v.locations.filter((_, j) => j !== i))}
+          add={
+            <AddButtonModal
+              name="locations"
+              title="Add a place"
+              form={(close) => (
+                <AddPairForm
+                  name="locations"
+                  labels={["Area", "Spot (optional)"]}
+                  placeholders={["e.g. Car & Truck", "e.g. Dashboard"]}
+                  required={[true, false]}
+                  close={close}
+                  onAdd={(area, spot) =>
+                    !v.locations.some((l) => l.area.toLowerCase() === area.toLowerCase() && (l.spot ?? "").toLowerCase() === spot.toLowerCase()) &&
+                    form.set("locations", [...v.locations, { area, spot: spot || null }])
+                  }
+                />
+              )}
+            />
+          }
         >
-          <AddPair
-            name="locations"
-            labels={["Area", "Spot (optional)"]}
-            placeholders={["e.g. Car & Truck", "e.g. Dashboard"]}
-            required={[true, false]}
-            onAdd={(area, spot) =>
-              !v.locations.some((l) => l.area.toLowerCase() === area.toLowerCase() && (l.spot ?? "").toLowerCase() === spot.toLowerCase()) &&
-              form.set("locations", [...v.locations, { area, spot: spot || null }])
-            }
-          />
           <RamSays form={form} field="locations" />
         </ChipField>
       </s-stack>
@@ -293,6 +286,21 @@ export function DevicesCard({ p, form }: { p: RamProductDetail; form: ProductFor
   const types = p.deviceTypes.value;
   return (
     <s-section heading="Devices it fits">
+      {/* "+ Add" in the card's header (the card is the device list), opening the Brand / Model pop-up. */}
+      <AddButtonModal
+        slot="accessory"
+        name="devices"
+        title="Add a device"
+        form={(close) => (
+          <DevicePicker
+            close={close}
+            onList={v.devices}
+            onAdd={(d) =>
+              !v.devices.some((x) => `${x.make}|${x.model}`.toLowerCase() === `${d.make}|${d.model}`.toLowerCase()) && form.set("devices", [...v.devices, d])
+            }
+          />
+        )}
+      />
       <s-stack gap="base">
         <DeviceTypeLine t={p.deviceTypes} />
         {total === 0 ? (
@@ -337,15 +345,6 @@ export function DevicesCard({ p, form }: { p: RamProductDetail; form: ProductFor
           </s-stack>
         )}
         <RamSays form={form} field="devices" />
-        <s-stack gap="small-200">
-          <s-heading>Add a device</s-heading>
-          <DevicePicker
-            onList={v.devices}
-            onAdd={(d) =>
-              !v.devices.some((x) => `${x.make}|${x.model}`.toLowerCase() === `${d.make}|${d.model}`.toLowerCase()) && form.set("devices", [...v.devices, d])
-            }
-          />
-        </s-stack>
         {changed && (
           <s-banner tone="warning">
             <s-paragraph>Saving replaces RAM's device list for this product. RAM's future changes to it won't show until you use RAM's value again.</s-paragraph>

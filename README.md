@@ -268,8 +268,10 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   data since, last RAM update, RAM group, sold by GPS City); GPS City product's
   Select product / remove link are in its header (section accessory). In the editing
   cards, values from RAM that can't be changed (arm length, mounting method, device
-  type) are bordered tiles, add rows keep the box and Add together (stacked on a
-  narrow card, `product/layout.ts`), and vehicles show one bordered box per brand.
+  type) are bordered tiles; part types, hole patterns, places and devices are added
+  through a pop-up opened by "+ Add" on the field's heading line (devices: the card
+  header) (`product/AddModal.tsx`, opened by id with `lib/modal.ts`); and vehicles
+  show one bordered box per brand.
   Each linked GPS City product is one bordered tile with an "Open in Shopify"
   button; kit parts and "Listed as a part of" are bordered rows (SKU link, title,
   role); History reads like Shopify's timeline (the change, then "date · who").
