@@ -1,45 +1,72 @@
-// One table row per product on the Products screen (approved design, P.4).
-// Columns (T.2, 8 so the table fits the page): Product (RAM SKU, description,
-// badges) · Type · Connects & mounting · Where it mounts · Fits · GPS City product ·
-// Availability · Actions (R.2: View / Edit / Hide icons; R.3: View and Edit open
-// the product's own page; they are real links).
+// One table row per product on the Products screen, in the reference style
+// (approved): one line per cell, the longer details in a tooltip.
+// Columns: Product (RAM SKU) · Description · Type · Connects & mounting ·
+// Where it mounts · Fits · GPS City product · Status (badges) · Actions (View,
+// and Hide or Show).
+//
+// Tooltips (Shopify's s-tooltip, App Home web components v2.0) only open from
+// a link or button, and only with a mouse or trackpad (shopify.dev, Tooltip:
+// "they're desktop-only"). So each detail sits on an s-clickable that is also a
+// link to the product's page: on a phone, tapping it opens the page with every
+// detail. Problems and hides stay visible as badges, never only in a tooltip
+// (Tooltip best practices: "Never hide essential information, errors ...").
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { AVAILABILITY, HOW_LINKED, ballText, hiddenText, linkWarnings, locationText, plural, shorten } from "./labels";
 import type { ProductRow } from "./types";
 
-/** How many "where it mounts" places to show before "+ N more". */
-const MAX_PLACES = 3;
+/** Longest description and place text shown in the row; the full text is in the tooltip. */
+const DESCRIPTION_CHARS = 42;
+const PLACE_CHARS = 26;
+const GPS_TITLE_CHARS = 24;
 
 /**
- * Lets long text in a cell wrap onto more lines, between a narrowest and widest
- * width, so the table fits the page instead of scrolling sideways. Shopify's
- * components can't be styled inside, but app-owned wrappers around them can
- * (shopify.dev, "Migrate from Polaris React to Polaris web components").
+ * Keeps a cell on one line (the table scrolls sideways on a narrow window).
+ * Shopify's components can't be styled inside, but app-owned wrappers around
+ * them can (shopify.dev, "Migrate from Polaris React to Polaris web components").
  */
-function Wrap({ min, max, children }: { min: string; max: string; children: ReactNode }) {
-  return <div style={{ whiteSpace: "normal", overflowWrap: "anywhere", minInlineSize: min, maxInlineSize: max }}>{children}</div>;
+function Line({ children }: { children: ReactNode }) {
+  return <div style={{ whiteSpace: "nowrap" }}>{children}</div>;
+}
+
+/**
+ * Text with a tooltip: a plain-looking link to the product's page (dotted
+ * underline, so it reads as "point here for more") and Shopify's tooltip.
+ */
+function Tip({ href, text, lines, cell }: { href: string; text: string; lines: string[]; cell: string }) {
+  const id = `tip-${useId().replace(/:/g, "")}`;
+  return (
+    <>
+      <s-clickable href={href} interestFor={id} data-cell={cell}>
+        <span style={{ textDecoration: "underline dotted", textUnderlineOffset: "3px" }}>{text}</span>
+      </s-clickable>
+      <s-tooltip id={id} data-tip={cell}>
+        {lines.map((l, i) => (
+          <s-paragraph key={i}>{l}</s-paragraph>
+        ))}
+      </s-tooltip>
+    </>
+  );
 }
 
 export function ProductTableHeader() {
   return (
     <s-table-header-row>
       <s-table-header listSlot="primary">Product</s-table-header>
+      <s-table-header listSlot="secondary">Description</s-table-header>
       <s-table-header listSlot="labeled">Type</s-table-header>
       <s-table-header listSlot="labeled">Connects &amp; mounting</s-table-header>
       <s-table-header listSlot="labeled">Where it mounts</s-table-header>
-      <s-table-header listSlot="labeled" format="numeric">
-        Fits
-      </s-table-header>
+      <s-table-header listSlot="labeled">Fits</s-table-header>
       <s-table-header listSlot="labeled">GPS City product</s-table-header>
-      <s-table-header listSlot="inline">Availability</s-table-header>
+      <s-table-header listSlot="inline">Status</s-table-header>
       <s-table-header listSlot="inline">Actions</s-table-header>
     </s-table-header-row>
   );
 }
 
 export interface RowActions {
-  /** The product's page (View and Edit) */
+  /** The product's page (View, and every detail link in the row) */
   href: string;
   onHide: () => void;
   onShow: () => void;
@@ -47,68 +74,67 @@ export interface RowActions {
 
 export function ProductTableRow({ row, actions }: { row: ProductRow; actions: RowActions }) {
   const ram = row.kind === "ram";
-  const hidden = hiddenText(row.hidden);
-  const avail = AVAILABILITY[row.availability];
-  const problem = linkWarnings(row.linked).length > 0;
   const name = ram ? row.sku! : row.title ?? "this GPS City product";
+  const viewTip = `tip-${useId().replace(/:/g, "")}`;
+  const hideTip = `tip-${useId().replace(/:/g, "")}`;
   return (
     <s-table-row accessibilityLabel={name}>
       <s-table-cell>
-        <Wrap min="120px" max="300px">
-          <s-stack gap="small-300">
-            {ram ? (
-              <s-link href={actions.href} data-sku={row.sku}>
-                {row.sku}
-              </s-link>
-            ) : (
-              <s-text type="strong">—</s-text>
-            )}
-            <s-text data-cell="description">{shorten(row.title)}</s-text>
-            {(row.corrected || hidden || row.isLegacy || !ram || problem) && (
-              <s-stack direction="inline" gap="small-300">
-                {!ram && <s-badge tone="info">GPS City only</s-badge>}
-                {problem && <s-badge tone="critical">Link problem</s-badge>}
-                {row.corrected && <s-badge tone="info">Corrected</s-badge>}
-                {hidden && <s-badge tone="neutral">{hidden}</s-badge>}
-                {row.isLegacy && <s-badge tone="neutral">Legacy</s-badge>}
-              </s-stack>
-            )}
-          </s-stack>
-        </Wrap>
-      </s-table-cell>
-      <s-table-cell>{row.typeLabel}</s-table-cell>
-      <s-table-cell>
-        <Wrap min="100px" max="220px">
-          <ConnectsMounting row={row} />
-        </Wrap>
+        <Line>
+          {ram ? (
+            <s-link href={actions.href} data-sku={row.sku}>
+              {row.sku}
+            </s-link>
+          ) : (
+            <s-text type="strong">—</s-text>
+          )}
+        </Line>
       </s-table-cell>
       <s-table-cell>
-        <Wrap min="100px" max="240px">
-          <Places row={row} />
-        </Wrap>
+        <Line>
+          <Description row={row} href={actions.href} />
+        </Line>
       </s-table-cell>
       <s-table-cell>
-        <Fits row={row} />
+        <Line>{row.typeLabel}</Line>
       </s-table-cell>
       <s-table-cell>
-        <Wrap min="110px" max="260px">
-          <GpsProduct row={row} />
-        </Wrap>
+        <Line>
+          <ConnectsMounting row={row} href={actions.href} />
+        </Line>
       </s-table-cell>
       <s-table-cell>
-        <s-badge tone={avail.tone}>{avail.label}</s-badge>
+        <Line>
+          <Places row={row} href={actions.href} />
+        </Line>
+      </s-table-cell>
+      <s-table-cell>
+        <Line>
+          <Fits row={row} />
+        </Line>
+      </s-table-cell>
+      <s-table-cell>
+        <Line>
+          <GpsProduct row={row} href={actions.href} />
+        </Line>
+      </s-table-cell>
+      <s-table-cell>
+        <Status row={row} />
       </s-table-cell>
       <s-table-cell>
         <s-stack direction="inline" gap="small-300" data-actions={name}>
-          <s-button icon="view" accessibilityLabel={`View ${name}`} href={actions.href} data-action="view" />
-          {ram && <s-button icon="edit" accessibilityLabel={`Edit ${name}`} href={actions.href} data-action="edit" />}
+          <s-button icon="view" accessibilityLabel={`View ${name}`} href={actions.href} interestFor={viewTip} data-action="view" />
+          <s-tooltip id={viewTip}>View</s-tooltip>
           {ram &&
             (row.hidden?.everywhere ? (
               <s-button accessibilityLabel={`Show ${name} in the Builder again`} onClick={actions.onShow} data-action="show">
                 Show
               </s-button>
             ) : (
-              <s-button icon="hide" tone="critical" accessibilityLabel={`Hide ${name} from the Builder`} onClick={actions.onHide} data-action="hide" />
+              <>
+                <s-button icon="hide" tone="critical" accessibilityLabel={`Hide ${name} from the Builder`} onClick={actions.onHide} interestFor={hideTip} data-action="hide" />
+                <s-tooltip id={hideTip}>Hide from the Builder</s-tooltip>
+              </>
             ))}
         </s-stack>
       </s-table-cell>
@@ -116,65 +142,78 @@ export function ProductTableRow({ row, actions }: { row: ProductRow; actions: Ro
   );
 }
 
-/** Ball size and hole patterns (how it connects), then how it mounts. */
-function ConnectsMounting({ row }: { row: ProductRow }) {
-  if (row.kind !== "ram") return <>—</>;
-  return (
-    <s-stack gap="small-300">
-      <s-text data-cell="connects">{ballText(row.ballSize)}</s-text>
-      {row.holePatterns.length > 0 && <s-text color="subdued">{row.holePatterns.join(", ")}</s-text>}
-      {row.mountMethods.length > 0 ? (
-        <s-text data-cell="mounting">{row.mountMethods.join(", ")}</s-text>
-      ) : (
-        <s-text color="subdued" data-cell="mounting">
-          Mounting not given
-        </s-text>
-      )}
-      {row.drilling === "required" && <s-badge tone="caution">Drilling needed</s-badge>}
-    </s-stack>
-  );
+/** The description, shortened; the whole of it in a tooltip when it was cut. */
+function Description({ row, href }: { row: ProductRow; href: string }) {
+  const short = shorten(row.title, DESCRIPTION_CHARS);
+  if (!row.title || short === row.title) return <span data-cell="description">{short}</span>;
+  return <Tip href={href} text={short} lines={[row.title]} cell="description" />;
 }
 
-function Places({ row }: { row: ProductRow }) {
+/** Ball size in the row; hole patterns, mounting and drilling in the tooltip. */
+function ConnectsMounting({ row, href }: { row: ProductRow; href: string }) {
+  if (row.kind !== "ram") return <>—</>;
+  const lines = [
+    row.holePatterns.length > 0 ? `Hole patterns: ${row.holePatterns.join(", ")}` : null,
+    row.mountMethods.length > 0 ? `Mounting: ${row.mountMethods.join(", ")}` : "Mounting not given",
+    row.drilling === "required" ? "Drilling needed" : null,
+  ].filter((l): l is string => !!l);
+  return <Tip href={href} text={ballText(row.ballSize)} lines={lines} cell="connects" />;
+}
+
+/** The first place (+ how many more); every place in the tooltip. */
+function Places({ row, href }: { row: ProductRow; href: string }) {
   if (row.locations.length === 0) return <>—</>;
-  const shown = row.locations.slice(0, MAX_PLACES);
-  const more = row.locations.length - shown.length;
-  return (
-    <s-stack direction="inline" gap="small-300">
-      {shown.map((l, i) => (
-        <s-chip key={i}>{locationText(l)}</s-chip>
-      ))}
-      {more > 0 && <s-text color="subdued">+ {more} more</s-text>}
-    </s-stack>
-  );
+  const all = row.locations.map(locationText);
+  const first = shorten(all[0], PLACE_CHARS);
+  const more = all.length - 1;
+  const text = more > 0 ? `${first} +${more}` : first;
+  if (more === 0 && first === all[0]) return <span data-cell="places">{text}</span>;
+  return <Tip href={href} text={text} lines={all} cell="places" />;
 }
 
 function Fits({ row }: { row: ProductRow }) {
   if (row.kind !== "ram") return <>—</>;
   if (row.deviceCount === 0 && row.vehicleCount === 0) return <>—</>;
   return (
-    <s-stack gap="small-300">
-      {row.deviceCount > 0 && <s-text>{plural(row.deviceCount, "device")}</s-text>}
-      {row.vehicleCount > 0 && <s-text color="subdued">{plural(row.vehicleCount, "vehicle")}</s-text>}
-    </s-stack>
+    <span data-cell="fits">
+      {[row.deviceCount > 0 ? plural(row.deviceCount, "device") : null, row.vehicleCount > 0 ? plural(row.vehicleCount, "vehicle") : null]
+        .filter(Boolean)
+        .join(" · ")}
+    </span>
   );
 }
 
-function GpsProduct({ row }: { row: ProductRow }) {
+/** The linked GPS City SKU (+ how many more); its title, how it's linked and any link problem in the tooltip. */
+function GpsProduct({ row, href }: { row: ProductRow; href: string }) {
   if (row.linked.length === 0) return <s-text color="subdued">Not sold</s-text>;
   const first = row.linked[0];
   const how = row.kind === "ram" && first.method ? HOW_LINKED[first.method] ?? null : null;
-  const warnings = linkWarnings(row.linked);
+  const more = row.linked.length - 1;
+  const label = first.gpsSku ?? shorten(first.title, GPS_TITLE_CHARS);
+  const lines = [
+    first.title ?? "—",
+    [first.gpsSku ? `SKU ${first.gpsSku}` : null, how].filter(Boolean).join(" · ") || null,
+    more > 0 ? `+ ${plural(more, "more GPS City product")}` : null,
+    ...linkWarnings(row.linked),
+  ].filter((l): l is string => !!l);
+  return <Tip href={href} text={more > 0 ? `${label} +${more}` : label} lines={lines} cell="gps" />;
+}
+
+/**
+ * Availability, then what needs a look. Always visible, never only in a tooltip.
+ * "GPS City only" is already the Type, so it isn't repeated here.
+ */
+function Status({ row }: { row: ProductRow }) {
+  const avail = AVAILABILITY[row.availability];
+  const hidden = hiddenText(row.hidden);
+  const problem = linkWarnings(row.linked).length > 0;
   return (
-    <s-stack gap="small-300">
-      <s-text type="strong">{shorten(first.title, 70)}</s-text>
-      <s-text color="subdued">{[first.gpsSku ? `SKU ${first.gpsSku}` : null, how].filter(Boolean).join(" · ") || "—"}</s-text>
-      {row.linked.length > 1 && <s-text color="subdued">+ {plural(row.linked.length - 1, "more GPS City product")}</s-text>}
-      {warnings.map((w) => (
-        <s-badge key={w} tone="warning">
-          {w}
-        </s-badge>
-      ))}
+    <s-stack direction="inline" gap="small-300" data-cell="status">
+      <s-badge tone={avail.tone}>{avail.label}</s-badge>
+      {problem && <s-badge tone="critical">Link problem</s-badge>}
+      {hidden && <s-badge tone="neutral">{hidden}</s-badge>}
+      {row.corrected && <s-badge tone="info">Corrected</s-badge>}
+      {row.isLegacy && <s-badge tone="neutral">Legacy</s-badge>}
     </s-stack>
   );
 }

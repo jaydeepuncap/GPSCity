@@ -50,6 +50,8 @@ declare global {
       "s-choice-list": Props & { label?: string; multiple?: boolean };
       "s-choice": Props & { value?: string; selected?: boolean };
       "s-clickable-chip": Props & { removable?: boolean };
+      "s-clickable": Props & { href?: string };
+      "s-tooltip": Props & { id?: string };
       "s-modal": Props & { heading?: string };
       "s-number-field": Props & { label?: string; value?: string; min?: number; max?: number };
     }

@@ -237,9 +237,16 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   smaller kit, and kits the Builder puts together with it (`engine/rank.ts`). Other
   parts that RAM lists as built with it (e.g. RAM-103U for RAM-202U) are **not**
   hidden; the warning names them. Parts can be hidden, not pinned.
-- **List page (R.2):** search, "Add filter" (the three groups, with counts and
-  removable chips), 10 rows a page with the shared page bar (N items, Page X/Y, arrows, Go to), View / Edit / Hide
-  on each row, and Export / Run RAM update / Read products from Shopify at the top.
+- **List page (R.2):** quick views above the search (All, Kits, Parts, GPS City only,
+  Link problems, Hidden, with counts; each sets the same filters as "Add filter"),
+  search, "Add filter" (the three groups, with counts and removable chips), 10 rows a
+  page with "1–10 of N" and Previous / Next, and Export / Run RAM update / Read
+  products from Shopify at the top. Each row is one line (`products/ProductRows.tsx`):
+  the longer details (full description, hole patterns and mounting, every place,
+  the GPS City product and any link problem) are in Shopify's tooltips, which open
+  with a mouse only; each sits on a link to the product's page, so a tap on a phone
+  opens the page instead. Problems and hides stay visible as badges in Status.
+  Row buttons: View (the product's page) and Hide, or Show for a product hidden everywhere.
   The address keeps it all (`?q=&type=&gps=&attention=&page=`); old `?filter=`
   links are turned into the new filters.
 - **Product page (R.3):** `/products/ram/<SKU>` (one page per RAM product) and

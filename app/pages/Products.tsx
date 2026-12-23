@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { TextField } from "../components/TextField";
 import { ErrorState, OutsideAdmin } from "../components/states";
-import Pagination from "../components/Common/Pagination";
 import Modal from "../components/ui/modal";
 import { apiGet, apiSend, inShopifyAdmin, toast } from "../lib/api";
 import { num, when } from "../lib/format";
@@ -11,6 +10,7 @@ import { RunImport } from "./overview/RunImport";
 import { ExportButton } from "./products/ExportButton";
 import { FilterButton, FilterChips } from "./products/FilterPopover";
 import { HideForm } from "./products/HideForm";
+import { PageBar, QuickViews } from "./products/ListControls";
 import { GROUP_ORDER, LEGACY_FILTER, NO_GROUPS } from "./products/labels";
 import { LIST_ADDRESS_KEY } from "./ProductPage";
 import { productHref } from "./product/cards";
@@ -36,10 +36,11 @@ function readGroups(params: URLSearchParams): GroupChoices {
 
 /**
  * Products (R.2, approved design): one list of every RAM product plus GPS
- * City's RAM products with no RAM match. Search, "Add filter" (three groups,
- * removable chips), 50 rows a page with Page X of Y and Go to page, View /
- * Edit / Hide on each row, and Export / Run RAM update / Read products from
- * Shopify at the top. View and Edit open the product's own page (R.3).
+ * City's RAM products with no RAM match. Quick views (All, Kits, Parts, ...),
+ * search, "Add filter" (three groups, removable chips), 10 rows a page with
+ * "1–10 of N" and Previous / Next, View and Hide (or Show) on each row, and
+ * Export / Run RAM update / Read products from Shopify at the top. View opens
+ * the product's own page (R.3).
  *
  * The address keeps the search, filters and page (?q=&type=&gps=&attention=&page=),
  * so refresh, Back and shared links keep your place; the product page's
@@ -48,7 +49,7 @@ function readGroups(params: URLSearchParams): GroupChoices {
  *
  * Shopify's App Home web components v2.0: s-page (primary-action /
  * secondary-actions slots), s-table (filters slot), s-popover, s-choice-list,
- * s-clickable-chip, s-modal.
+ * s-clickable-chip, s-tooltip, s-modal.
  */
 export function Products() {
   const [params, setParams] = useSearchParams();
@@ -129,7 +130,6 @@ export function Products() {
   }, [q, groups]);
   const { data, error, loading, retry } = useProductList(`${filterQuery}${filterQuery ? "&" : ""}page=${page}`);
 
-  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   // A page past the end (e.g. an old link after the data changed): go to the last page.
   useEffect(() => {
     if (data && data.rows.length === 0 && data.total > 0) go({ page: Math.ceil(data.total / data.pageSize) }, true);
@@ -206,6 +206,7 @@ export function Products() {
             loading={loading}
             filters={
               <s-stack gap="small">
+                <QuickViews groups={groups} counts={data?.counts ?? null} onChange={(g) => go({ groups: g })} />
                 <s-stack direction="inline" gap="small" alignItems="center">
                   <s-box inlineSize="fill">
                     <SearchField value={text} onChange={setText} />
@@ -250,11 +251,13 @@ export function Products() {
             </s-box>
           )}
           {data && !error && data.total > 0 && (
-            <Pagination
-              currentPage={data.page}
-              onPageChange={(p: number) => go({ page: p })}
-              paginationState={{ total: data.total, totalPages: pages, nextPage: data.page < pages }}
+            <PageBar
+              page={data.page}
+              pageSize={data.pageSize}
+              total={data.total}
               disabled={loading}
+              onPrevious={() => go({ page: data.page - 1 })}
+              onNext={() => go({ page: data.page + 1 })}
             />
           )}
         </s-section>
@@ -374,7 +377,7 @@ function useProductList(query: string) {
   return { ...state, retry };
 }
 
-/** Shopify's s-table (no built-in paging: the footer below has Page X of Y and Go to page). */
+/** Shopify's s-table (paging is the bar below it: "1–10 of N" with Previous / Next). */
 function ProductTable({ loading, filters, children }: { loading: boolean; filters: ReactNode; children: ReactNode }) {
   return (
     <s-table loading={loading || undefined}>
