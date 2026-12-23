@@ -95,6 +95,9 @@ function AddPair({ labels, placeholders, required, onAdd, name }: { labels: [str
   );
 }
 
+/** Basic information's tiles: 3 across when the card is wider than 560px, else 2. */
+const FACT_COLUMNS = "@container (inline-size > 560px) 1fr 1fr 1fr, 1fr 1fr";
+
 /** A date only, e.g. "Dec 15, 2026" (US style, like the other dates in the app). */
 const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { dateStyle: "medium" });
 
@@ -112,18 +115,26 @@ export function BasicCard({ p }: { p: RamProductDetail }) {
     ["Sold by GPS City", p.soldByGpsCity ? "Yes" : "No"],
   ];
   return (
-    <s-section heading="Basic information">
+    <s-section heading="Basic information" subheading="From RAM's data. These can't be changed here.">
+      {p.isLegacy && (
+        <s-badge slot="accessory" size="base" tone="warning">
+          Legacy product
+        </s-badge>
+      )}
       <s-stack gap="base">
-        <s-text color="subdued">From RAM's data. These can't be changed here.</s-text>
-        <s-grid gridTemplateColumns="1fr 1fr" gap="base">
-          {rows.map(([k, v]) => (
-            <s-stack key={k} gap="small-300">
-              <s-text color="subdued">{k}</s-text>
-              <s-text>{v}</s-text>
-            </s-stack>
-          ))}
-        </s-grid>
-        {p.isLegacy && <s-badge tone="warning">Legacy product</s-badge>}
+        {/* Fact tiles, like the Overview page: 3 across on a wide card, 2 on a narrow one. */}
+        <s-query-container>
+          <s-grid gridTemplateColumns={FACT_COLUMNS} gap="small">
+            {rows.map(([k, v]) => (
+              <s-box key={k} padding="base" border="base" borderRadius="large" blockSize="100%" data-fact={k}>
+                <s-stack gap="small-300">
+                  <s-text color="subdued">{k}</s-text>
+                  <s-text fontWeight="semibold">{v}</s-text>
+                </s-stack>
+              </s-box>
+            ))}
+          </s-grid>
+        </s-query-container>
         {p.ignoredCorrections.length > 0 && (
           <s-banner tone="warning" heading="Some staff changes couldn't be used">
             {p.ignoredCorrections.map((x) => (

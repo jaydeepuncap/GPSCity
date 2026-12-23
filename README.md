@@ -260,8 +260,12 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   read-only: one line per model with its years and a Best fit badge; search
   understands years), Kit parts, GPS City product (Shopify's product picker,
   RAM vendors only; or remove the link), Builder (show/hide switch; hiding a part
-  warns how many kits it also hides) and History. Edits are not saved until
-  **Update**, with one reason for all of them (R.1's update address). While there are
+  warns how many kits it also hides) and History. Layout: the type badge beside the
+  SKU in the title bar, Basic information as fact tiles, and GPS City product,
+  Builder and History in Shopify's side column (`s-page` aside slot). Edits are not
+  saved until **Update** (at the top, and Save in the save bar; no button at the
+  bottom, as Shopify's page guidelines ask), with one reason for all of them
+  (R.1's update address). While there are
   unsaved edits, Shopify's save bar shows and leaving the page asks first; outside
   Shopify's admin an "Unsaved changes" note shows instead. "‹ Products" goes back to
   the list with the same search and filters. Code: `app/pages/ProductPage.tsx`,

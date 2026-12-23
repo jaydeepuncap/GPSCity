@@ -3,7 +3,13 @@
 //
 // Shopify App Home v2.0:
 //  - s-page slots: breadcrumb-actions ("‹ Products"), primary-action (Update),
-//    secondary-actions (Hide from Builder / Show in Builder).
+//    secondary-actions (Hide from Builder / Show in Builder), accessory (the
+//    type badge beside the heading), supplemental-start (page messages) and
+//    aside (the side column: GPS City product, Builder, History; shown when the
+//    page's inlineSize is "base", the default).
+//  - No Update button at the bottom of the page (Page best practices: "Don't
+//    include any actions at the bottom of the page"); Update is at the top and
+//    in the save bar.
 //  - Save Bar API: <ui-save-bar> + shopify.saveBar.show/hide while there are
 //    unsaved changes. Shopify guards link clicks and Back while it is visible.
 //    Outside the admin (no save bar), an "Unsaved changes" banner is shown instead.
@@ -130,6 +136,9 @@ function ProductEditor({ p, onSaved }: { p: RamProductDetail; onSaved: () => voi
       <s-button slot="secondary-actions" onClick={() => form.set("show", !form.values.show)} data-action="toggle-builder">
         {form.values.show ? "Hide from Builder" : "Show in Builder"}
       </s-button>
+      <s-badge slot="accessory" tone="info" data-type-badge>
+        {p.isKit ? "Complete kit" : roleText(p.roles)}
+      </s-badge>
 
       <ui-save-bar id={SAVE_BAR_ID}>
         {/* "variant" is App Bridge's attribute on the save bar's button (Save Bar API docs). */}
@@ -139,68 +148,60 @@ function ProductEditor({ p, onSaved }: { p: RamProductDetail; onSaved: () => voi
         <button onClick={discard}>Discard</button>
       </ui-save-bar>
 
+      {!hasBar && form.dirty && (
+        <s-banner slot="supplemental-start" tone="warning" heading="Unsaved changes" data-unsaved>
+          <s-paragraph>{form.changes.join(", ")}. Write a reason below and press Update, or Discard.</s-paragraph>
+          <s-button slot="secondary-actions" onClick={discard} data-action="discard">
+            Discard
+          </s-button>
+        </s-banner>
+      )}
+      {error && (
+        <s-banner slot="supplemental-start" tone="critical" heading="Not saved" data-save-error>
+          <s-paragraph>{error}</s-paragraph>
+        </s-banner>
+      )}
+
       <s-stack gap="base">
-        <s-stack direction="inline" gap="small-200" alignItems="center">
+        <s-stack direction="inline" gap="small-200" alignItems="center" data-title-line>
           <s-text>{p.title}</s-text>
-          <s-badge tone="info">{p.isKit ? "Complete kit" : roleText(p.roles)}</s-badge>
           {corrected && <s-badge tone="info">Corrected</s-badge>}
           {hidden && <s-badge tone="neutral">Hidden from Builder</s-badge>}
           {problem && <s-badge tone="critical">Link problem</s-badge>}
         </s-stack>
-        {!hasBar && form.dirty && (
-          <s-banner tone="warning" heading="Unsaved changes" data-unsaved>
-            <s-paragraph>{form.changes.join(", ")}. Write a reason below and press Update, or Discard.</s-paragraph>
-            <s-button slot="secondary-actions" onClick={discard} data-action="discard">
-              Discard
-            </s-button>
-          </s-banner>
-        )}
-        {error && (
-          <s-banner tone="critical" heading="Not saved" data-save-error>
-            <s-paragraph>{error}</s-paragraph>
-          </s-banner>
-        )}
-        <s-query-container>
-          <s-grid gridTemplateColumns="@container (inline-size > 900px) 2fr 1fr, 1fr" gap="base">
-            <s-stack gap="base">
-              <BasicCard p={p} />
-              <ConnectsCard p={p} form={form} />
-              <MountingCard p={p} form={form} />
-              <DevicesCard p={p} form={form} />
-              <VehiclesCard p={p} />
-              <PartsCard p={p} />
-              <s-section heading="Reason for this update">
-                <s-stack gap="base" ref={reasonRef}>
-                  <TextField
-                    label="Why are you making these changes? (required)"
-                    value={reason}
-                    onChange={onReason}
-                    placeholder="e.g. Checked the box photo: it's a C ball"
-                    error={reasonError ?? undefined}
-                    details="One reason covers every change you save together. It is saved in the history."
-                  />
-                  <s-stack direction="inline" gap="base">
-                    <s-button variant="primary" onClick={save} disabled={!form.dirty || undefined} loading={busy || undefined} data-action="update-bottom">
-                      Update
-                    </s-button>
-                    {form.dirty && (
-                      <s-button variant="tertiary" onClick={discard}>
-                        Discard changes
-                      </s-button>
-                    )}
-                  </s-stack>
-                </s-stack>
-              </s-section>
-            </s-stack>
-            <s-stack gap="base">
-              <GpsProductCard p={p} form={form} />
-              <BuilderCard p={p} form={form} />
-              <s-section heading="History">
-                <HistoryList initial={p.history} query={{ ramSku: p.sku }} />
-              </s-section>
-            </s-stack>
-          </s-grid>
-        </s-query-container>
+        <BasicCard p={p} />
+        <ConnectsCard p={p} form={form} />
+        <MountingCard p={p} form={form} />
+        <DevicesCard p={p} form={form} />
+        <VehiclesCard p={p} />
+        <PartsCard p={p} />
+        <s-section heading="Reason for this update">
+          <s-stack gap="base" ref={reasonRef}>
+            <TextField
+              label="Why are you making these changes? (required)"
+              value={reason}
+              onChange={onReason}
+              placeholder="e.g. Checked the box photo: it's a C ball"
+              error={reasonError ?? undefined}
+              details="One reason covers every change you save together. It is saved in the history."
+            />
+            {form.dirty && (
+              <s-stack direction="inline" gap="base">
+                <s-button variant="tertiary" onClick={discard}>
+                  Discard changes
+                </s-button>
+              </s-stack>
+            )}
+          </s-stack>
+        </s-section>
+      </s-stack>
+
+      <s-stack slot="aside" gap="base" data-side-column>
+        <GpsProductCard p={p} form={form} />
+        <BuilderCard p={p} form={form} />
+        <s-section heading="History">
+          <HistoryList initial={p.history} query={{ ramSku: p.sku }} />
+        </s-section>
       </s-stack>
     </s-page>
   );
