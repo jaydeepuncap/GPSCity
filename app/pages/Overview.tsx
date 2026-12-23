@@ -42,18 +42,22 @@ function Facts({ children }: { children: ReactNode }) {
   );
 }
 const FACT_COLUMNS = "@container (inline-size > 600px) 1fr 1fr 1fr 1fr, 1fr 1fr";
+/** Side by side when the container is wider than 500px, otherwise one under the other. */
+const WIDE_INLINE = "@container (inline-size > 500px) inline, block";
 
 function ImportSummary({ imp }: { imp: ImportInfo }) {
   const status = IMPORT_STATUS[imp.status] ?? { label: imp.status, tone: "neutral" as const };
   const c = imp.counts ?? {};
   return (
     <s-stack gap="base">
-      <s-stack direction="inline" gap="small" alignItems="center">
-        <s-badge tone={status.tone}>{status.label}</s-badge>
-        <s-text>
-          RAM's file from {when(imp.fileGeneratedAt)}, imported {when(imp.finishedAt ?? imp.startedAt)} ({ago(imp.finishedAt ?? imp.startedAt)}) by {who(imp.startedBy)}.
-        </s-text>
-      </s-stack>
+      <s-query-container>
+        <s-stack direction={WIDE_INLINE} gap="small" alignItems="start">
+          <s-badge tone={status.tone}>{status.label}</s-badge>
+          <s-text>
+            RAM's file from {when(imp.fileGeneratedAt)}, imported {when(imp.finishedAt ?? imp.startedAt)} ({ago(imp.finishedAt ?? imp.startedAt)}) by {who(imp.startedBy)}.
+          </s-text>
+        </s-stack>
+      </s-query-container>
       <Facts>
         <Fact label="Products" value={num(c.products ?? imp.productsTotal)} />
         <Fact label="Complete kits" value={num(c.kits)} />
@@ -98,44 +102,44 @@ export function Overview() {
           )}
 
           <s-section heading="RAM data">
-            {data.data.liveImport ? (
-              <ImportSummary imp={data.data.liveImport} />
-            ) : (
-              <s-paragraph>No RAM data is live yet. Run an import below to load RAM's products.</s-paragraph>
-            )}
-            {data.data.lastImport && data.data.lastImport.id !== data.data.liveImport?.id && (
-              <s-box paddingBlockStart="base">
+            <s-stack gap="base">
+              {data.data.liveImport ? (
+                <ImportSummary imp={data.data.liveImport} />
+              ) : (
+                <s-paragraph>No RAM data is live yet. Run an import below to load RAM's products.</s-paragraph>
+              )}
+              {data.data.lastImport && data.data.lastImport.id !== data.data.liveImport?.id && (
                 <s-banner tone={data.data.lastImport.status === "rejected" || data.data.lastImport.status === "failed" ? "critical" : "info"} heading={`Last import attempt: ${IMPORT_STATUS[data.data.lastImport.status]?.label ?? data.data.lastImport.status}, ${when(data.data.lastImport.startedAt)}`}>
                   {data.data.lastImport.problems.slice(0, 5).map((p) => (
                     <s-paragraph key={p}>{p}</s-paragraph>
                   ))}
                 </s-banner>
-              </s-box>
-            )}
-            <s-box paddingBlockStart="base">
+              )}
+              <s-divider />
               <RunImport onDone={data.reload} />
-            </s-box>
+            </s-stack>
           </s-section>
 
           <s-section heading="Product matching">
-            {data.data.matching ? (
-              <Facts>
-                <Fact label="GPS City RAM products" value={num(data.data.matching.gpsRamProducts)} />
-                <Fact label="Matched to RAM" value={num(data.data.matching.matched)} />
-                <Fact label="No RAM match" value={num(data.data.matching.unmatched)} />
-                <Fact label="RAM products GPS City sells" value={num(data.data.matching.ramSkusCarried)} />
-              </Facts>
-            ) : (
-              <s-paragraph>No products have been matched yet. Read GPS City's products from Shopify, and make sure RAM data is live.</s-paragraph>
-            )}
-            <s-box paddingBlockStart="base">
+            <s-stack gap="base">
+              {data.data.matching ? (
+                <Facts>
+                  <Fact label="GPS City RAM products" value={num(data.data.matching.gpsRamProducts)} />
+                  <Fact label="Matched to RAM" value={num(data.data.matching.matched)} />
+                  <Fact label="No RAM match" value={num(data.data.matching.unmatched)} />
+                  <Fact label="RAM products GPS City sells" value={num(data.data.matching.ramSkusCarried)} />
+                </Facts>
+              ) : (
+                <s-paragraph>No products have been matched yet. Read GPS City's products from Shopify, and make sure RAM data is live.</s-paragraph>
+              )}
+              <s-divider />
               <s-paragraph>
                 {data.data.lastProductRead
                   ? `Products last read from Shopify ${when(data.data.lastProductRead.startedAt)} (${ago(data.data.lastProductRead.startedAt)}) by ${who(data.data.lastProductRead.startedBy)}: ${data.data.lastProductRead.status === "completed" ? `${num(data.data.lastProductRead.variantsSaved)} products` : data.data.lastProductRead.status}.`
                   : "GPS City's products haven't been read from Shopify yet."}
               </s-paragraph>
               <ReadProducts onDone={data.reload} />
-            </s-box>
+            </s-stack>
           </s-section>
         </>
       )}

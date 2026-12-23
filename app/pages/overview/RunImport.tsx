@@ -60,20 +60,25 @@ export function RunImport({ onDone }: { onDone: () => void }) {
 
   return (
     <s-stack gap="base">
-      {files && (
-        <Select
-          label="RAM file to import"
-          value={chosen}
-          disabled={state.kind === "running"}
-          onChange={setChosen}
-          options={files.map((f) => ({ value: f.key, label: `${f.name} · ${bytes(f.bytes)} · uploaded ${when(f.uploadedAt)}` }))}
-        />
-      )}
-      <s-stack direction="inline" gap="base">
-        <s-button variant="primary" onClick={run} loading={state.kind === "running" || undefined} disabled={!chosen || state.kind === "running" || undefined}>
-          Run import now
-        </s-button>
-      </s-stack>
+      {/* The picker takes the room and the button lines up with it when wide; stacked when narrow. */}
+      <s-query-container>
+        <s-grid gridTemplateColumns={files ? "@container (inline-size > 500px) 1fr auto, 1fr" : "auto"} gap="base" alignItems="end" justifyItems="start">
+          {files && (
+            <s-box inlineSize="100%">
+              <Select
+                label="RAM file to import"
+                value={chosen}
+                disabled={state.kind === "running"}
+                onChange={setChosen}
+                options={files.map((f) => ({ value: f.key, label: `${f.name} · ${bytes(f.bytes)} · uploaded ${when(f.uploadedAt)}` }))}
+              />
+            </s-box>
+          )}
+          <s-button variant="primary" onClick={run} loading={state.kind === "running" || undefined} disabled={!chosen || state.kind === "running" || undefined}>
+            Run import now
+          </s-button>
+        </s-grid>
+      </s-query-container>
       {state.kind === "running" && <s-paragraph>Importing… this can take a few minutes. Yesterday's data stays live until the new file passes every check.</s-paragraph>}
       {state.kind === "error" && <s-banner tone="critical" heading="The import didn't run"><s-paragraph>{state.message}</s-paragraph></s-banner>}
       {state.kind === "done" && state.result.status === "live" && (
