@@ -88,16 +88,8 @@ export function ProductTableRow({ row, actions }: { row: ProductRow; actions: Ro
     <s-table-row accessibilityLabel={name} clickDelegate={openId} data-click-delegate={openId}>
       <s-table-cell>
         <Line>
-          {ram && row.linked.length === 0 ? (
-            // Not sold (approved): RAM's own small picture beside the RAM SKU (Shopify's placeholder until a RAM
-            // update has saved it). Rows GPS City sells show the GPS City product's picture in its own column instead.
-            <s-stack direction="inline" gap="small-200" alignItems="center">
-              <s-thumbnail src={row.ramImageUrl ?? undefined} alt={row.title ?? row.sku!} size="small-200" data-ram-thumbnail={row.ramImageUrl ? "image" : "placeholder"} />
-              <s-link id={openId} href={actions.href} data-sku={row.sku}>
-                {row.sku}
-              </s-link>
-            </s-stack>
-          ) : ram ? (
+          {/* No pictures in the table (approved): they're on the product page. */}
+          {ram ? (
             <s-link id={openId} href={actions.href} data-sku={row.sku}>
               {row.sku}
             </s-link>
@@ -251,15 +243,8 @@ function GpsProduct({ row, href }: { row: ProductRow; href: string }) {
     more > 0 ? `+ ${plural(more, "more GPS City product")}` : null,
     ...linkWarnings(row.linked),
   ].filter((l): l is string => !!l);
-  // The GPS City product's small picture beside its name (approved: in this column, not beside the RAM SKU):
-  // the first linked product that has one, else Shopify's placeholder.
-  const image = row.linked.find((l) => l.imageUrl)?.imageUrl ?? null;
-  return (
-    <s-stack direction="inline" gap="small-200" alignItems="center">
-      <s-thumbnail src={image ?? undefined} alt={first.title ?? label} size="small-200" data-thumbnail={image ? "image" : "placeholder"} />
-      <Tip href={href} text={more > 0 ? `${label} +${more}` : label} lines={lines} cell="gps" />
-    </s-stack>
-  );
+  // No picture here (approved): the GPS City product's picture is on the product page.
+  return <Tip href={href} text={more > 0 ? `${label} +${more}` : label} lines={lines} cell="gps" />;
 }
 
 /**
