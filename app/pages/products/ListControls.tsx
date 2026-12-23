@@ -1,12 +1,13 @@
-// Two small parts of the Products list, in the reference style (approved):
-// quick views above the search (like tabs, with counts), and the bar under the
-// table ("1–10 of N" with Previous / Next).
+// Two small parts of the Products list, in the Uncap Quote app's list style
+// (approved): underline tabs with counts at the top of the card, and the bar
+// under the table ("1–10 of N" with ‹ Previous / Next ›).
 //
-// Shopify's App Home web components v2.0 have no tabs component, so the quick
-// views are clickable chips (s-clickable-chip, "Interactive filters"). Each one
-// sets the same filters as "Add filter" does, so the address, the chips under
-// the search and the export all follow it.
+// Shopify's App Home web components v2.0 have no tabs component, so the tabs
+// are the app's own buttons (light DOM, styled here, as the Quote app does).
+// Each one sets the same filters as "Filter" does, so the address, the chips
+// under the search and the export all follow it.
 
+import type { CSSProperties } from "react";
 import { num } from "../../lib/format";
 import { GROUP_ORDER, NO_GROUPS } from "./labels";
 import type { Filter, GroupChoices } from "./types";
@@ -32,31 +33,53 @@ function isView(groups: GroupChoices, view: View): boolean {
   });
 }
 
+const TAB_BAR: CSSProperties = { display: "flex", gap: 24, padding: "0 16px", borderBottom: "1px solid #E3E3E3", overflowX: "auto", scrollbarWidth: "none" };
+const tabStyle = (on: boolean): CSSProperties => ({
+  appearance: "none",
+  background: "none",
+  border: "none",
+  cursor: "pointer",
+  padding: "12px 2px",
+  marginBottom: -1,
+  borderBottom: `2px solid ${on ? "#1A1A1A" : "transparent"}`,
+  display: "inline-flex",
+  alignItems: "center",
+  flexShrink: 0,
+  whiteSpace: "nowrap",
+  gap: 6,
+  fontFamily: "inherit",
+  fontSize: 13,
+  fontWeight: on ? 600 : 500,
+  color: on ? "#1A1A1A" : "#616161",
+});
+
 export function QuickViews({ groups, counts, onChange }: { groups: GroupChoices; counts: Record<Filter, number> | null; onChange: (g: GroupChoices) => void }) {
   return (
-    <s-stack direction="inline" gap="small-200" data-quick-views>
+    <div style={TAB_BAR} data-quick-views>
       {QUICK_VIEWS.map((v) => {
         const on = isView(groups, v);
         const count = counts ? num(counts[v.filter]) : null;
         return (
-          <s-clickable-chip
+          <button
             key={v.filter}
-            color={on ? "strong" : "base"}
-            accessibilityLabel={`${v.label}${count !== null ? `, ${count} products` : ""}${on ? ", selected" : ""}`}
+            type="button"
+            style={tabStyle(on)}
+            aria-pressed={on}
+            aria-label={`${v.label}${count !== null ? `, ${count} products` : ""}`}
             onClick={() => !on && onChange(v.groups)}
             data-view={v.filter}
             data-selected={on ? "true" : undefined}
           >
-            {on && <s-icon slot="graphic" type="check" />}
-            {count !== null ? `${v.label} ${count}` : v.label}
-          </s-clickable-chip>
+            <span>{v.label}</span>
+            {count !== null && <span style={{ color: "#8A8A8A", fontWeight: 500 }}>{count}</span>}
+          </button>
         );
       })}
-    </s-stack>
+    </div>
   );
 }
 
-/** "1–10 of 4,423" with Previous / Next (Shopify's buttons), under the table. */
+/** A thin line, then "1–10 of 4,423" in grey with ‹ Previous / Next › (Shopify's buttons), under the table. */
 export function PageBar({
   page,
   pageSize,
@@ -77,18 +100,24 @@ export function PageBar({
   const hasPrevious = page > 1;
   const hasNext = to < total;
   return (
-    <s-box padding="base" data-page-bar>
-      <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="center">
-        <s-text>{`${num(from)}–${num(to)} of ${num(total)}`}</s-text>
-        <s-stack direction="inline" gap="small-200">
-          <s-button icon="chevron-left" accessibilityLabel="Previous page" disabled={disabled || !hasPrevious || undefined} onClick={onPrevious} data-action="previous">
-            Previous
-          </s-button>
-          <s-button accessibilityLabel="Next page" disabled={disabled || !hasNext || undefined} onClick={onNext} data-action="next">
-            Next
-          </s-button>
-        </s-stack>
-      </s-grid>
-    </s-box>
+    <>
+      <s-divider />
+      <s-box padding="base" data-page-bar>
+        <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="center">
+          <s-text color="subdued">{`${num(from)}–${num(to)} of ${num(total)}`}</s-text>
+          <s-stack direction="inline" gap="small-300">
+            <s-button icon="chevron-left" accessibilityLabel="Previous page" disabled={disabled || !hasPrevious || undefined} onClick={onPrevious} data-action="previous">
+              Previous
+            </s-button>
+            <s-button accessibilityLabel="Next page" disabled={disabled || !hasNext || undefined} onClick={onNext} data-action="next">
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                Next
+                <s-icon type="chevron-right" />
+              </span>
+            </s-button>
+          </s-stack>
+        </s-grid>
+      </s-box>
+    </>
   );
 }

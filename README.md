@@ -237,11 +237,12 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   smaller kit, and kits the Builder puts together with it (`engine/rank.ts`). Other
   parts that RAM lists as built with it (e.g. RAM-103U for RAM-202U) are **not**
   hidden; the warning names them. Parts can be hidden, not pinned.
-- **List page (R.2):** quick views above the search (All, Kits, Parts, GPS City only,
-  Link problems, Hidden, with counts; each sets the same filters as "Add filter"),
-  search, "Add filter" (the three groups, with counts and removable chips), 10 rows a
-  page with "1–10 of N" and Previous / Next, and Export / Run RAM update / Read
-  products from Shopify at the top. Each row is one line (`products/ProductRows.tsx`):
+- **List page (R.2):** one card in the Uncap Quote app's list style: underline tabs
+  (All, Kits, Parts, GPS City only, Link problems, Hidden, with counts; each sets the
+  same filters as "Filter"), then search · Filter (the three groups, with counts and
+  removable chips; "Filter (N)" when N are chosen) · Export, the table (a click on a
+  row opens the product's page: `s-table-row` clickDelegate), and "1–10 of N" with
+  ‹ Previous / Next ›. Run RAM update / Read products from Shopify are at the top. Each row is one line (`products/ProductRows.tsx`):
   the longer details (full description, hole patterns and mounting, every place,
   the GPS City product and any link problem) are in Shopify's tooltips, which open
   with a mouse only; each sits on a link to the product's page, so a tap on a phone

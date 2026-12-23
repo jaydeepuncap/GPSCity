@@ -10,8 +10,14 @@
 // link to the product's page: on a phone, tapping it opens the page with every
 // detail. Problems and hides stay visible as badges, never only in a tooltip
 // (Tooltip best practices: "Never hide essential information, errors ...").
+//
+// A click anywhere on a row opens the product's page (Uncap Quote app list
+// style), through Shopify's s-table-row clickDelegate: the click goes to the
+// row's SKU link (or, for a GPS City only row, its View button). Every link in
+// a row goes to that same page; Hide and Show stop the click there so the row
+// doesn't also open the page.
 
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { AVAILABILITY, HOW_LINKED, ballText, hiddenText, linkWarnings, locationText, plural, shorten } from "./labels";
 import type { ProductRow } from "./types";
 
@@ -77,12 +83,13 @@ export function ProductTableRow({ row, actions }: { row: ProductRow; actions: Ro
   const name = ram ? row.sku! : row.title ?? "this GPS City product";
   const viewTip = `tip-${useId().replace(/:/g, "")}`;
   const hideTip = `tip-${useId().replace(/:/g, "")}`;
+  const openId = `open-${useId().replace(/:/g, "")}`;
   return (
-    <s-table-row accessibilityLabel={name}>
+    <s-table-row accessibilityLabel={name} clickDelegate={openId} data-click-delegate={openId}>
       <s-table-cell>
         <Line>
           {ram ? (
-            <s-link href={actions.href} data-sku={row.sku}>
+            <s-link id={openId} href={actions.href} data-sku={row.sku}>
               {row.sku}
             </s-link>
           ) : (
@@ -123,22 +130,61 @@ export function ProductTableRow({ row, actions }: { row: ProductRow; actions: Ro
       </s-table-cell>
       <s-table-cell>
         <s-stack direction="inline" gap="small-300" data-actions={name}>
-          <s-button icon="view" accessibilityLabel={`View ${name}`} href={actions.href} interestFor={viewTip} data-action="view" />
+          <s-button id={ram ? undefined : openId} icon="view" accessibilityLabel={`View ${name}`} href={actions.href} interestFor={viewTip} data-action="view" />
           <s-tooltip id={viewTip}>View</s-tooltip>
           {ram &&
             (row.hidden?.everywhere ? (
-              <s-button accessibilityLabel={`Show ${name} in the Builder again`} onClick={actions.onShow} data-action="show">
+              <RowButton accessibilityLabel={`Show ${name} in the Builder again`} onPress={actions.onShow} action="show">
                 Show
-              </s-button>
+              </RowButton>
             ) : (
               <>
-                <s-button icon="hide" tone="critical" accessibilityLabel={`Hide ${name} from the Builder`} onClick={actions.onHide} interestFor={hideTip} data-action="hide" />
+                <RowButton icon="hide" tone="critical" accessibilityLabel={`Hide ${name} from the Builder`} onPress={actions.onHide} interestFor={hideTip} action="hide" />
                 <s-tooltip id={hideTip}>Hide from the Builder</s-tooltip>
               </>
             ))}
         </s-stack>
       </s-table-cell>
     </s-table-row>
+  );
+}
+
+/**
+ * A row button that does its own thing (Hide, Show) without the row's click
+ * also opening the product's page: its click is handled on the button and
+ * stopped there (React's own onClick runs at the page root, after the row).
+ */
+function RowButton({
+  onPress,
+  action,
+  children,
+  ...attrs
+}: {
+  onPress: () => void;
+  action: string;
+  children?: ReactNode;
+  icon?: string;
+  tone?: string;
+  accessibilityLabel: string;
+  interestFor?: string;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  const latest = useRef(onPress);
+  latest.current = onPress;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const handler = (e: Event) => {
+      e.stopPropagation();
+      latest.current();
+    };
+    el.addEventListener("click", handler);
+    return () => el.removeEventListener("click", handler);
+  }, []);
+  return (
+    <s-button ref={ref} {...attrs} data-action={action}>
+      {children}
+    </s-button>
   );
 }
 

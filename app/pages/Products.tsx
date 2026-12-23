@@ -36,11 +36,11 @@ function readGroups(params: URLSearchParams): GroupChoices {
 
 /**
  * Products (R.2, approved design): one list of every RAM product plus GPS
- * City's RAM products with no RAM match. Quick views (All, Kits, Parts, ...),
- * search, "Add filter" (three groups, removable chips), 10 rows a page with
- * "1–10 of N" and Previous / Next, View and Hide (or Show) on each row, and
- * Export / Run RAM update / Read products from Shopify at the top. View opens
- * the product's own page (R.3).
+ * City's RAM products with no RAM match, in the Uncap Quote app's list style:
+ * one card with underline tabs (All, Kits, Parts, ...), then search · Filter
+ * (three groups, removable chips) · Export, the table (a click on a row opens
+ * the product's page, R.3), and "1–10 of N" with ‹ Previous / Next ›. Run RAM
+ * update / Read products from Shopify are at the top of the page.
  *
  * The address keeps the search, filters and page (?q=&type=&gps=&attention=&page=),
  * so refresh, Back and shared links keep your place; the product page's
@@ -48,7 +48,7 @@ function readGroups(params: URLSearchParams): GroupChoices {
  * new filters, and old ?view= links open the product's page.
  *
  * Shopify's App Home web components v2.0: s-page (primary-action /
- * secondary-actions slots), s-table (filters slot), s-popover, s-choice-list,
+ * secondary-actions slots), s-table (clickDelegate rows), s-popover, s-choice-list,
  * s-clickable-chip, s-tooltip, s-modal.
  */
 export function Products() {
@@ -179,7 +179,6 @@ export function Products() {
       <s-button slot="primary-action" icon="import" onClick={() => openDialog({ kind: "shopify" })} data-action="shopify">
         Read products from Shopify
       </s-button>
-      <ExportButton slot="secondary-actions" query={filterQuery} onMessage={notify} />
       <s-button slot="secondary-actions" icon="refresh" onClick={() => openDialog({ kind: "ram" })} data-action="ram">
         Run RAM update
       </s-button>
@@ -201,23 +200,28 @@ export function Products() {
             <s-paragraph>Use “Run RAM update” first. GPS City products with no RAM match are still listed below.</s-paragraph>
           </s-banner>
         )}
+        {/* One card, in the Uncap Quote app's list style: tabs, then search · Filter · Export,
+            then the chosen filters, the table and the page bar. */}
         <s-section padding="none" accessibilityLabel="Products">
-          <ProductTable
-            loading={loading}
-            filters={
-              <s-stack gap="small">
-                <QuickViews groups={groups} counts={data?.counts ?? null} onChange={(g) => go({ groups: g })} />
-                <s-stack direction="inline" gap="small" alignItems="center">
-                  <s-box inlineSize="fill">
-                    <SearchField value={text} onChange={setText} />
-                  </s-box>
-                  <FilterButton groups={groups} counts={data?.choiceCounts ?? null} onChange={(g) => go({ groups: g })} />
-                </s-stack>
-                <FilterChips groups={groups} onChange={(g) => go({ groups: g })} onClearAll={() => go({ groups: NO_GROUPS, q: "" })} />
-                {!data && <s-text color="subdued">{error ? "Couldn't load the products." : "Loading…"}</s-text>}
-              </s-stack>
-            }
-          >
+          <QuickViews groups={groups} counts={data?.counts ?? null} onChange={(g) => go({ groups: g })} />
+          <s-box padding="base">
+            <s-grid gridTemplateColumns="1fr auto auto" gap="small-300" alignItems="center">
+              <SearchField value={text} onChange={setText} />
+              <FilterButton groups={groups} counts={data?.choiceCounts ?? null} onChange={(g) => go({ groups: g })} />
+              <ExportButton query={filterQuery} onMessage={notify} />
+            </s-grid>
+          </s-box>
+          {anyFilter && (
+            <s-box paddingInline="base" paddingBlockEnd="small-300">
+              <FilterChips groups={groups} onChange={(g) => go({ groups: g })} onClearAll={() => go({ groups: NO_GROUPS, q: "" })} />
+            </s-box>
+          )}
+          {!data && (
+            <s-box paddingInline="base" paddingBlockEnd="base">
+              <s-text color="subdued">{error ? "Couldn't load the products." : "Loading…"}</s-text>
+            </s-box>
+          )}
+          <ProductTable loading={loading}>
             {/* After a failed request, don't leave the old rows on screen as if they were current. */}
             {data &&
               !error &&
@@ -378,10 +382,9 @@ function useProductList(query: string) {
 }
 
 /** Shopify's s-table (paging is the bar below it: "1–10 of N" with Previous / Next). */
-function ProductTable({ loading, filters, children }: { loading: boolean; filters: ReactNode; children: ReactNode }) {
+function ProductTable({ loading, children }: { loading: boolean; children: ReactNode }) {
   return (
     <s-table loading={loading || undefined}>
-      <div slot="filters">{filters}</div>
       <ProductTableHeader />
       <s-table-body>{children}</s-table-body>
     </s-table>

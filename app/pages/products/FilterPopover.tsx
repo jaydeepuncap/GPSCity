@@ -1,4 +1,5 @@
-// "Add filter" (R.2, approved design): a pop-over with three groups of
+// "Filter" (R.2, approved design; called "Filter", with the number chosen, in the
+// Uncap Quote app's list style): a pop-over with three groups of
 // choices, each with its count, and removable chips for what is chosen.
 // Same group = any of the choices; different groups = all of them.
 //
@@ -14,10 +15,11 @@ import type { FilterGroup, GroupChoices, ProductList } from "./types";
 const POPOVER_ID = "product-filters";
 
 export function FilterButton({ groups, counts, onChange }: { groups: GroupChoices; counts: ProductList["choiceCounts"] | null; onChange: (next: GroupChoices) => void }) {
+  const chosen = GROUP_ORDER.reduce((n, g) => n + groups[g].length, 0);
   return (
     <>
-      <s-button icon="filter" commandFor={POPOVER_ID}>
-        Add filter
+      <s-button icon="filter" commandFor={POPOVER_ID} data-action="filter">
+        {chosen ? `Filter (${chosen})` : "Filter"}
       </s-button>
       <s-popover id={POPOVER_ID}>
         <s-box padding="base">
