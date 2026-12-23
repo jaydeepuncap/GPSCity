@@ -5,7 +5,6 @@ import { ErrorState, OutsideAdmin } from "../components/states";
 import Modal from "../components/ui/modal";
 import { apiGet, apiSend, inShopifyAdmin, toast } from "../lib/api";
 import { hideModal, showModal } from "../lib/modal";
-import { num, when } from "../lib/format";
 import { ReadProducts } from "./overview/ReadProducts";
 import { RunImport } from "./overview/RunImport";
 import { ExportButton } from "./products/ExportButton";
@@ -184,7 +183,6 @@ export function Products() {
         Run RAM update
       </s-button>
       <s-stack gap="base">
-        {data && <DataDates data={data} />}
         {notice && (
           <s-banner tone={notice.isError ? "critical" : "success"} data-notice>
             <s-stack direction="inline" gap="base" alignItems="center">
@@ -309,37 +307,6 @@ export function Products() {
 /** The id of each pop-up window (s-modal). */
 const MODAL_IDS = { ram: "run-ram-update", shopify: "read-products", hide: "hide-product", show: "show-product" } as const;
 
-
-/** "RAM data from … · GPS City products read …", and the matching summary (from the old Product matching screen). */
-function DataDates({ data }: { data: ProductList }) {
-  const ramDate = data.ramDataFrom ? when(data.ramDataFrom.fileGeneratedAt ?? data.ramDataFrom.liveSince) : null;
-  const m = data.matching;
-  return (
-    <s-stack gap="small-300">
-      <s-text color="subdued">
-        {[
-          `${num(data.totals.ramProducts)} RAM products`,
-          `${num(data.totals.gpsOnly)} GPS City products with no RAM match`,
-          ramDate ? `RAM data from ${ramDate}` : null,
-          data.gpsProductsReadAt ? `GPS City products read ${when(data.gpsProductsReadAt)}` : "GPS City products not read yet",
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      </s-text>
-      {m && (
-        <s-text color="subdued">
-          {[
-            `Matching: ${num(m.matched)} of GPS City's ${num(m.gpsRamProducts)} RAM products are linked to RAM (${num(m.byMethod.mpn)} by MPN, ${num(m.byMethod.barcode)} by barcode, ${num(m.byMethod.manual)} chosen by staff)`,
-            m.ramSkusLinkedTwice ? `${num(m.ramSkusLinkedTwice)} RAM product${m.ramSkusLinkedTwice === 1 ? " is" : "s are"} linked to two GPS City products` : null,
-            m.computedAt ? `checked ${when(m.computedAt)}` : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </s-text>
-      )}
-    </s-stack>
-  );
-}
 
 /**
  * Loads one page of the list. Keeps showing the current page while the next

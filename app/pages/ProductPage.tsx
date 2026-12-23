@@ -241,9 +241,13 @@ function ProductEditor({ p, notice, onCloseNotice, onSaved }: { p: RamProductDet
 
       <s-stack slot="aside" gap="base" data-side-column>
         <BuilderCard p={p} form={form} />
-        <s-section heading="History">
-          <HistoryList initial={p.history} query={{ ramSku: p.sku }} />
-        </s-section>
+        {/* History in its own card at the bottom of the right column (approved: like the Uncap Quote app's Activity). */}
+        <s-box padding="base" background="base" border="base" borderRadius="large" data-history-card>
+          <s-stack gap="base">
+            <s-heading>History</s-heading>
+            <HistoryList initial={p.history} query={{ ramSku: p.sku }} />
+          </s-stack>
+        </s-box>
       </s-stack>
     </s-page>
   );

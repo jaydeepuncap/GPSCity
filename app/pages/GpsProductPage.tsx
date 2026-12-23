@@ -175,9 +175,13 @@ export function GpsProductPage() {
       </s-section>
 
       <s-stack slot="aside" gap="base" data-side-column>
-        <s-section heading="History">
-          <HistoryList initial={history} query={{ variantId }} />
-        </s-section>
+        {/* History in its own card at the bottom of the right column (approved: like the Uncap Quote app's Activity). */}
+        <s-box padding="base" background="base" border="base" borderRadius="large" data-history-card>
+          <s-stack gap="base">
+            <s-heading>History</s-heading>
+            <HistoryList initial={history} query={{ variantId }} />
+          </s-stack>
+        </s-box>
       </s-stack>
     </s-page>
   );

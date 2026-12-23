@@ -198,6 +198,9 @@ storage, and point local tests at them by file path.
 
 One screen, **Products**, replaced "Part data" and "Product matching" (their old
 addresses `/parts` and `/matching` open Products). "Imports" is now **RAM updates**.
+The Products screen has no summary lines above its card: RAM product counts, the
+RAM data date, when GPS City products were read and the matching figures are on
+**Overview** (the list API still returns them).
 
 ```
 ram_products (one row per RAM SKU ever seen, never deleted)
@@ -286,7 +289,12 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   own bordered box (`FieldBox` in `product/ChipField.tsx`), never a box in a box;
   and vehicles show one bordered box per brand.
   Kit parts and "Listed as a part of" are bordered rows (SKU link, title,
-  role); History reads like Shopify's timeline (the change, then "date · who").
+  role); History is its own card at the bottom of the side column, like the Uncap
+  Quote app's Activity: a coloured dot per change (staff, RAM update, Shopify,
+  removed) joined by a grey line, the change, then "date · who"; 5 at a time with
+  "View 5 more". How a GPS City product was linked isn't repeated in the top card
+  (it's in History), and "Hidden everywhere: reason (who, when)" is in a tooltip
+  on an ⓘ button beside the Builder switch.
   The GPS-City-only page has the same frame: "GPS City only" beside the heading,
   the same top card (its own Shopify picture or the placeholder, bold title, SKU
   chip, Open in Shopify and Link to a RAM product at the right end; under a

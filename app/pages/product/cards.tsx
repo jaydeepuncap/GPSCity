@@ -2,7 +2,7 @@
 // Connects, Mounting, Devices it fits, Builder, and Kit parts / Listed as a part of.
 // Every editable value is part of ONE form, saved with one reason (useProductForm).
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Select } from "../../components/Select";
 import { TextField } from "../../components/TextField";
 import { num, when, who } from "../../lib/format";
@@ -399,15 +399,23 @@ export function BuilderCard({ p, form }: { p: RamProductDetail; form: ProductFor
   const deviceHides = p.pinsHides.filter((x) => x.action === "hide" && x.device);
   const everywhere = p.pinsHides.find((x) => x.action === "hide" && !x.device);
   const pins = p.pinsHides.filter((x) => x.action === "pin");
+  const hiddenTip = `tip-${useId().replace(/:/g, "")}`;
   return (
     <s-section heading="Builder">
       <s-stack gap="base">
-        <Switch label="Show in the Builder" checked={v.show} onChange={(x) => form.set("show", x)} />
-        {!form.initial.show && everywhere && v.show === false && (
-          <s-text color="subdued">
-            Hidden everywhere{everywhere.reason ? `: ${everywhere.reason}` : ""} ({who(everywhere.by)}, {when(everywhere.at)}).
-          </s-text>
-        )}
+        {/* Why it's hidden: in Shopify's tooltip on an ⓘ button beside the switch (approved). Tooltips open
+            with a mouse only; on a phone the same facts are in History. */}
+        <s-stack direction="inline" gap="small-200" alignItems="center">
+          <Switch label="Show in the Builder" checked={v.show} onChange={(x) => form.set("show", x)} />
+          {!form.initial.show && everywhere && v.show === false && (
+            <>
+              <s-button icon="info" variant="tertiary" accessibilityLabel="Why it's hidden" interestFor={hiddenTip} data-action="why-hidden" />
+              <s-tooltip id={hiddenTip} data-tip="hidden">
+                Hidden everywhere{everywhere.reason ? `: ${everywhere.reason}` : ""} ({who(everywhere.by)}, {when(everywhere.at)}).
+              </s-tooltip>
+            </>
+          )}
+        </s-stack>
         {willHide && (
           <s-banner tone="warning" heading={p.isKit ? "This kit will be hidden everywhere" : "Hiding a part also hides its kits"} data-hide-warning>
             <s-paragraph>

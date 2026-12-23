@@ -8,9 +8,8 @@
 
 import { useState, type ReactNode } from "react";
 import { hasResourcePicker, pickVariant } from "../../lib/api";
-import { when, who } from "../../lib/format";
 import { useApi } from "../../lib/useApi";
-import { AVAILABILITY, HOW_LINKED, linkWarnings } from "../products/labels";
+import { AVAILABILITY, linkWarnings } from "../products/labels";
 import type { LinkedDetail, RamProductDetail } from "../products/types";
 import type { ProductForm } from "./useProductForm";
 
@@ -116,11 +115,14 @@ export function ProductHeaderCard({ p, form, badges }: { p: RamProductDetail; fo
   );
 }
 
-/** One linked GPS City product: its picture on the left, its details beside it (when it's the only one, its buttons are in the top row). */
+/**
+ * One linked GPS City product: its picture on the left, its details beside it
+ * (when it's the only one, its buttons are in the top row). How it was linked
+ * isn't repeated here (approved): it's in History and the list's tooltip.
+ */
 function Linked({ g, openHere }: { g: LinkedDetail; openHere: boolean }) {
   const warnings = linkWarnings([g]);
   const avail = g.availability ? AVAILABILITY[g.availability.trim().toLowerCase() as keyof typeof AVAILABILITY] : null;
-  const how = g.manual ? `chosen by staff (${who(g.manual.by)}, ${when(g.manual.at)}${g.manual.reason ? `: ${g.manual.reason}` : ""})` : g.method ? HOW_LINKED[g.method] ?? g.method : null;
   const hasBadges = !!avail || !!g.status || g.availableForSale === false;
   return (
     <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="start" data-linked={g.variantId}>
@@ -137,7 +139,6 @@ function Linked({ g, openHere }: { g: LinkedDetail; openHere: boolean }) {
             </s-stack>
           )}
         </s-stack>
-        {how && <s-text color="subdued">Linked {how}.</s-text>}
         {warnings.length > 0 && (
           <s-stack direction="inline" gap="small-300">
             {warnings.map((w) => (
