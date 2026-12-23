@@ -120,7 +120,7 @@ const FIELD_AND_FACT = "@container (inline-size > 500px) 1fr 1fr, 1fr";
  */
 export function FactTile({ label, children, note, name }: { label: string; children: ReactNode; note?: string; name: string }) {
   return (
-    <s-box padding="base" border="base" borderRadius="large" data-fact={name}>
+    <s-box padding="small" paddingInline="base" border="base" borderRadius="large" data-fact={name}>
       <s-stack gap="small-300">
         <s-text color="subdued">{label}</s-text>
         {children}
@@ -134,16 +134,14 @@ export function FactTile({ label, children, note, name }: { label: string; child
 const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { dateStyle: "medium" });
 
 export function BasicCard({ p }: { p: RamProductDetail }) {
+  // Facts shown nowhere else on the page (approved): the SKU is the page's
+  // heading, the title the line under it, the type the badge beside the heading,
+  // and the mounting method and arm length are tiles in Mounting and Connects.
   const rows: Array<[string, string]> = [
-    ["RAM SKU", p.sku],
-    ["RAM title", p.title],
-    ["Type", p.isKit ? "Complete kit" : roleText(p.roles)],
     ["Barcode (UPC)", p.barcode ?? "—"],
     ["In RAM's data", p.firstSeenAt ? `Yes, since ${day(p.firstSeenAt)}` : "Yes"],
     ["Last RAM update", p.ramDataAt ? day(p.ramDataAt) : "—"],
     ["RAM group", p.solutionType ?? "—"],
-    ["Mounting method", p.mountMethods.join(", ") || "Not given"],
-    ["Arm length", p.armLength ?? "—"],
     ["Sold by GPS City", p.soldByGpsCity ? "Yes" : "No"],
   ];
   return (
@@ -156,14 +154,12 @@ export function BasicCard({ p }: { p: RamProductDetail }) {
       <s-stack gap="base">
         {/* Fact tiles, like the Overview page: 3 across on a wide card, 2 on a narrow one. */}
         <s-query-container>
-          <s-grid gridTemplateColumns={FACT_COLUMNS} gap="small">
+          {/* Each tile only as tall as its own text (alignItems start). */}
+          <s-grid gridTemplateColumns={FACT_COLUMNS} gap="small" alignItems="start">
             {rows.map(([k, v]) => (
-              <s-box key={k} padding="base" border="base" borderRadius="large" blockSize="100%" data-fact={k}>
-                <s-stack gap="small-300">
-                  <s-text color="subdued">{k}</s-text>
-                  <s-text fontWeight="semibold">{v}</s-text>
-                </s-stack>
-              </s-box>
+              <FactTile key={k} label={k} name={k}>
+                <s-text fontWeight="semibold">{v}</s-text>
+              </FactTile>
             ))}
           </s-grid>
         </s-query-container>
@@ -342,7 +338,7 @@ export function DevicesCard({ p, form }: { p: RamProductDetail; form: ProductFor
         )}
         <RamSays form={form} field="devices" />
         <s-stack gap="small-200">
-          <s-text type="strong">Add a device</s-text>
+          <s-heading>Add a device</s-heading>
           <DevicePicker
             onList={v.devices}
             onAdd={(d) =>

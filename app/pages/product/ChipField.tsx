@@ -22,7 +22,8 @@ export function ChipField({
 }) {
   return (
     <s-stack gap="small-200">
-      <s-text type="strong">{label}</s-text>
+      {/* The field's name as a small heading, above its chips and Add box. */}
+      <s-heading>{label}</s-heading>
       <s-stack direction="inline" gap="small-200" data-field={name}>
         {chips.length === 0 && <s-text color="subdued">{empty}</s-text>}
         {chips.map((c, i) => (

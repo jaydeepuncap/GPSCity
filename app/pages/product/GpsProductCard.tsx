@@ -33,7 +33,19 @@ export function GpsProductCard({ p, form }: { p: RamProductDetail; form: Product
   };
 
   return (
-    <s-section heading="GPS City product">
+    <s-section heading="GPS City product" subheading={`Only products from a RAM vendor (${vendors.join(", ")}) are shown. A new product must be read from Shopify first.`}>
+      {/* The card's own actions in its header (Section best practices: accessory takes actions, two at most). */}
+      <s-button slot="accessory" onClick={select} disabled={!hasResourcePicker() || undefined} data-action="select-product">
+        Select product
+      </s-button>
+      {link.kind === "keep" && p.gpsCity.length > 0 && (
+        <s-button slot="accessory" icon="delete" tone="critical" accessibilityLabel="Remove the link to the GPS City product" onClick={() => form.set("link", { kind: "remove" })} data-action="remove-link" />
+      )}
+      {link.kind !== "keep" && (
+        <s-button slot="accessory" variant="tertiary" onClick={() => form.set("link", { kind: "keep" })} data-action="keep-link">
+          Keep the current link
+        </s-button>
+      )}
       <s-stack gap="base">
         {link.kind === "keep" &&
           (p.gpsCity.length ? (
@@ -60,21 +72,7 @@ export function GpsProductCard({ p, form }: { p: RamProductDetail; form: Product
             <s-paragraph>{error}</s-paragraph>
           </s-banner>
         )}
-        <s-stack direction="inline" gap="small">
-          <s-button onClick={select} disabled={!hasResourcePicker() || undefined} data-action="select-product">
-            Select product
-          </s-button>
-          {link.kind === "keep" && p.gpsCity.length > 0 && (
-            <s-button icon="delete" tone="critical" accessibilityLabel="Remove the link to the GPS City product" onClick={() => form.set("link", { kind: "remove" })} data-action="remove-link" />
-          )}
-          {link.kind !== "keep" && (
-            <s-button variant="tertiary" onClick={() => form.set("link", { kind: "keep" })} data-action="keep-link">
-              Keep the current link
-            </s-button>
-          )}
-        </s-stack>
         {!hasResourcePicker() && <s-text color="subdued">Shopify's product picker opens only inside the Shopify admin.</s-text>}
-        <s-text color="subdued">Only products from a RAM vendor ({vendors.join(", ")}) are shown. A new product must be read from Shopify first.</s-text>
       </s-stack>
     </s-section>
   );

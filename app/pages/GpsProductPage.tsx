@@ -85,7 +85,7 @@ export function GpsProductPage() {
           <s-text type="strong">{g.title ?? g.handle}</s-text>
           {/* Fact tiles, like the RAM product page's Basic information: 3 across on a wide card, 2 on a narrow one. */}
           <s-query-container>
-            <s-grid gridTemplateColumns="@container (inline-size > 560px) 1fr 1fr 1fr, 1fr 1fr" gap="small">
+            <s-grid gridTemplateColumns="@container (inline-size > 560px) 1fr 1fr 1fr, 1fr 1fr" gap="small" alignItems="start">
               {facts.map(([k, v]) => (
                 <FactTile key={k} label={k} name={k}>
                   <s-text fontWeight="semibold">{v}</s-text>

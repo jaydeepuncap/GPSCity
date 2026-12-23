@@ -263,7 +263,10 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   RAM vendors only; or remove the link), Builder (show/hide switch; hiding a part
   warns how many kits it also hides) and History. Layout: the type badge beside the
   SKU in the title bar, Basic information as fact tiles, and GPS City product,
-  Builder and History in Shopify's side column (`s-page` aside slot). In the editing
+  Builder and History in Shopify's side column (`s-page` aside slot). Basic
+  information shows only facts found nowhere else on the page (barcode, in RAM's
+  data since, last RAM update, RAM group, sold by GPS City); GPS City product's
+  Select product / remove link are in its header (section accessory). In the editing
   cards, values from RAM that can't be changed (arm length, mounting method, device
   type) are bordered tiles, add rows keep the box and Add together (stacked on a
   narrow card, `product/layout.ts`), and vehicles show one bordered box per brand.
