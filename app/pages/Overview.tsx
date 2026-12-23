@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ErrorState, Loading, OutsideAdmin } from "../components/states";
 import type { ShopResponse } from "../lib/api";
 import { ago, IMPORT_STATUS, num, when, who } from "../lib/format";
@@ -14,14 +15,33 @@ const SCREEN_PATH: Record<string, { href: string; label: string }> = {
 };
 const TONE: Record<AttentionItem["level"], "critical" | "warning" | "info"> = { critical: "critical", warning: "warning", info: "info" };
 
+/** One number box: the label small and grey on top, the number below. Same height across a row. */
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <s-box padding="base" background="subdued" borderRadius="base">
-      <s-text color="subdued">{label}</s-text>
-      <s-heading>{value}</s-heading>
+    <s-box padding="base" border="base" borderRadius="base" blockSize="100%" data-fact={label}>
+      <s-stack gap="small-200">
+        <s-text color="subdued">{label}</s-text>
+        <s-heading>{value}</s-heading>
+      </s-stack>
     </s-box>
   );
 }
+
+/**
+ * Four number boxes: 4 across when the section is wider than 600px, otherwise
+ * 2 across (Polaris responsive value, one container query:
+ * https://shopify.dev/docs/api/polaris/using-polaris-web-components#responsive-values).
+ */
+function Facts({ children }: { children: ReactNode }) {
+  return (
+    <s-query-container>
+      <s-grid gridTemplateColumns={FACT_COLUMNS} gap="base">
+        {children}
+      </s-grid>
+    </s-query-container>
+  );
+}
+const FACT_COLUMNS = "@container (inline-size > 600px) 1fr 1fr 1fr 1fr, 1fr 1fr";
 
 function ImportSummary({ imp }: { imp: ImportInfo }) {
   const status = IMPORT_STATUS[imp.status] ?? { label: imp.status, tone: "neutral" as const };
@@ -34,12 +54,12 @@ function ImportSummary({ imp }: { imp: ImportInfo }) {
           RAM's file from {when(imp.fileGeneratedAt)}, imported {when(imp.finishedAt ?? imp.startedAt)} ({ago(imp.finishedAt ?? imp.startedAt)}) by {who(imp.startedBy)}.
         </s-text>
       </s-stack>
-      <s-grid gridTemplateColumns="repeat(4, 1fr)" gap="base">
+      <Facts>
         <Fact label="Products" value={num(c.products ?? imp.productsTotal)} />
         <Fact label="Complete kits" value={num(c.kits)} />
         <Fact label="Kits with parts listed" value={num(c.kitsWithParts)} />
         <Fact label="Devices" value={num(c.devices)} />
-      </s-grid>
+      </Facts>
       <s-text color="subdued">
         Since the previous import: {num(imp.added)} added, {num(imp.changed)} changed, {num(imp.removed)} removed.
         {imp.warningsCount ? ` ${num(imp.warningsCount)} small data oddities noted.` : ""}
@@ -99,12 +119,12 @@ export function Overview() {
 
           <s-section heading="Product matching">
             {data.data.matching ? (
-              <s-grid gridTemplateColumns="repeat(4, 1fr)" gap="base">
+              <Facts>
                 <Fact label="GPS City RAM products" value={num(data.data.matching.gpsRamProducts)} />
                 <Fact label="Matched to RAM" value={num(data.data.matching.matched)} />
                 <Fact label="No RAM match" value={num(data.data.matching.unmatched)} />
                 <Fact label="RAM products GPS City sells" value={num(data.data.matching.ramSkusCarried)} />
-              </s-grid>
+              </Facts>
             ) : (
               <s-paragraph>No products have been matched yet. Read GPS City's products from Shopify, and make sure RAM data is live.</s-paragraph>
             )}
