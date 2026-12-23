@@ -262,23 +262,23 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   understands years), Kit parts, GPS City product (Shopify's product picker,
   RAM vendors only; or remove the link), Builder (show/hide switch; hiding a part
   warns how many kits it also hides) and History. Layout: the type badge beside the
-  SKU in the title bar; the product as one row in a card (thumbnail of the linked
-  GPS City product's Shopify image or the placeholder, bold title, SKU chip and
-  badges); Basic information as fact tiles, and GPS City product,
-  Builder and History in Shopify's side column (`s-page` aside slot). Basic
-  information shows only facts found nowhere else on the page (barcode, in RAM's
-  data since, last RAM update, RAM group, sold by GPS City); GPS City product's
-  Select product / remove link are in its header (section accessory). In the editing
+  SKU in the title bar; one product card at the top (`ProductHeaderCard` in
+  `product/GpsProductCard.tsx`): thumbnail of the linked GPS City product's
+  Shopify image or the placeholder, bold title, SKU chip and badges, with Open in
+  Shopify (one linked product), Select product and the remove-link bin at the
+  right end of the top row, and the linked GPS City product's details under a
+  divider (each with its own Open in Shopify when several are linked); Basic
+  information as fact tiles; Builder and History in Shopify's side column
+  (`s-page` aside slot). Basic information shows only facts found nowhere else
+  on the page (barcode, in RAM's data since, last RAM update, RAM group, sold by
+  GPS City). In the editing
   cards, values from RAM that can't be changed (arm length, mounting method, device
   type) are bordered tiles; part types, hole patterns, places and devices are added
   through a pop-up opened by "+ Add" on the field's heading line
   (`product/AddModal.tsx`, opened by id with `lib/modal.ts`); each field sits in its
   own bordered box (`FieldBox` in `product/ChipField.tsx`), never a box in a box;
   and vehicles show one bordered box per brand.
-  Each linked GPS City product is one bordered tile laid out like Shopify's
-  product lists (`s-thumbnail` on the left with the product's main image, or
-  Shopify's placeholder when there's none; title, SKU/barcode and badges beside it), with "Open in
-  Shopify" and, when one product is linked, the remove-link bin on its last line; kit parts and "Listed as a part of" are bordered rows (SKU link, title,
+  Kit parts and "Listed as a part of" are bordered rows (SKU link, title,
   role); History reads like Shopify's timeline (the change, then "date · who").
   The GPS-City-only page has the same frame: "GPS City only" beside the heading,
   fact tiles (SKU, MPN, Barcode, Vendor, Availability, Read from Shopify), the link
