@@ -3,8 +3,9 @@
 // existing "Link to a RAM product" form (POST /api/matching/manual-link).
 //
 // Same frame as the RAM product page (Shopify App Home v2.0 s-page): "GPS City
-// only" as the accessory badge beside the heading, History in the aside slot,
-// and the product's facts as bordered tiles.
+// only" as the accessory badge beside the heading, the same top card (picture,
+// title, SKU chip, actions at the right end), the product's facts as bordered
+// tiles under "Basic information", and History in the aside slot.
 
 import { useState } from "react";
 import { useParams } from "react-router";
@@ -80,56 +81,54 @@ export function GpsProductPage() {
       <s-badge slot="accessory" tone="info" data-type-badge>
         GPS City only
       </s-badge>
-      <s-section heading="GPS City product" subheading="This GPS City product has no RAM match, so it has no RAM values to correct. If it really is a RAM product, link it below.">
+      {/* The top card (approved: same as the RAM product page): the product as a line item (its own picture
+          from Shopify or Shopify's placeholder, bold title, SKU chip, warnings), its actions at the right end
+          of the top row (under the title on a narrow screen), and under a thin line what it means plus the
+          link form. */}
+      <s-section>
         <s-stack gap="base">
-          <s-text type="strong">{g.title ?? g.handle}</s-text>
-          {/* Fact tiles, like the RAM product page's Basic information: 3 across on a wide card, 2 on a narrow one. */}
           <s-query-container>
-            <s-grid gridTemplateColumns="@container (inline-size > 560px) 1fr 1fr 1fr, 1fr 1fr" gap="small" alignItems="start">
-              {facts.map(([k, v]) => (
-                <FactTile key={k} label={k} name={k}>
-                  <s-text fontWeight="semibold">{v}</s-text>
-                </FactTile>
-              ))}
-              <FactTile label="Availability" name="Availability">
-                {avail ? (
-                  <s-stack direction="inline">
-                    <s-badge tone={avail.tone}>{avail.label}</s-badge>
+            <s-grid gridTemplateColumns="@container (inline-size > 640px) 1fr auto, 1fr" gap="base" alignItems="center">
+              <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="center" data-title-line>
+                <s-thumbnail src={g.imageUrl ?? undefined} alt={g.title ?? g.handle} size="base" data-thumbnail={g.imageUrl ? "image" : "placeholder"} />
+                <s-stack gap="small-200">
+                  <s-text type="strong">{g.title ?? g.handle}</s-text>
+                  <s-stack direction="inline" gap="small-200" alignItems="center">
+                    {g.gpsSku && (
+                      <s-badge tone="neutral" data-sku-chip>
+                        {g.gpsSku}
+                      </s-badge>
+                    )}
+                    {warnings.map((w) => (
+                      <s-badge key={w} tone="warning">
+                        {w}
+                      </s-badge>
+                    ))}
                   </s-stack>
-                ) : (
-                  <s-text fontWeight="semibold">—</s-text>
+                </s-stack>
+              </s-grid>
+              <s-stack direction="inline" gap="small-200" alignItems="center" data-product-actions>
+                {g.numericId && (
+                  // Shopify App Home v2.0 Navigation docs: shopify://admin/products/<id>, target _top.
+                  <s-button href={`shopify://admin/products/${g.numericId}`} target="_top" data-action="open-in-shopify">
+                    Open in Shopify
+                  </s-button>
                 )}
-              </FactTile>
-              <FactTile label="Read from Shopify" name="Read from Shopify">
-                <s-text fontWeight="semibold">{when(g.readAt)}</s-text>
-              </FactTile>
+                <s-button onClick={() => setChanging((c) => !c)} data-action="change-link">
+                  {changing ? "Cancel" : "Link to a RAM product"}
+                </s-button>
+              </s-stack>
             </s-grid>
           </s-query-container>
-          {g.manual && (
-            <s-text color="subdued">
-              Marked by staff ({who(g.manual.by)}, {when(g.manual.at)}){g.manual.reason ? `: ${g.manual.reason}` : ""}.
-            </s-text>
-          )}
-          {warnings.length > 0 && (
-            <s-stack direction="inline" gap="small-300">
-              {warnings.map((w) => (
-                <s-badge key={w} tone="warning">
-                  {w}
-                </s-badge>
-              ))}
-            </s-stack>
-          )}
-          <s-stack direction="inline" gap="small">
-            {g.numericId ? (
-              <s-button href={`shopify://admin/products/${g.numericId}`} target="_top">
-                Open in Shopify
-              </s-button>
-            ) : (
-              <s-text color="subdued">Can't open in Shopify: this test product came from the spreadsheet file.</s-text>
+          <s-divider />
+          <s-stack gap="small-200" data-gps-city>
+            <s-text color="subdued">This GPS City product has no RAM match, so it has no RAM values to correct. If it really is a RAM product, link it below.</s-text>
+            {!g.numericId && <s-text color="subdued">Can't open in Shopify: this test product came from the spreadsheet file.</s-text>}
+            {g.manual && (
+              <s-text color="subdued">
+                Marked by staff ({who(g.manual.by)}, {when(g.manual.at)}){g.manual.reason ? `: ${g.manual.reason}` : ""}.
+              </s-text>
             )}
-            <s-button onClick={() => setChanging((c) => !c)} data-action="change-link">
-              {changing ? "Cancel" : "Link to a RAM product"}
-            </s-button>
           </s-stack>
           {changing && (
             <s-box padding="base" border="base" borderRadius="large" data-link-form>
@@ -148,6 +147,31 @@ export function GpsProductPage() {
             </s-box>
           )}
         </s-stack>
+      </s-section>
+
+      {/* Facts as bordered tiles, like the RAM product page's Basic information: 3 across on a wide card, 2 on a narrow one. */}
+      <s-section heading="Basic information" subheading="From Shopify. Change these in Shopify.">
+        <s-query-container>
+          <s-grid gridTemplateColumns="@container (inline-size > 560px) 1fr 1fr 1fr, 1fr 1fr" gap="small" alignItems="start">
+            {facts.map(([k, v]) => (
+              <FactTile key={k} label={k} name={k}>
+                <s-text fontWeight="semibold">{v}</s-text>
+              </FactTile>
+            ))}
+            <FactTile label="Availability" name="Availability">
+              {avail ? (
+                <s-stack direction="inline">
+                  <s-badge tone={avail.tone}>{avail.label}</s-badge>
+                </s-stack>
+              ) : (
+                <s-text fontWeight="semibold">—</s-text>
+              )}
+            </FactTile>
+            <FactTile label="Read from Shopify" name="Read from Shopify">
+              <s-text fontWeight="semibold">{when(g.readAt)}</s-text>
+            </FactTile>
+          </s-grid>
+        </s-query-container>
       </s-section>
 
       <s-stack slot="aside" gap="base" data-side-column>

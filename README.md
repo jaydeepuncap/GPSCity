@@ -283,8 +283,11 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   Kit parts and "Listed as a part of" are bordered rows (SKU link, title,
   role); History reads like Shopify's timeline (the change, then "date · who").
   The GPS-City-only page has the same frame: "GPS City only" beside the heading,
-  fact tiles (SKU, MPN, Barcode, Vendor, Availability, Read from Shopify), the link
-  form in a bordered box, and History in the side column.
+  the same top card (its own Shopify picture or the placeholder, bold title, SKU
+  chip, Open in Shopify and Link to a RAM product at the right end; under a
+  divider the "no RAM match" line and the link form in a bordered box), fact
+  tiles under "Basic information" (SKU, MPN, Barcode, Vendor, Availability, Read
+  from Shopify), and History in the side column.
   Edits are not saved until **Update** (at the top, and Save in the save bar; no
   Update or Discard button at the bottom, as Shopify's page guidelines ask), with
   one reason for all of them (R.1's update address). While there are
