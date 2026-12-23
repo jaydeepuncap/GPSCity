@@ -12,19 +12,25 @@ export function kitText(kits: number, products: number): string {
   return parts > 0 ? `no complete kits, ${num(parts)} part${parts === 1 ? "" : "s"}` : "no complete kits";
 }
 
-/** The Kit tester's questions. Only choices that exist in RAM's live data are offered. */
+/**
+ * The Kit tester's questions. Only choices that exist in RAM's live data are offered.
+ * `inModal` (Rules and ranking): no card around it, and the button goes in the
+ * pop-up's footer (s-modal primary-action slot). The Kit tester page is unchanged.
+ */
 export function TesterForm({
   choices,
   running,
   onRun,
   buttonLabel = "Test",
   heading = "Shopper's answers",
+  inModal = false,
 }: {
   choices: Choices;
   running: boolean;
   onRun: (a: Answers) => void;
   buttonLabel?: string;
   heading?: string;
+  inModal?: boolean;
 }) {
   const [path, setPath] = useState<"device" | "vehicle">("device");
   // For "their device": a specific model OR only a device type, never both (the Builder
@@ -72,8 +78,12 @@ export function TesterForm({
     onRun(a);
   };
 
-  return (
-    <s-section heading={heading}>
+  const runButton = (
+    <s-button slot={inModal ? "primary-action" : undefined} variant="primary" onClick={submit} loading={running || undefined} disabled={running || undefined} data-action="run-question">
+      {buttonLabel}
+    </s-button>
+  );
+  const fields = (
       <s-stack gap="base">
         <s-grid gridTemplateColumns="1fr 1fr" gap="base">
           <Select
@@ -199,12 +209,15 @@ export function TesterForm({
         </s-grid>
 
         {problem && <s-banner tone="warning"><s-paragraph>{problem}</s-paragraph></s-banner>}
-        <s-stack direction="inline" gap="base">
-          <s-button variant="primary" onClick={submit} loading={running || undefined} disabled={running || undefined}>
-            {buttonLabel}
-          </s-button>
-        </s-stack>
+        {!inModal && <s-stack direction="inline" gap="base">{runButton}</s-stack>}
       </s-stack>
-    </s-section>
   );
+  if (inModal)
+    return (
+      <>
+        {fields}
+        {runButton}
+      </>
+    );
+  return <s-section heading={heading}>{fields}</s-section>;
 }

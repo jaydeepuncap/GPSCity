@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Switch } from "../components/Switch";
 import { ErrorState, Loading, OutsideAdmin } from "../components/states";
+import Modal from "../components/ui/modal";
 import { apiSend, showSaveBar } from "../lib/api";
 import { num } from "../lib/format";
+import { hideModal, showModal } from "../lib/modal";
 import { useApi } from "../lib/useApi";
 import { PinsSection } from "./rules/PinsSection";
 import { PreviewTable } from "./rules/PreviewResult";
@@ -14,6 +16,7 @@ import type { Answers, Choices } from "./tester/types";
 type RuleState = Record<RulesResponse["rules"][number]["id"], boolean>;
 
 const SAVE_BAR_ID = "rules-save-bar";
+const QUESTION_ID = "check-one-question";
 
 /** What each ranking step does, in plain words (the step ids come from engine/types.ts RankCriterion). */
 const STEP_HELP: Record<string, string> = {
@@ -170,22 +173,43 @@ export function Rules() {
               ? "You have unsaved changes. Check what they would change: the Builder's top 3 is worked out with the saved settings and with your changes, and compared."
               : "No unsaved changes. Change a rule or the ranking order first, then check it here."}
           </s-paragraph>
+          {/* Two ways to check (approved, step 3); the latest result shows under them, in this card. */}
           <s-stack direction="inline" gap="base">
             <s-button onClick={() => runPreview("quick")} disabled={running || undefined} loading={(running && !!result("quick")) || undefined} data-action="preview-20">
               Quick check: the 20 devices with the most kits
             </s-button>
+            {choices.status !== "ready" || choices.data.liveImportId ? (
+              <s-button
+                onClick={() => showModal(QUESTION_ID)}
+                disabled={running || choices.status !== "ready" || undefined}
+                loading={choices.status === "loading" || (running && !!result("single")) || undefined}
+                data-action="open-question"
+              >
+                Check one shopper's question
+              </s-button>
+            ) : null}
           </s-stack>
-          <CheckResult result={result("quick")} current={current} />
+          {choices.status === "error" && <s-text color="subdued">The shopper's questions couldn't load: {choices.message}</s-text>}
+          <CheckResult result={result("quick") ?? result("single")} current={current} />
         </s-stack>
       </s-section>
 
       {choices.status === "ready" && choices.data.liveImportId && (
-        <TesterForm choices={choices.data} running={running} onRun={(a) => runPreview("single", a)} buttonLabel="Check these answers" heading="Check one shopper's question" />
-      )}
-      {result("single") && (
-        <s-section heading="Result for these answers" data-single-result>
-          <CheckResult result={result("single")} current={current} />
-        </s-section>
+        <Modal id={QUESTION_ID} heading="Check one shopper's question" data-dialog="Check one shopper's question">
+          <TesterForm
+            choices={choices.data}
+            running={running}
+            inModal
+            onRun={(a) => {
+              hideModal(QUESTION_ID);
+              runPreview("single", a);
+            }}
+            buttonLabel="Check these answers"
+          />
+          <s-button slot="secondary-actions" onClick={() => hideModal(QUESTION_ID)}>
+            Cancel
+          </s-button>
+        </Modal>
       )}
 
       <PinsSection

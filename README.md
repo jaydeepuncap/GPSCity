@@ -317,8 +317,10 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   `components/Switch.tsx`, shared with the product page), Ranking order
   (`rules/RankingCard.tsx`: number, step with an ⓘ tooltip saying what it does,
   ↑ / ↓ / bin icon buttons, "+ Add step" pop-up for a removed step; RAM SKU is
-  always last), Check before saving (the 20 devices with the most kits) and Check
-  one shopper's question. Each check's result shows under its button as "Now (saved
+  always last), and Check before saving: two buttons, the quick check (the 20
+  devices with the most kits) and "Check one shopper's question", which opens the
+  Kit tester's questions in a pop-up (`TesterForm` with `inModal`; the Kit tester
+  page is unchanged). The latest result shows in that card. Each check's result shows under its button as "Now (saved
   settings)" beside "With your changes" (1st/2nd/3rd, SKU, product name, badges
   New in top 3 / Was 2nd / Drops out; "Out of date" after a later change).
   Changes wait for Shopify's save bar (Save / Discard); pins and hides at the
