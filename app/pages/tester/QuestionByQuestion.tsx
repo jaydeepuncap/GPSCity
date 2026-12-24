@@ -3,7 +3,7 @@ import { Select } from "../../components/Select";
 import { ErrorState, Loading } from "../../components/states";
 import { apiSend } from "../../lib/api";
 import { num } from "../../lib/format";
-import { Checkbox } from "../../components/Checkbox";
+import { Switch } from "../../components/Switch";
 import { useApi } from "../../lib/useApi";
 import { Compare } from "./Compare";
 import { OtherOptions } from "./OtherOptions";
@@ -117,12 +117,16 @@ function Results({ r }: { r: StepResponse }) {
             {r.results.ranked.map((k, i) => (
               <s-table-row key={k.sku}>
                 <s-table-cell>
-                  {k.sku}, {k.title}
+                  <span style={{ whiteSpace: "nowrap" }}>
+                    {k.sku}, {k.title}
+                  </span>
                 </s-table-cell>
                 <s-table-cell>{OPTION_LABELS[i] ? <s-badge tone={i === 0 ? "success" : "info"}>{OPTION_LABELS[i]}</s-badge> : "In the full list"}</s-table-cell>
                 <s-table-cell>
-                  {SOURCE_LABEL[k.source]}
-                  {k.labels.length ? ` · ${k.labels.join(", ")}` : ""}
+                  <span style={{ whiteSpace: "nowrap" }}>
+                    {SOURCE_LABEL[k.source]}
+                    {k.labels.length ? ` · ${k.labels.join(", ")}` : ""}
+                  </span>
                 </s-table-cell>
               </s-table-row>
             ))}
@@ -152,7 +156,7 @@ export function Question({ s, onAnswer }: { s: Extract<Screen, { status: "questi
   return (
     <s-stack gap="base">
       <s-heading>{q.title}</s-heading>
-      {q.help && <s-paragraph>{q.help}</s-paragraph>}
+      {q.help && <s-text color="subdued">{q.help}</s-text>}
       {q.options.length <= MAX_BUTTONS ? (
         <s-stack direction="inline" gap="small">
           {q.options.map((o) => (
@@ -209,11 +213,13 @@ export function QuestionByQuestion({ startCompare = false }: { startCompare?: bo
     <>
       <s-section heading="Question by question">
         <s-stack gap="base">
-          <s-paragraph>
+          {/* Approved, Kit tester step 3: grey intro, path and market in one box, the comparison as a switch. */}
+          <s-text color="subdued">
             Answer the questions the way a shopper would. Each answer shows how many kits it leads to. Answers with no kits are never offered, and questions that wouldn't change
             anything are skipped.
-          </s-paragraph>
-          <s-stack direction="inline" gap="base">
+          </s-text>
+          <s-box padding="base" border="base" borderRadius="large" data-form-box="path">
+          <s-grid gridTemplateColumns="1fr 1fr" gap="base">
             <Select
               label="Path"
               value={path}
@@ -235,14 +241,15 @@ export function QuestionByQuestion({ startCompare = false }: { startCompare?: bo
                 setChosen([]);
               }}
             />
-          </s-stack>
+          </s-grid>
+          </s-box>
           {hasDraft && (
-            <Checkbox
-              label="Compare with the draft"
-              details="Try the same answers on the published questions and on the saved draft, side by side. Shoppers only see the published questions."
-              checked={compareOn}
-              onChange={setCompare}
-            />
+            <s-box padding="base" border="base" borderRadius="large" data-form-box="compare">
+              <s-stack gap="small-200">
+                <Switch label="Compare with the draft" checked={compareOn} onChange={setCompare} />
+                <s-text color="subdued">Try the same answers on the published questions and on the saved draft, side by side. Shoppers only see the published questions.</s-text>
+              </s-stack>
+            </s-box>
           )}
           {compareOn && flows.status === "ready" && !hasDraft && <s-text color="subdued">There's no saved draft to compare with, so only the published questions are shown.</s-text>}
           {r && !compare && (
@@ -286,8 +293,19 @@ export function QuestionByQuestion({ startCompare = false }: { startCompare?: bo
       )}
 
       {!compare && step && step.status !== "error" && screen && (
-        <s-section heading={step.status === "question" ? `${plural(screen.kitsLeft, screen.path === "component" ? "part" : "kit")} left` : "Finished"}>
+        <s-section data-step-card>
           <s-stack gap="base">
+            <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="center">
+              <s-heading>{step.status === "question" ? `${plural(screen.kitsLeft, screen.path === "component" ? "part" : "kit")} left` : "Finished"}</s-heading>
+              <s-stack direction="inline" gap="small">
+                <s-button onClick={() => step.back && setChosen(step.back)} disabled={!step.back || undefined} data-action="back">
+                  Back
+                </s-button>
+                <s-button onClick={restart} disabled={!chosen.length || undefined} data-action="restart">
+                  Start over
+                </s-button>
+              </s-stack>
+            </s-grid>
             <Breadcrumb s={screen} />
             {step.status === "question" ? (
               <Question s={step} onAnswer={(option) => setChosen([...chosen, { question: step.question.id, option }])} />
@@ -296,14 +314,6 @@ export function QuestionByQuestion({ startCompare = false }: { startCompare?: bo
                 <s-paragraph>{step.reason}</s-paragraph>
               </s-banner>
             )}
-            <s-stack direction="inline" gap="small">
-              <s-button onClick={() => step.back && setChosen(step.back)} disabled={!step.back || undefined}>
-                Back
-              </s-button>
-              <s-button onClick={restart} disabled={!chosen.length || undefined}>
-                Start over
-              </s-button>
-            </s-stack>
           </s-stack>
         </s-section>
       )}

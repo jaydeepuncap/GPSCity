@@ -141,7 +141,8 @@ export function Compare({ path, market }: { path: string; market: "US" | "CA" })
       {state.kind === "ready" && (
         <>
           <s-section data-compare>
-            <s-stack gap="small">
+            {/* Back and Start over at the top right, like the question card (approved, Kit tester step 3). */}
+            <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="center">
               <s-paragraph data-difference>{difference(state.live, state.draft)}</s-paragraph>
               <s-stack direction="inline" gap="small">
                 <s-button onClick={() => setGiven((prev) => prev.slice(0, -1))} disabled={!given.length || undefined} data-action="compare-back">
@@ -151,7 +152,7 @@ export function Compare({ path, market }: { path: string; market: "US" | "CA" })
                   Start over
                 </s-button>
               </s-stack>
-            </s-stack>
+            </s-grid>
           </s-section>
           <s-grid gridTemplateColumns="1fr 1fr" gap="base">
             <Column name={`Live (version ${state.live.flow.version})`} listName="live list" r={state.live} given={given} onAnswer={answer} />
