@@ -1,11 +1,15 @@
+import { useState } from "react";
 import { num } from "../../lib/format";
+import { FactTile } from "../product/cards";
 import { roleText, SOURCE_LABEL, type Candidate, type RunResult } from "./types";
 
 const MAX_REJECTED = 100;
+/** Keeps a cell on one line (like the Products list). */
+const line = { whiteSpace: "nowrap" } as const;
 
 function OptionCard({ c }: { c: RunResult["options"][number] }) {
   return (
-    <s-box padding="base" borderWidth="base" borderRadius="base">
+    <s-box padding="base" border="base" borderRadius="large" data-option={c.sku}>
       <s-stack gap="small">
         <s-stack direction="inline" gap="small" alignItems="center">
           <s-badge tone={c.rank === 1 ? "success" : "info"}>{c.label}</s-badge>
@@ -48,10 +52,29 @@ export function TesterResults({ r }: { r: RunResult }) {
   return (
     <>
       <s-section heading="What the Builder found">
-        <s-paragraph>
-          {num(s.ramKits)} RAM kits checked → {num(s.fitting)} fit these answers → {num(s.fittingSoldAsKit)} sold as a kit, {num(s.fittingSoldAsKitOrParts)} as a kit or as
-          parts → {num(s.eligible)} can be offered after every check. Took {num(r.tookMs)} ms.
-        </s-paragraph>
+        {/* The counts as tiles (approved, Kit tester step 2), in the order the Builder narrows them down. */}
+        <s-stack gap="small">
+          <s-query-container>
+            <s-grid gridTemplateColumns="@container (inline-size > 700px) 1fr 1fr 1fr 1fr 1fr, @container (inline-size > 400px) 1fr 1fr, 1fr" gap="small" data-stages>
+              <FactTile label="RAM kits checked" name="ramKits">
+                <s-text type="strong">{num(s.ramKits)}</s-text>
+              </FactTile>
+              <FactTile label="Fit these answers" name="fitting">
+                <s-text type="strong">{num(s.fitting)}</s-text>
+              </FactTile>
+              <FactTile label="Sold as a kit" name="soldAsKit">
+                <s-text type="strong">{num(s.fittingSoldAsKit)}</s-text>
+              </FactTile>
+              <FactTile label="Sold as a kit or as parts" name="soldAsKitOrParts">
+                <s-text type="strong">{num(s.fittingSoldAsKitOrParts)}</s-text>
+              </FactTile>
+              <FactTile label="Can be offered" name="eligible">
+                <s-text type="strong">{num(s.eligible)}</s-text>
+              </FactTile>
+            </s-grid>
+          </s-query-container>
+          <s-text color="subdued">Took {num(r.tookMs)} ms.</s-text>
+        </s-stack>
         {r.notes.map((n) => (
           <s-banner key={n} tone="info">
             <s-paragraph>{n}</s-paragraph>
@@ -88,10 +111,16 @@ export function TesterResults({ r }: { r: RunResult }) {
               {r.ranked.map((c, i) => (
                 <s-table-row key={c.sku}>
                   <s-table-cell>
-                    {i + 1}. {c.title} ({c.sku})
+                    <span style={line}>
+                      {i + 1}. {c.title} ({c.sku})
+                    </span>
                   </s-table-cell>
-                  <s-table-cell>{SOURCE_LABEL[c.source]}</s-table-cell>
-                  <s-table-cell>{stock(c)}</s-table-cell>
+                  <s-table-cell>
+                    <span style={line}>{SOURCE_LABEL[c.source]}</span>
+                  </s-table-cell>
+                  <s-table-cell>
+                    <span style={line}>{stock(c)}</span>
+                  </s-table-cell>
                   <s-table-cell>{c.facts.ramBestFit ? "Yes" : "No"}</s-table-cell>
                 </s-table-row>
               ))}
@@ -112,27 +141,45 @@ export function TesterResults({ r }: { r: RunResult }) {
         </s-section>
       )}
 
-      {r.rejected.length > 0 && (
-        <s-section heading={`Kits that were not offered, and why (${num(r.rejected.length)})`}>
-          <s-table>
-            <s-table-header-row>
-              <s-table-header listSlot="primary">Kit</s-table-header>
-              <s-table-header listSlot="inline">Why not</s-table-header>
-            </s-table-header-row>
-            <s-table-body>
-              {r.rejected.slice(0, MAX_REJECTED).map((x) => (
-                <s-table-row key={x.sku}>
-                  <s-table-cell>
-                    {x.title} ({x.sku})
-                  </s-table-cell>
-                  <s-table-cell>{x.reasons.map((y) => y.text).join(" ")}</s-table-cell>
-                </s-table-row>
-              ))}
-            </s-table-body>
-          </s-table>
-          {r.rejected.length > MAX_REJECTED && <s-paragraph>…and {num(r.rejected.length - MAX_REJECTED)} more.</s-paragraph>}
-        </s-section>
-      )}
+      {r.rejected.length > 0 && <Rejected r={r} />}
     </>
+  );
+}
+
+/** Kits that were not offered: folded at first, because the list can be long (approved, Kit tester step 2). */
+function Rejected({ r }: { r: RunResult }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <s-section data-rejected>
+      <s-stack gap="base">
+        <s-grid gridTemplateColumns="1fr auto" alignItems="center">
+          <s-heading>{`Kits that were not offered, and why (${num(r.rejected.length)})`}</s-heading>
+          <s-button variant="tertiary" onClick={() => setOpen(!open)} data-action="toggle-rejected">
+            {open ? "Hide" : "Show"}
+          </s-button>
+        </s-grid>
+        {open && (
+          <>
+            <s-table>
+              <s-table-header-row>
+                <s-table-header listSlot="primary">Kit</s-table-header>
+                <s-table-header listSlot="inline">Why not</s-table-header>
+              </s-table-header-row>
+              <s-table-body>
+                {r.rejected.slice(0, MAX_REJECTED).map((x) => (
+                  <s-table-row key={x.sku}>
+                    <s-table-cell>
+                      {x.title} ({x.sku})
+                    </s-table-cell>
+                    <s-table-cell>{x.reasons.map((y) => y.text).join(" ")}</s-table-cell>
+                  </s-table-row>
+                ))}
+              </s-table-body>
+            </s-table>
+            {r.rejected.length > MAX_REJECTED && <s-paragraph>…and {num(r.rejected.length - MAX_REJECTED)} more.</s-paragraph>}
+          </>
+        )}
+      </s-stack>
+    </s-section>
   );
 }

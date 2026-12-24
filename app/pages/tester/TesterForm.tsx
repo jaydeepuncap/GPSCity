@@ -85,6 +85,9 @@ export function TesterForm({
   );
   const fields = (
       <s-stack gap="base">
+        {/* Three bordered boxes, no headings (approved, Kit tester step 2): how the shopper starts and their
+            market; their device or vehicle; where it mounts and drilling. */}
+        <s-box padding="base" border="base" borderRadius="large" data-form-box="start">
         <s-grid gridTemplateColumns="1fr 1fr" gap="base">
           <Select
             label="What is the shopper mounting by?"
@@ -101,6 +104,10 @@ export function TesterForm({
           />
           <Select label="Shopper's market" value={market} onChange={(v) => setMarket(v === "CA" ? "CA" : "US")} options={[{ value: "US", label: "United States" }, { value: "CA", label: "Canada" }]} />
         </s-grid>
+        </s-box>
+
+        <s-box padding="base" border="base" borderRadius="large" data-form-box="what">
+        <s-stack gap="base">
 
         {path === "device" ? (
           <s-stack gap="base" data-device-pick={pick}>
@@ -184,7 +191,10 @@ export function TesterForm({
             options={[{ value: ANY, label: "Any device" }, ...choices.deviceTypes.map((t) => ({ value: t.type, label: `${t.type} — ${kitText(t.kits, t.products)}` }))]}
           />
         )}
+        </s-stack>
+        </s-box>
 
+        <s-box padding="base" border="base" borderRadius="large" data-form-box="where">
         <s-grid gridTemplateColumns="1fr 1fr 1fr" gap="base">
           <Select
             label="Where it mounts (optional)"
@@ -207,6 +217,7 @@ export function TesterForm({
             ]}
           />
         </s-grid>
+        </s-box>
 
         {problem && <s-banner tone="warning"><s-paragraph>{problem}</s-paragraph></s-banner>}
         {!inModal && <s-stack direction="inline" gap="base">{runButton}</s-stack>}
