@@ -5,6 +5,11 @@
 // saves rules and ranking together, as before.
 //
 // Tooltips (s-tooltip, App Home web components v2.0) open with a mouse only.
+//
+// Drag and drop (approved): Polaris web components have no reorder list, so each
+// movable step has a "⋮⋮" handle using the browser's own drag and drop. It needs a
+// mouse; the up / down buttons stay for keyboards, phones and the mobile app.
+// "RAM SKU, A to Z" has no handle and isn't a drop target (always last).
 
 import { useId, useState } from "react";
 import { Select } from "../../components/Select";
@@ -29,6 +34,15 @@ export function RankingCard({
   const label = (id: string) => steps.find((s) => s.id === id)?.label ?? id;
   const missing = steps.filter((s) => !ranking.includes(s.id));
   const [choice, setChoice] = useState("");
+  const [drag, setDrag] = useState<{ from: number; over: number | null } | null>(null);
+  const drop = (to: number) => {
+    if (!drag || drag.from === to) return setDrag(null);
+    const next = [...ranking];
+    const [moved] = next.splice(drag.from, 1);
+    next.splice(to, 0, moved);
+    setDrag(null);
+    onChange(next);
+  };
   const move = (i: number, by: -1 | 1) => {
     const next = [...ranking];
     [next[i], next[i + by]] = [next[i + by], next[i]];
@@ -73,10 +87,51 @@ export function RankingCard({
           </s-table-header-row>
           <s-table-body>
             {ranking.map((id, i) => (
-              <s-table-row key={id} data-step={id}>
-                <s-table-cell>{i + 1}</s-table-cell>
+              <s-table-row
+                key={id}
+                data-step={id}
+                onDragOver={(e) => {
+                  if (!drag) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  if (drag.over !== i) setDrag({ ...drag, over: i });
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  drop(i);
+                }}
+              >
                 <s-table-cell>
-                  <StepName name={label(id)} help={help[id] ?? ""} />
+                  <span style={{ whiteSpace: "nowrap" }}>
+                    <span
+                      draggable
+                      role="img"
+                      aria-label="Drag to change the order"
+                      data-drag-handle={id}
+                      style={{ cursor: "grab", color: "#8a8a8a", userSelect: "none", paddingRight: 8, letterSpacing: -3 }}
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("text/plain", id);
+                        setDrag({ from: i, over: null });
+                      }}
+                      onDragEnd={() => setDrag(null)}
+                    >
+                      ⋮⋮
+                    </span>
+                    {i + 1}
+                  </span>
+                </s-table-cell>
+                <s-table-cell>
+                  {/* While dragging: the dragged step is faded, and a blue line marks where it would land. */}
+                  <div
+                    data-drop-target={drag && drag.over === i && drag.from !== i ? (drag.from < i ? "below" : "above") : undefined}
+                    style={{
+                      opacity: drag?.from === i ? 0.4 : 1,
+                      boxShadow: drag && drag.over === i && drag.from !== i ? `inset 0 ${drag.from < i ? -2 : 2}px 0 #005bd3` : undefined,
+                    }}
+                  >
+                    <StepName name={label(id)} help={help[id] ?? ""} />
+                  </div>
                 </s-table-cell>
                 <s-table-cell>
                   <s-stack direction="inline" gap="small-200">

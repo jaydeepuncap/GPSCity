@@ -187,7 +187,7 @@ export function Settings() {
               <s-text color="subdued">A kit whose mounting method RAM doesn't give always counts as drilling.</s-text>
               {d.mountMethods.length === 0 && <s-paragraph>RAM's mounting methods appear here after the first import.</s-paragraph>}
               {d.mountMethods.map((m) => (
-                <Checkbox key={m.method} label={`${m.method} (${num(m.products)} products)`} checked={builder.drillMethods.includes(m.method)} onChange={(on) => set("drillMethods", toggle(builder.drillMethods, m.method, on))} />
+                <Checkbox key={m.method} label={`${m.method} (${num(m.products)} ${m.products === 1 ? "product" : "products"})`} checked={builder.drillMethods.includes(m.method)} onChange={(on) => set("drillMethods", toggle(builder.drillMethods, m.method, on))} />
               ))}
             </s-stack>
           </s-box>
