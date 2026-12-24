@@ -4,6 +4,7 @@ import { Checkbox } from "../../components/Checkbox";
 import { Select } from "../../components/Select";
 import { TextField } from "../../components/TextField";
 import { useApi } from "../../lib/useApi";
+import { PageBar } from "../products/ListControls";
 import { newGroupId, withGroups } from "./component-groups";
 import type { ComponentTypesResponse } from "./types";
 
@@ -13,6 +14,8 @@ import type { ComponentTypesResponse } from "./types";
 // screen. Part counts come from the server for the last SAVED draft.
 
 const fmt = (n: number) => n.toLocaleString("en-US");
+/** Unmapped part types per page (approved: pages of 10, one line per row). */
+const UNMAPPED_PAGE = 10;
 
 type Editor = { kind: "create" } | { kind: "rename"; id: string } | { kind: "merge"; id: string } | null;
 
@@ -24,6 +27,7 @@ export function ComponentMap({ flow, onFlow, revision }: { flow: QuestionFlow; o
   const [picked, setPicked] = useState<string[]>([]);
   const [mergeInto, setMergeInto] = useState("");
   const [addTo, setAddTo] = useState<Record<string, string>>({});
+  const [unmappedFrom, setUnmappedFrom] = useState(0);
   const groups = flow.componentGroups;
 
   // Parts per RAM part type, and each saved group's part count (a part counts once).
@@ -45,6 +49,8 @@ export function ComponentMap({ flow, onFlow, revision }: { flow: QuestionFlow; o
     .filter(([label, parts]) => parts > 0 && !inAGroup.has(label))
     .map(([label, parts]) => ({ label, parts }))
     .sort((a, b) => b.parts - a.parts || a.label.localeCompare(b.label, "en"));
+  // After an Add empties the last page, show the page before it.
+  const unmappedStart = Math.min(unmappedFrom, Math.max(0, Math.floor((unmapped.length - 1) / UNMAPPED_PAGE) * UNMAPPED_PAGE));
   const groupParts = (g: ComponentGroup): string => {
     const saved = counts.savedGroups.get(g.id);
     return saved && saved.labels === [...g.ramLabels].sort().join("\u0000") ? fmt(saved.parts) : "Save draft to count";
@@ -273,13 +279,16 @@ export function ComponentMap({ flow, onFlow, revision }: { flow: QuestionFlow; o
                   <s-table-header>Add to group</s-table-header>
                 </s-table-header-row>
                 <s-table-body>
-                  {unmapped.map((u) => (
+                  {unmapped.slice(unmappedStart, unmappedStart + UNMAPPED_PAGE).map((u) => (
                     <s-table-row key={u.label} data-unmapped={u.label}>
-                      <s-table-cell>{u.label}</s-table-cell>
+                      <s-table-cell>
+                        <span style={{ whiteSpace: "nowrap" }}>{u.label}</span>
+                      </s-table-cell>
                       <s-table-cell>{fmt(u.parts)}</s-table-cell>
                       <s-table-cell>
-                        <s-stack direction="inline" gap="small" alignItems="end">
+                        <s-grid gridTemplateColumns="minmax(12rem, 1fr) auto" gap="small" alignItems="center">
                           <Select
+                            hideLabel
                             label={`Group for ${u.label}`}
                             value={addTo[u.label] ?? ""}
                             options={[{ value: "", label: "Choose a group…" }, ...groups.map((g) => ({ value: g.id, label: g.name.en }))]}
@@ -288,12 +297,22 @@ export function ComponentMap({ flow, onFlow, revision }: { flow: QuestionFlow; o
                           <s-button onClick={() => addLabel(u.label)} disabled={!addTo[u.label] || undefined} data-action="add-label" accessibilityLabel={`Add ${u.label} to the chosen group`}>
                             Add
                           </s-button>
-                        </s-stack>
+                        </s-grid>
                       </s-table-cell>
                     </s-table-row>
                   ))}
                 </s-table-body>
               </s-table>
+            )}
+            {data.status === "ready" && unmapped.length > UNMAPPED_PAGE && (
+              <PageBar
+                page={Math.floor(unmappedStart / UNMAPPED_PAGE) + 1}
+                pageSize={UNMAPPED_PAGE}
+                total={unmapped.length}
+                disabled={false}
+                onPrevious={() => setUnmappedFrom(Math.max(0, unmappedStart - UNMAPPED_PAGE))}
+                onNext={() => setUnmappedFrom(unmappedStart + UNMAPPED_PAGE)}
+              />
             )}
             {data.status === "ready" && data.data.noType > 0 && (
               <s-text color="subdued">

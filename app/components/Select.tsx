@@ -11,12 +11,15 @@ export function Select({
   options,
   onChange,
   disabled,
+  hideLabel,
 }: {
   label: string;
   value: string;
   options: Array<{ value: string; label: string }>;
   onChange: (value: string) => void;
   disabled?: boolean;
+  /** Hide the label on screen; screen readers still read it (labelAccessibilityVisibility, Polaris web components). */
+  hideLabel?: boolean;
 }) {
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -27,7 +30,7 @@ export function Select({
     return () => el.removeEventListener("change", handler);
   }, [onChange]);
   return (
-    <s-select ref={ref} label={label} value={value} disabled={disabled || undefined}>
+    <s-select ref={ref} label={label} value={value} disabled={disabled || undefined} labelAccessibilityVisibility={hideLabel ? "exclusive" : undefined}>
       {options.map((o) => (
         <s-option key={o.value} value={o.value} selected={o.value === value || undefined}>
           {o.label}
