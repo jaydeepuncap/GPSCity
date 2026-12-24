@@ -149,8 +149,8 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 | 9.2 | Open a product / save an edit | About a second or less | |
 | 9.3 | Link or unlink a GPS City product | 2–3 seconds (every link is checked again) | |
 | 9.4 | Export everything | A few seconds | |
-| 9.5 | Question flow: **Check for dead ends** (first time) | Up to about half a minute; the page waits, then shows the result | |
-| 9.6 | Question flow: **Publish** after a check | About a second | |
+| 9.5 | Question flow: **Publish…** → **Publish** (first check for a new draft) | Up to about half a minute of "Checking every answer…" in the pop-up, then it publishes or lists what to fix | |
+| 9.6 | Question flow: **Publish…** → **Publish** again on the same draft (check reused) | About a second | |
 
 ## 10. Question flow screen (Q.1–Q.18)
 
@@ -169,13 +169,13 @@ Start with no draft (if a blue **Draft** badge shows under the title, press
 | Q.8 | Save the draft, then **Preview in Kit tester** | The Kit tester opens on **Question by question** with **Compare with the draft** ticked and two columns, **Live (version 1)** and **Draft** | |
 | Q.9 | Answer in either column | Both columns move on; a line above says where they differ (e.g. the draft asks another question here, or which kits are only in one list) | |
 | Q.10 | Choose, in the Live column, the answer you hid in Q.4 | The Draft column says **Not offered in the draft: "…"** | |
-| Q.11 | Back on Question flow: **Check for dead ends** | "Checking every answer…", then either **No dead ends found** or blockers and warnings, each with **Go to it**. Note how long it took: ______ | |
-| Q.12 | Press **Check for dead ends** again without changing anything | Answers at once (the saved result is reused) | |
-| Q.13 | **Publish…** | A list of what changes for shoppers; **Publish** makes version 2. The **Draft** badge goes and the badge reads **Live v2** | |
+| Q.11 | Back on Question flow | There is no **Check for dead ends** button and no "Last checked" line. **Publish…** (blue) and **Discard draft** are at the top right of the page, next to the title | |
+| Q.12 | **Publish…** | A pop-up "Publish this draft as version 2?" lists what changes for shoppers, with **Publish** and **Cancel**. Press **Cancel**: nothing changes | |
+| Q.13 | **Publish…** → **Publish** | "Checking every answer…" in the pop-up (note how long: ______). If it lists **things to look at** (yellow), read them and press **Publish anyway**; if it lists **problems** (red), nothing is published: press **Go to it** on one and the question opens. Otherwise it makes version 2. The **Draft** badge goes and the badge reads **Live v2** | |
 | Q.14 | Within a minute, Kit tester → Question by question (switch off) | Shows **Question list version 2** with your change | |
 | Q.15 | **History** tab | Versions 1 and 2, who published (**You**), when and what changed; version 2 marked **Live** | |
 | Q.16 | **Restore as draft** on version 1, then **Publish…** | Version 3, the same as version 1; History says "Restored from version 1". Shoppers are back to the original questions | |
-| Q.17 | Make a change, save, then **Discard draft** → **Delete the draft** | The draft is gone; the page shows the live list | |
+| Q.17 | Make a change, save, then **Discard draft** (top right) → **Delete the draft** in the pop-up | The draft is gone; the page shows the live list | |
 | Q.18 | Two browser tabs: save a draft in one, then save in the other | The second tab is told someone else saved first and nothing is overwritten | |
 
 ## 11. Storefront door (app proxy, P7)

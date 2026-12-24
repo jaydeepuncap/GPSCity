@@ -436,18 +436,22 @@ question_flow_checks   (one row: the last dead-end check, reused if nothing chan
 - **Saving:** edits are kept in the page until **Save draft** (Shopify's save
   bar). Each save needs the revision the page started from, so two people can't
   overwrite each other; the second gets "Someone else saved a newer draft".
-- **Check for dead ends:** walks every answer on every switched-on path, the
-  way shoppers would, and reports **blockers** (a screen with no answers while
+- **Dead-end check:** walks every answer on every switched-on path, the way
+  shoppers would, and reports **blockers** (a screen with no answers while
   kits are left, a path that ends with no kits, a check that hit its limit) and
   **warnings** (kits listed only under a hidden answer; staff settings for a
   value no kit on the path has right now). Paths that are switched off only get
   warnings. The result is saved and reused while the draft, RAM's data and the
-  switched-on paths stay the same. The page waits for the check; there is no
-  background job.
-- **Publish:** only after a check with no blockers (it runs the check first if
-  there isn't a current one). Shows what changes for shoppers, then saves the
-  draft as the next version and removes the draft. The Builder picks it up
-  within 30 seconds.
+  switched-on paths stay the same. There is no separate button for it: it runs
+  inside the Publish pop-up, and the page waits for it (no background job).
+- **Publish…** (top right of the page) opens a pop-up with what changes for
+  shoppers. **Publish** runs the check: with blockers nothing is published and
+  each one has **Go to it**; with only warnings the pop-up lists them and waits
+  for **Publish anyway**; with nothing found it publishes straight away.
+  Closing the pop-up during the check cancels the publish. The server runs the
+  check again before it saves the next version and removes the draft, so a
+  draft with blockers can never go live. The Builder picks it up within 30
+  seconds. **Discard draft** (beside it) asks in a pop-up first.
 - **History:** every version with who published it, when and what changed.
   **Restore as draft** copies an old version into the draft; it never goes live
   without being published again.

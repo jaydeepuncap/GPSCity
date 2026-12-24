@@ -348,7 +348,6 @@ export function QuestionFlow() {
                 draft={draft}
                 revision={revision}
                 dirty={dirty}
-                you={you}
                 onDone={(m) => {
                   setEditing(null);
                   setMessage(m);

@@ -1,35 +1,64 @@
-import { useEffect, useMemo, useState } from "react";
-import type { DeadEndReport } from "../../../engine/questions/dead-ends";
+import { useMemo, useRef, useState } from "react";
+import type { DeadEndFinding, DeadEndReport } from "../../../engine/questions/dead-ends";
 import type { QuestionFlow } from "../../../engine/questions/flow";
 import { flowChanges } from "../../../engine/questions/flow-diff";
-import { ApiError, apiGet, apiSend } from "../../lib/api";
-import { when } from "../../lib/format";
-import { CheckResults } from "./CheckResults";
-import { person } from "./people";
+import Modal from "../../components/ui/modal";
+import { ApiError, apiSend } from "../../lib/api";
+import { hideModal, showModal } from "../../lib/modal";
 
-// Admin screen 9, step 5c: check, publish and discard the saved draft. The
-// check walks every answer (about 20 seconds); the page waits for it
-// (decision 5b). Publishing right after a passing check reuses it.
+// Admin screen 9, step 5c, redesigned (approved): Publish… and Discard draft
+// are the page's title-bar buttons (App Home v2.0 s-page slots primary-action
+// and secondary-actions), each confirmed in a pop-up. There is no separate
+// "Check for dead ends" button (removed, approved): Publish runs the check in
+// its pop-up, and the server runs it again before publishing anyway.
+//   - problems (red): nothing is published; each has Go to it.
+//   - only things to look at (yellow): the pop-up waits for Publish anyway.
+//   - nothing found: it publishes straight away, as before.
+// Closing the pop-up while it checks cancels the publish (the check is saved
+// on the server, so the next Publish reuses it).
 
 /** The check and Publish can take well over the app's usual 20-second wait. */
 const LONG_WAIT_MS = 180_000;
+export const PUBLISH_ID = "publish-draft";
+export const DISCARD_ID = "discard-draft";
 
-type CheckResponse = DeadEndReport & { reused: boolean; checkedBy: string; checkedAt: number; from: "draft" | "live" };
-type State =
-  | { kind: "idle" }
-  | { kind: "confirm-publish" }
-  | { kind: "confirm-discard" }
-  | { kind: "checking"; then: "publish" | null }
+type Step =
+  | { kind: "confirm" }
+  | { kind: "checking" }
+  | { kind: "blocked"; report: DeadEndReport }
+  | { kind: "warnings"; report: DeadEndReport }
   | { kind: "publishing" }
-  | { kind: "discarding" }
   | { kind: "error"; message: string; conflict: boolean };
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function Findings({ findings, onGoTo }: { findings: DeadEndFinding[]; onGoTo: (f: DeadEndFinding) => void }) {
+  return (
+    <>
+      <s-unordered-list>
+        {findings.slice(0, 20).map((f, i) => (
+          <s-list-item key={i}>
+            <s-stack gap="small-300">
+              <s-text>{f.text}</s-text>
+              {f.path && f.question && (
+                <s-button variant="tertiary" onClick={() => onGoTo(f)} data-action="go-to" accessibilityLabel={`Go to it: ${f.text}`}>
+                  Go to it
+                </s-button>
+              )}
+            </s-stack>
+          </s-list-item>
+        ))}
+      </s-unordered-list>
+      {findings.length > 20 && <s-paragraph>…and {findings.length - 20} more.</s-paragraph>}
+    </>
+  );
+}
 
 export function PublishPanel({
   live,
   draft,
   revision,
   dirty,
-  you,
   onDone,
   onGoTo,
 }: {
@@ -37,79 +66,87 @@ export function PublishPanel({
   draft: { flow: QuestionFlow; restoredFrom?: number | null } | null;
   revision: number;
   dirty: boolean;
-  you: string;
   /** After a publish or discard: a message for the page, and reload */
   onDone: (message: string) => void;
   onGoTo: (path: string, question: string) => void;
 }) {
-  const [state, setState] = useState<State>({ kind: "idle" });
-  const [check, setCheck] = useState<{ report: DeadEndReport; checkedBy: string; checkedAt: number } | null>(null);
-
-  // The last check, if it was run on exactly this list and data.
-  useEffect(() => {
-    let gone = false;
-    setCheck(null);
-    apiGet<{ check: (DeadEndReport & { checkedBy: string; checkedAt: number }) | null }>("/question-flow/check")
-      .then((r) => !gone && r.check && setCheck({ report: r.check, checkedBy: r.check.checkedBy, checkedAt: r.check.checkedAt }))
-      .catch(() => {});
-    return () => {
-      gone = true;
-    };
-  }, [revision, live.version]);
+  const [step, setStep] = useState<Step>({ kind: "confirm" });
+  const [discard, setDiscard] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  // True while the Publish pop-up is open: closing it during the check cancels the publish.
+  const open = useRef(false);
 
   const changes = useMemo(() => (draft ? flowChanges(live.flow, draft.flow) : []), [draft, live.flow]);
-  const busy = state.kind === "checking" || state.kind === "publishing" || state.kind === "discarding";
-  const fail = (e: Error) => setState({ kind: "error", message: e.message, conflict: e instanceof ApiError && e.status === 409 });
+  const why = dirty ? "Save or discard your changes first." : !draft ? "There's no saved draft." : undefined;
+  const fail = (e: Error) => setStep({ kind: "error", message: e.message, conflict: e instanceof ApiError && e.status === 409 });
+  const busy = step.kind === "checking" || step.kind === "publishing";
 
-  const runCheck = (then: "publish" | null) => {
-    setState({ kind: "checking", then });
-    apiSend<CheckResponse>("POST", "/question-flow/check", undefined, LONG_WAIT_MS)
-      .then((r) => {
-        setCheck({ report: r, checkedBy: r.checkedBy, checkedAt: r.checkedAt });
-        if (then === "publish" && r.ok) publish();
-        else setState({ kind: "idle" });
-      })
-      .catch(fail);
+  const openPublish = () => {
+    setStep({ kind: "confirm" });
+    open.current = true;
+    showModal(PUBLISH_ID);
   };
   const publish = () => {
-    setState({ kind: "publishing" });
+    setStep({ kind: "publishing" });
     apiSend<{ version: number }>("POST", "/question-flow/publish", { expectedRevision: revision }, LONG_WAIT_MS)
       .then((r) => {
-        setState({ kind: "idle" });
+        hideModal(PUBLISH_ID);
         onDone(`Version ${r.version} is live. Shoppers see it within a minute.`);
       })
       .catch(fail);
   };
-  const discard = () => {
-    setState({ kind: "discarding" });
-    apiSend("POST", "/question-flow/discard", { expectedRevision: revision })
-      .then(() => {
-        setState({ kind: "idle" });
-        onDone(`The draft was deleted. Shoppers keep seeing version ${live.version}.`);
+  const checkThenPublish = () => {
+    if (busy) return;
+    setStep({ kind: "checking" });
+    apiSend<DeadEndReport>("POST", "/question-flow/check", undefined, LONG_WAIT_MS)
+      .then((r) => {
+        if (!open.current) return;
+        if (!r.ok) setStep({ kind: "blocked", report: r });
+        else if (r.findings.length > 0) setStep({ kind: "warnings", report: r });
+        else publish();
       })
       .catch(fail);
   };
+  const goTo = (f: DeadEndFinding) => {
+    hideModal(PUBLISH_ID);
+    onGoTo(f.path!, f.question!);
+  };
+  const onPublishHide = () => {
+    open.current = false;
+  };
 
-  const why = dirty ? "Save or discard your changes first." : !draft ? "There's no saved draft." : undefined;
+  const openDiscard = () => {
+    setDiscard({ busy: false, error: null });
+    showModal(DISCARD_ID);
+  };
+  const doDiscard = () => {
+    if (discard.busy) return;
+    setDiscard({ busy: true, error: null });
+    apiSend("POST", "/question-flow/discard", { expectedRevision: revision })
+      .then(() => {
+        setDiscard({ busy: false, error: null });
+        hideModal(DISCARD_ID);
+        onDone(`The draft was deleted. Shoppers keep seeing version ${live.version}.`);
+      })
+      .catch((e: Error) => setDiscard({ busy: false, error: e.message }));
+  };
+
+  const blockers = step.kind === "blocked" ? step.report.findings.filter((f) => f.level === "blocker") : [];
+  const warnings = step.kind === "blocked" || step.kind === "warnings" ? step.report.findings.filter((f) => f.level === "warning") : [];
+
   return (
-    <s-section heading="Check and publish" data-publish-panel>
-      <s-stack gap="base">
-        <s-stack direction="inline" gap="small">
-          <s-button onClick={() => runCheck(null)} disabled={dirty || busy || undefined} title={dirty ? "Save or discard your changes first." : undefined} data-action="check">
-            Check for dead ends
-          </s-button>
-          <s-button variant="primary" onClick={() => setState({ kind: "confirm-publish" })} disabled={!!why || busy || undefined} title={why} data-action="publish">
-            Publish…
-          </s-button>
-          <s-button tone="critical" onClick={() => setState({ kind: "confirm-discard" })} disabled={!!why || busy || undefined} title={why} data-action="discard-draft">
-            Discard draft
-          </s-button>
-        </s-stack>
-        {dirty && <s-text color="subdued">You have unsaved changes: save them as a draft before checking or publishing.</s-text>}
+    <>
+      <s-button slot="primary-action" variant="primary" onClick={openPublish} disabled={!!why || undefined} title={why} data-action="publish">
+        Publish…
+      </s-button>
+      <s-button slot="secondary-actions" tone="critical" onClick={openDiscard} disabled={!!why || undefined} title={why} data-action="discard-draft">
+        Discard draft
+      </s-button>
+      {dirty && <s-text color="subdued">You have unsaved changes: save them as a draft before publishing.</s-text>}
 
-        {state.kind === "confirm-publish" && draft && (
-          <s-banner tone="info" heading={`Publish this draft as version ${live.version + 1}?`} data-confirm-publish>
-            <s-stack gap="small">
+      <Modal id={PUBLISH_ID} heading={`Publish this draft as version ${live.version + 1}?`} onHide={onPublishHide} data-dialog="Publish">
+        <s-stack gap="base" data-confirm-publish>
+          {(step.kind === "confirm" || step.kind === "error") && draft && (
+            <>
               <s-paragraph>What changes for shoppers:</s-paragraph>
               <s-unordered-list>
                 {draft.restoredFrom ? <s-list-item>Restored version {draft.restoredFrom}</s-list-item> : null}
@@ -119,60 +156,68 @@ export function PublishPanel({
               </s-unordered-list>
               {changes.length > 30 && <s-paragraph>…and {changes.length - 30} more changes.</s-paragraph>}
               {changes.length === 0 && !draft.restoredFrom && <s-paragraph>Nothing: the draft is the same as the published list.</s-paragraph>}
-              <s-paragraph>Every answer is checked for dead ends first. If a check already passed for this draft, it isn't run again.</s-paragraph>
-              <s-stack direction="inline" gap="small">
-                <s-button variant="primary" onClick={() => runCheck("publish")} data-action="confirm-publish">
-                  Publish
-                </s-button>
-                <s-button onClick={() => setState({ kind: "idle" })} data-action="cancel">
-                  Cancel
-                </s-button>
-              </s-stack>
-            </s-stack>
-          </s-banner>
-        )}
-
-        {state.kind === "confirm-discard" && (
-          <s-banner tone="warning" heading="Delete the draft?" data-confirm-discard>
-            <s-stack gap="small">
-              <s-paragraph>Shoppers keep seeing version {live.version}. This can't be undone, but any published version can be restored from History.</s-paragraph>
-              <s-stack direction="inline" gap="small">
-                <s-button tone="critical" variant="primary" onClick={discard} data-action="confirm-discard">
-                  Delete the draft
-                </s-button>
-                <s-button onClick={() => setState({ kind: "idle" })} data-action="cancel">
-                  Cancel
-                </s-button>
-              </s-stack>
-            </s-stack>
-          </s-banner>
-        )}
-
-        {state.kind === "checking" && (
-          <s-banner tone="info" heading="Checking every answer…" data-checking>
-            <s-stack direction="inline" gap="small" alignItems="center">
+              <s-text color="subdued">Every answer is checked for dead ends first. If a check already passed for this draft, it isn't run again.</s-text>
+            </>
+          )}
+          {step.kind === "checking" && (
+            <s-stack direction="inline" gap="small" alignItems="center" data-checking>
               <s-spinner accessibilityLabel="Checking" size="base" />
-              <s-paragraph>This takes about 20 seconds. Please keep this page open.</s-paragraph>
+              <s-paragraph>Checking every answer… This takes about 20 seconds. Please keep this page open.</s-paragraph>
             </s-stack>
-          </s-banner>
-        )}
-        {state.kind === "publishing" && <s-text data-publishing>Publishing…</s-text>}
-        {state.kind === "discarding" && <s-text>Deleting the draft…</s-text>}
-        {state.kind === "error" && (
-          <s-banner tone={state.conflict ? "warning" : "critical"} heading={state.conflict ? "Someone else made a change" : "That didn't work"} data-panel-error>
-            <s-paragraph>{state.message}</s-paragraph>
-          </s-banner>
-        )}
+          )}
+          {step.kind === "publishing" && (
+            <s-stack direction="inline" gap="small" alignItems="center" data-publishing>
+              <s-spinner accessibilityLabel="Publishing" size="base" />
+              <s-paragraph>Publishing…</s-paragraph>
+            </s-stack>
+          )}
+          {blockers.length > 0 && (
+            <s-banner tone="critical" heading={`${plural(blockers.length, "problem", "problems")} must be fixed before publishing`} data-blockers>
+              <s-paragraph>Nothing was published.</s-paragraph>
+              <Findings findings={blockers} onGoTo={goTo} />
+            </s-banner>
+          )}
+          {warnings.length > 0 && (
+            <s-banner tone="warning" heading={`${plural(warnings.length, "thing", "things")} to look at (publishing isn't blocked)`} data-warnings>
+              <Findings findings={warnings} onGoTo={goTo} />
+            </s-banner>
+          )}
+          {step.kind === "error" && (
+            <s-banner tone={step.conflict ? "warning" : "critical"} heading={step.conflict ? "Someone else made a change" : "That didn't work"} data-panel-error>
+              <s-paragraph>{step.message}</s-paragraph>
+            </s-banner>
+          )}
+        </s-stack>
+        {step.kind === "warnings" ? (
+          <s-button slot="primary-action" variant="primary" onClick={publish} data-action="publish-anyway">
+            Publish anyway
+          </s-button>
+        ) : step.kind !== "blocked" ? (
+          <s-button slot="primary-action" variant="primary" onClick={checkThenPublish} loading={busy || undefined} data-action="confirm-publish">
+            Publish
+          </s-button>
+        ) : null}
+        <s-button slot="secondary-actions" onClick={() => hideModal(PUBLISH_ID)} data-action="cancel">
+          {step.kind === "blocked" ? "Close" : "Cancel"}
+        </s-button>
+      </Modal>
 
-        {check && (
-          <s-stack gap="small">
-            <s-text color="subdued" data-last-check>
-              Last checked {when(check.checkedAt)} by {person(check.checkedBy, you)}, on the {draft ? "saved draft" : "published list"}.
-            </s-text>
-            <CheckResults report={check.report} onGoTo={onGoTo} />
-          </s-stack>
-        )}
-      </s-stack>
-    </s-section>
+      <Modal id={DISCARD_ID} heading="Delete the draft?" data-dialog="Delete the draft">
+        <s-stack gap="base" data-confirm-discard>
+          <s-paragraph>Shoppers keep seeing version {live.version}. This can't be undone, but any published version can be restored from History.</s-paragraph>
+          {discard.error && (
+            <s-banner tone="critical" heading="That didn't work" data-panel-error>
+              <s-paragraph>{discard.error}</s-paragraph>
+            </s-banner>
+          )}
+        </s-stack>
+        <s-button slot="primary-action" variant="primary" tone="critical" onClick={doDiscard} loading={discard.busy || undefined} data-action="confirm-discard">
+          Delete the draft
+        </s-button>
+        <s-button slot="secondary-actions" onClick={() => hideModal(DISCARD_ID)} data-action="cancel">
+          Cancel
+        </s-button>
+      </Modal>
+    </>
   );
 }
