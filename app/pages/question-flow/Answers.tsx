@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { sortAnswers, type AdminAnswer } from "../../../engine/questions/answers";
 import { FACTS, type FlowQuestion, type SortMode } from "../../../engine/questions/flow";
 import { Select } from "../../components/Select";
 import { TextField } from "../../components/TextField";
 import { useApi } from "../../lib/useApi";
+import { PageBar } from "../products/ListControls";
 import { hideImpact } from "./hide-impact";
 import type { AnswersResponse } from "./types";
 
@@ -79,6 +80,8 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, s, long]);
 
+  /** One row's identity (the same answer can show twice in a long list, with different context). */
+  const keyOf = (a: AdminAnswer) => (a.noValue ? "\u0000no-type" : canon(a.ramValue) + "|" + a.context.join());
   const togglePin = (a: AdminAnswer) => set({ pinned: a.pinned ? without(s.pinned, a.ramValue) : [...s.pinned, a.ramValue] });
   const movePin = (a: AdminAnswer, by: -1 | 1) => {
     const list = [...s.pinned];
@@ -141,22 +144,6 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
 
         {long && <TextField label={`Search ${rule.name.toLowerCase()}s`} value={search} onChange={setSearch} placeholder={q.uses === "vehicle.year" ? "e.g. 2024" : "e.g. iPhone"} />}
 
-        {confirm && (
-          <s-banner tone="warning" heading="Hide this answer?" data-confirm-hide>
-            <s-stack gap="small">
-              <s-paragraph>{hideImpact(q, confirm)}</s-paragraph>
-              <s-stack direction="inline" gap="small">
-                <s-button variant="primary" onClick={() => hide(confirm)} data-action="confirm-hide">
-                  Hide it
-                </s-button>
-                <s-button onClick={() => setConfirm(null)} data-action="cancel-hide">
-                  Cancel
-                </s-button>
-              </s-stack>
-            </s-stack>
-          </s-banner>
-        )}
-
         {data.status === "loading" && <s-text>Loading answers…</s-text>}
         {data.status === "error" && (
           <s-banner tone="critical" heading="The answers couldn't be loaded">
@@ -177,28 +164,65 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
             <s-table>
               <s-table-header-row>
                 <s-table-header listSlot="primary">What shoppers read</s-table-header>
-                {!long && <s-table-header>RAM's value</s-table-header>}
                 <s-table-header format="numeric">Kits now</s-table-header>
                 <s-table-header>Status</s-table-header>
                 <s-table-header>Actions</s-table-header>
               </s-table-header-row>
               <s-table-body>
                 {rows.map((a) => {
-                  const rowKey = a.noValue ? "\u0000no-type" : canon(a.ramValue) + "|" + a.context.join();
+                  const rowKey = keyOf(a);
+                  const isRenaming = !long && !!renaming && keyOf(renaming) === rowKey;
+                  const isConfirming = !!confirm && keyOf(confirm) === rowKey;
                   const pinnedRows = rows.filter((r) => r.pinned);
                   return (
                     <s-table-row key={rowKey} data-answer={a.noValue ? "(no type)" : a.ramValue} data-no-kits={a.noKits || undefined}>
                       <s-table-cell>
                         <s-stack gap="small-300">
                           <s-text color={a.noKits ? "subdued" : undefined}>{a.label}</s-text>
+                          {/* RAM's own value, in grey under the wording when they differ (it was its own column). */}
+                          {!long && (a.noValue || a.label !== a.ramValue) && (
+                            <s-text color="subdued" data-ram-value>
+                              RAM's value: {a.noValue ? "(no type given)" : a.ramValue}
+                            </s-text>
+                          )}
                           {a.context.length > 0 && <s-text color="subdued">{a.context.join(", ")}</s-text>}
+                          {/* The wording box and "Hide this answer?" open inside the row that was clicked (approved fix),
+                              so they're where staff are looking and the rows above don't move. */}
+                          {isRenaming && renaming && (
+                            <s-box padding="base" border="base" borderRadius="large" data-renaming={renaming.noValue ? "(no type)" : renaming.ramValue}>
+                              <s-stack gap="small">
+                                <TextField
+                                  label={renaming.noValue ? "Wording for devices RAM gives no type for" : `What shoppers read for "${renaming.ramValue}"`}
+                                  value={renameText}
+                                  onChange={onRenameText}
+                                  details={renaming.noValue ? "Up to 80 characters." : `Up to 80 characters. Leave empty to use RAM's wording ("${renaming.ramValue}").`}
+                                />
+                                <s-stack direction="inline" gap="small">
+                                  <s-button onClick={() => setRenaming(null)} data-action="rename-done">
+                                    Done
+                                  </s-button>
+                                </s-stack>
+                              </s-stack>
+                            </s-box>
+                          )}
+                          {isConfirming && confirm && (
+                            <s-box padding="base" border="base" borderRadius="large" background="subdued" data-confirm-hide>
+                              <s-stack gap="small">
+                                <s-text type="strong">Hide this answer?</s-text>
+                                <s-paragraph>{hideImpact(q, confirm)}</s-paragraph>
+                                <s-stack direction="inline" gap="small">
+                                  <s-button variant="primary" onClick={() => hide(confirm)} data-action="confirm-hide">
+                                    Hide it
+                                  </s-button>
+                                  <s-button onClick={() => setConfirm(null)} data-action="cancel-hide">
+                                    Cancel
+                                  </s-button>
+                                </s-stack>
+                              </s-stack>
+                            </s-box>
+                          )}
                         </s-stack>
                       </s-table-cell>
-                      {!long && (
-                        <s-table-cell>
-                          <s-text color="subdued">{a.noValue ? "(no type given)" : a.ramValue}</s-text>
-                        </s-table-cell>
-                      )}
                       <s-table-cell>{a.kits.toLocaleString("en-US")}</s-table-cell>
                       <s-table-cell>
                         <s-stack direction="inline" gap="small-300">
@@ -210,22 +234,24 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
                         </s-stack>
                       </s-table-cell>
                       <s-table-cell>
-                        <s-stack direction="inline" gap="small-300">
+                        {/* One line (approved fix): Rename, Pin and Show as plain-text buttons; icons, each with a tooltip, for order and hide. */}
+                        <s-stack direction="inline" gap="small-300" alignItems="center">
                           {a.noKits ? (
                             (a.pinned || a.hidden || a.renamed) && (
-                              <s-button onClick={() => clear(a)} data-action="clear" accessibilityLabel={`Remove settings: ${a.label}`}>
+                              <s-button variant="tertiary" onClick={() => clear(a)} data-action="clear" accessibilityLabel={`Remove settings: ${a.label}`}>
                                 Remove its settings
                               </s-button>
                             )
                           ) : (
                             <>
                               {!long && (
-                                <s-button onClick={() => setRenaming(renaming && canon(renaming.ramValue) === canon(a.ramValue) && renaming.noValue === a.noValue ? null : a)} data-action="rename" accessibilityLabel={`Rename: ${a.label}`}>
+                                <s-button variant="tertiary" onClick={() => setRenaming(isRenaming ? null : a)} data-action="rename" accessibilityLabel={`Rename: ${a.label}`}>
                                   Rename
                                 </s-button>
                               )}
                               {!long && !a.noValue && (
                                 <s-button
+                                  variant="tertiary"
                                   onClick={() => togglePin(a)}
                                   disabled={(a.hidden && !a.pinned) || undefined}
                                   title={a.hidden && !a.pinned ? "Show it first: a hidden answer can't be pinned." : undefined}
@@ -237,23 +263,17 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
                               )}
                               {a.pinned && (
                                 <>
-                                  <s-button onClick={() => movePin(a, -1)} disabled={a.pinned === 1 || undefined} data-action="pin-up" accessibilityLabel={`Move up: ${a.label}`}>
-                                    Move up
-                                  </s-button>
-                                  <s-button onClick={() => movePin(a, 1)} disabled={a.pinned === pinnedRows.length || undefined} data-action="pin-down" accessibilityLabel={`Move down: ${a.label}`}>
-                                    Move down
-                                  </s-button>
+                                  <IconAction icon="arrow-up" tip="Move up" onClick={() => movePin(a, -1)} disabled={a.pinned === 1} action="pin-up" label={`Move up: ${a.label}`} />
+                                  <IconAction icon="arrow-down" tip="Move down" onClick={() => movePin(a, 1)} disabled={a.pinned === pinnedRows.length} action="pin-down" label={`Move down: ${a.label}`} />
                                 </>
                               )}
                               {!a.noValue &&
                                 (a.hidden ? (
-                                  <s-button onClick={() => show(a.ramValue)} data-action="show" accessibilityLabel={`Show: ${a.label}`}>
+                                  <s-button variant="tertiary" onClick={() => show(a.ramValue)} data-action="show" accessibilityLabel={`Show: ${a.label}`}>
                                     Show
                                   </s-button>
                                 ) : (
-                                  <s-button onClick={() => setConfirm(a)} data-action="hide" accessibilityLabel={`Hide: ${a.label}`}>
-                                    Hide
-                                  </s-button>
+                                  <IconAction icon="hide" tip="Hide" onClick={() => setConfirm(isConfirming ? null : a)} action="hide" label={`Hide: ${a.label}`} />
                                 ))}
                             </>
                           )}
@@ -267,36 +287,9 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
             {rows.length === 0 && <s-paragraph>{long && data.data.search ? `Nothing matches "${data.data.search}".` : "This question has no answers in RAM's data right now."}</s-paragraph>}
 
             {long && data.data.total > PAGE && (
-              <s-stack direction="inline" gap="small" alignItems="center">
-                <s-button onClick={() => setOffset(Math.max(0, offset - PAGE))} disabled={offset === 0 || undefined} data-action="prev-page">
-                  Previous
-                </s-button>
-                <s-text>
-                  {offset + 1}–{Math.min(offset + PAGE, data.data.total)} of {data.data.total.toLocaleString("en-US")}
-                </s-text>
-                <s-button onClick={() => setOffset(offset + PAGE)} disabled={offset + PAGE >= data.data.total || undefined} data-action="next-page">
-                  Next
-                </s-button>
-              </s-stack>
+              <PageBar page={Math.floor(offset / PAGE) + 1} pageSize={PAGE} total={data.data.total} disabled={false} onPrevious={() => setOffset(Math.max(0, offset - PAGE))} onNext={() => setOffset(offset + PAGE)} />
             )}
 
-            {renaming && !long && (
-              <s-box padding="base" borderWidth="small" borderColor="base" borderRadius="base" data-renaming={renaming.noValue ? "(no type)" : renaming.ramValue}>
-                <s-stack gap="small">
-                  <TextField
-                    label={renaming.noValue ? 'Wording for devices RAM gives no type for' : `What shoppers read for "${renaming.ramValue}"`}
-                    value={renameText}
-                    onChange={onRenameText}
-                    details={renaming.noValue ? "Up to 80 characters." : `Up to 80 characters. Leave empty to use RAM's wording ("${renaming.ramValue}").`}
-                  />
-                  <s-stack direction="inline" gap="small">
-                    <s-button onClick={() => setRenaming(null)} data-action="rename-done">
-                      Done
-                    </s-button>
-                  </s-stack>
-                </s-stack>
-              </s-box>
-            )}
           </>
         )}
 
@@ -314,5 +307,16 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
         )}
       </s-stack>
     </s-section>
+  );
+}
+
+/** A small icon button with its name in a tooltip (App Home v2.0: s-tooltip + interestFor; mouse only, so the name is also its accessibility label). */
+function IconAction({ icon, tip, label, action, disabled, onClick }: { icon: string; tip: string; label: string; action: string; disabled?: boolean; onClick: () => void }) {
+  const id = `tip-${useId().replace(/:/g, "")}`;
+  return (
+    <>
+      <s-button variant="tertiary" icon={icon} onClick={onClick} disabled={disabled || undefined} interestFor={id} accessibilityLabel={label} data-action={action} />
+      <s-tooltip id={id}>{tip}</s-tooltip>
+    </>
   );
 }
