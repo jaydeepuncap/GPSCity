@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { FACTS, checkFlow, lockedQuestions, type FlowPath, type FlowQuestion, type QuestionFlow } from "../../engine/questions/flow";
 import { Checkbox } from "../components/Checkbox";
 import { ErrorState, Loading, OutsideAdmin } from "../components/states";
@@ -39,6 +39,41 @@ function attempt(flow: QuestionFlow, pathId: string, change: (questions: FlowQue
   const next: QuestionFlow = { ...flow, paths: flow.paths.map((p) => (p.id === pathId ? { ...p, questions: change([...p.questions]) } : p)) };
   const checked = checkFlow(next);
   return checked.ok ? { ok: true, flow: next } : { ok: false, why: checked.problems[0] };
+}
+
+/**
+ * A question's name, with a "Locked" badge (the reason in its tooltip) and an
+ * ⓘ for its notes (approved, step 3). Tooltips open with a mouse only
+ * (App Home v2.0 s-tooltip), so each reason is also the control's
+ * accessibility label.
+ */
+function QuestionName({ name, lock, notes }: { name: string; lock: string | undefined; notes: string[] }) {
+  const id = useId().replace(/:/g, "");
+  const lockTip = `lock-${id}`;
+  const notesTip = `notes-${id}`;
+  return (
+    <s-stack direction="inline" gap="small-200" alignItems="center">
+      <s-text type="strong">{name}</s-text>
+      {lock && (
+        <>
+          <s-clickable interestFor={lockTip} accessibilityLabel={`Locked: ${lock} Can't be moved or hidden.`} data-locked>
+            <s-badge>Locked</s-badge>
+          </s-clickable>
+          <s-tooltip id={lockTip} data-tip="lock">
+            {`${lock} Can't be moved or hidden.`}
+          </s-tooltip>
+        </>
+      )}
+      {notes.length > 0 && (
+        <>
+          <s-button variant="tertiary" icon="info" interestFor={notesTip} accessibilityLabel={`Notes: ${notes.join(" ")}`} data-action="notes" />
+          <s-tooltip id={notesTip} data-tip="notes">
+            {notes.join(" ")}
+          </s-tooltip>
+        </>
+      )}
+    </s-stack>
+  );
 }
 
 function PathView({
@@ -95,58 +130,69 @@ function PathView({
             <s-table-header listSlot="primary">Question</s-table-header>
             <s-table-header>What shoppers read</s-table-header>
             <s-table-header>Shown</s-table-header>
-            <s-table-header>Notes</s-table-header>
             <s-table-header>Change</s-table-header>
           </s-table-header-row>
           <s-table-body>
             {path.questions.map((q, i) => {
               const lock = locks.get(q.id);
               const notes = [
-                lock ? `Locked: ${lock}` : null,
                 q.autoSelect ? "Selected automatically when only one answer is possible." : null,
                 q.notSure ? `Offers "${q.notSureLabel?.en ?? "Not sure / show all"}".` : null,
                 FACTS[q.uses].list === "long" ? "Long list (sorted, searchable)." : null,
-              ].filter(Boolean);
+              ].filter(Boolean) as string[];
               const up = i > 0 ? attempt(flow, path.id, swap(i, i - 1)) : null;
               const down = i < path.questions.length - 1 ? attempt(flow, path.id, swap(i, i + 1)) : null;
               const hide = attempt(flow, path.id, toggle(i));
               const why = (a: Attempt | null, what: string) => (lock ? `Locked: ${lock}` : !a ? `It's already ${what}.` : a.ok ? undefined : a.why);
+              const name = FACTS[q.uses].name;
               return (
                 <s-table-row key={q.id} data-question={q.id}>
                   <s-table-cell>{i + 1}</s-table-cell>
                   <s-table-cell>
-                    {lock ? "🔒 " : ""}
-                    {FACTS[q.uses].name}
+                    <QuestionName name={name} lock={lock} notes={notes} />
                   </s-table-cell>
                   <s-table-cell>
-                    “{q.title.en}”{q.help ? ` · ${q.help.en}` : ""}
+                    <s-stack gap="small-300">
+                      <s-text>“{q.title.en}”</s-text>
+                      {q.help && <s-text color="subdued">{q.help.en}</s-text>}
+                    </s-stack>
                   </s-table-cell>
                   <s-table-cell>
                     <s-badge tone={q.shown ? "success" : undefined}>{q.shown ? "Shown" : "Hidden"}</s-badge>
                   </s-table-cell>
-                  <s-table-cell>{notes.join(" ")}</s-table-cell>
                   <s-table-cell>
-                    <s-stack direction="inline" gap="small-200">
+                    <s-stack direction="inline" gap="small-200" alignItems="center">
                       <s-button
+                        variant="tertiary"
+                        icon="arrow-up"
                         onClick={() => up?.ok && onFlow(up.flow)}
                         disabled={!up?.ok || undefined}
-                        accessibilityLabel={`Move up: ${FACTS[q.uses].name}`}
+                        accessibilityLabel={`Move up: ${name}`}
                         data-action="up"
                         title={why(up, "first")}
-                      >
-                        Move up
-                      </s-button>
-                      <s-button onClick={() => down?.ok && onFlow(down.flow)} disabled={!down?.ok || undefined} accessibilityLabel={`Move down: ${FACTS[q.uses].name}`} data-action="down" title={why(down, "last")}>
-                        Move down
-                      </s-button>
-                      <s-button onClick={() => hide.ok && onFlow(hide.flow)} disabled={!hide.ok || undefined} accessibilityLabel={`${q.shown ? "Hide" : "Show"}: ${FACTS[q.uses].name}`} data-action="hide" title={hide.ok ? undefined : lock ? `Locked: ${lock}` : hide.why}>
-                        {q.shown ? "Hide" : "Show"}
-                      </s-button>
-                      <s-button onClick={() => setEditing(editing === q.id ? null : q.id)} accessibilityLabel={`Edit: ${FACTS[q.uses].name}`} data-action="edit">
+                      />
+                      <s-button
+                        variant="tertiary"
+                        icon="arrow-down"
+                        onClick={() => down?.ok && onFlow(down.flow)}
+                        disabled={!down?.ok || undefined}
+                        accessibilityLabel={`Move down: ${name}`}
+                        data-action="down"
+                        title={why(down, "last")}
+                      />
+                      <s-button
+                        variant="tertiary"
+                        icon={q.shown ? "hide" : "view"}
+                        onClick={() => hide.ok && onFlow(hide.flow)}
+                        disabled={!hide.ok || undefined}
+                        accessibilityLabel={`${q.shown ? "Hide" : "Show"}: ${name}`}
+                        data-action="hide"
+                        title={hide.ok ? undefined : lock ? `Locked: ${lock}` : hide.why}
+                      />
+                      <s-button variant={editing === q.id ? "primary" : "secondary"} onClick={() => setEditing(editing === q.id ? null : q.id)} accessibilityLabel={`Edit: ${name}`} data-action="edit">
                         Edit
                       </s-button>
                     </s-stack>
-                    {lock && <s-text color="subdued">Can't be moved or hidden.</s-text>}
                   </s-table-cell>
                 </s-table-row>
               );

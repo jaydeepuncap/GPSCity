@@ -421,8 +421,12 @@ question_flow_checks   (one row: the last dead-end check, reused if nothing chan
 - **Questions** (each path): change the wording and help line, move, hide or
   show a question, and "select automatically when only one answer is possible".
   Questions that depend on each other (device type → make → model; vehicle
-  year → make → model) keep their order and can't be hidden; the page says why
-  next to each one.
+  year → make → model) keep their order and can't be hidden; they carry a
+  **Locked** badge whose tooltip says why. Each row has ↑ / ↓ / hide-or-show
+  icon buttons (greyed out when the change isn't allowed) and **Edit**; a
+  question's notes (selected automatically, "Not sure", long list) are in its
+  ⓘ tooltip. Edit opens a panel under the table with one box per field,
+  switches, and **Done** at the top right.
 - **Answers** (per question): answers come from RAM's data, with each answer's
   kit count. Staff can rename (RAM's own value is kept underneath), pin to the
   top in a chosen order, put last, or hide. Hiding asks first and says what

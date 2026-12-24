@@ -152,7 +152,7 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 | 9.5 | Question flow: **Publish…** → **Publish** (first check for a new draft) | Up to about half a minute of "Checking every answer…" in the pop-up, then it publishes or lists what to fix | |
 | 9.6 | Question flow: **Publish…** → **Publish** again on the same draft (check reused) | About a second | |
 
-## 10. Question flow screen (Q.1–Q.18)
+## 10. Question flow screen (Q.1–Q.18, with Q.1a and Q.1b)
 
 Start with no draft (if a blue **Draft** badge shows under the title, press
 **Discard draft** first). Use any answers; the names below are examples.
@@ -160,6 +160,8 @@ Start with no draft (if a blue **Draft** badge shows under the title, press
 | # | Do this | Expected | Pass / Fail |
 |---|---|---|---|
 | Q.1 | Open **Question flow** | Under the title, a green **Live v1** badge with one grey line ("Shoppers see version 1, published … by …"), and no blue or green box. Below the **Check and publish** section, one card with underline tabs **Device**, **Vehicle**, **Other (Component, not available yet)**, **Flow settings**, **History**: the chosen tab is underlined and its questions show inside the same card | |
+| Q.1a | Device tab: look at the questions table | Device type, Make and Model have a **Locked** badge; pointing at it says why (e.g. "Make depends on it…") and "Can't be moved or hidden". Their ↑ / ↓ / hide icons are greyed out. Pointing at a row's **ⓘ** shows its notes (e.g. "Selected automatically…"). Other rows: ↑ / ↓ move the question, the eye icon hides or shows it (**Shown** / **Hidden** badge) | |
+| Q.1b | Press **Edit** on **Where** | A panel under the table: "Edit: Where" with **Done** at the top right; one bordered box each for the question, the help line, "Select automatically…" (a switch) and "Offer Not sure / show all" (a switch, with its wording box when on); then the answers. **Done** closes it | |
 | Q.2 | Device tab: change a question's wording | Shopify's save bar appears. Press **Discard**: the old wording is back | |
 | Q.3 | Change the wording again and press **Save draft** | The bar goes; a blue **Draft** badge appears beside **Live v1**, and the grey line says shoppers still see version 1 and when the draft was saved, with the **Preview in Kit tester** link under it | |
 | Q.4 | Open the **Where** question's answers; **Hide** one | A confirm box says what shoppers would lose ("…would no longer find it"). Confirm; the answer shows **Hidden** | |
