@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { FACTS, checkFlow, lockedQuestions, type FlowPath, type FlowQuestion, type QuestionFlow } from "../../engine/questions/flow";
-import { Checkbox } from "../components/Checkbox";
+import { Switch } from "../components/Switch";
+import { FieldBox } from "./product/ChipField";
 import { ErrorState, Loading, OutsideAdmin } from "../components/states";
 import { TextField } from "../components/TextField";
 import { UnderlineTabs } from "../components/UnderlineTabs";
@@ -208,14 +209,20 @@ function FlowSettings({ flow, onFlow }: { flow: QuestionFlow; onFlow: (f: Questi
   return (
     <s-section heading="Flow settings">
       <s-stack gap="base">
-        <TextField
-          label="Stop asking when this many kits or fewer are left"
-          value={stop}
-          onChange={onStop}
-          error={valid ? undefined : "Enter a whole number from 0 to 50."}
-          details="0 = never stop early: every question is asked. Default 3."
-        />
-        <Checkbox label="Show kit counts to shoppers" details='e.g. "Car & Truck (49)". Default off.' checked={flow.settings.showCounts} onChange={onCounts} />
+        {/* One bordered box per setting, and a switch (approved, step 5). */}
+        <FieldBox name="stopAtKits">
+          <TextField
+            label="Stop asking when this many kits or fewer are left"
+            value={stop}
+            onChange={onStop}
+            error={valid ? undefined : "Enter a whole number from 0 to 50."}
+            details="0 = never stop early: every question is asked. Default 3."
+          />
+        </FieldBox>
+        <FieldBox name="showCounts">
+          <Switch label="Show kit counts to shoppers" checked={flow.settings.showCounts} onChange={onCounts} />
+          <s-text color="subdued">{'e.g. "Car & Truck (49)". Default off.'}</s-text>
+        </FieldBox>
       </s-stack>
     </s-section>
   );

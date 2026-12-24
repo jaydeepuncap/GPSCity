@@ -152,7 +152,7 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 | 9.5 | Question flow: **Publish…** → **Publish** (first check for a new draft) | Up to about half a minute of "Checking every answer…" in the pop-up, then it publishes or lists what to fix | |
 | 9.6 | Question flow: **Publish…** → **Publish** again on the same draft (check reused) | About a second | |
 
-## 10. Question flow screen (Q.1–Q.18, with Q.1a and Q.1b)
+## 10. Question flow screen (Q.1–Q.18, with Q.1a, Q.1b and Q.15a)
 
 Start with no draft (if a blue **Draft** badge shows next to the page title, press
 **Discard draft** first). Use any answers; the names below are examples.
@@ -175,8 +175,9 @@ Start with no draft (if a blue **Draft** badge shows next to the page title, pre
 | Q.12 | **Publish…** | A pop-up "Publish this draft as version 2?" lists what changes for shoppers, with **Publish** and **Cancel**. Press **Cancel**: nothing changes | |
 | Q.13 | **Publish…** → **Publish** | "Checking every answer…" in the pop-up (note how long: ______). If it lists **things to look at** (yellow), read them and press **Publish anyway**; if it lists **problems** (red), nothing is published: press **Go to it** on one: the Publish pop-up closes and that question's Edit pop-up opens. Otherwise it makes version 2. The badge next to the title reads **Live v2** again | |
 | Q.14 | Within a minute, Kit tester → Question by question (switch off) | Shows **Question list version 2** with your change | |
-| Q.15 | **History** tab | Versions 1 and 2, who published (**You**), when and what changed; version 2 marked **Live** | |
-| Q.16 | **Restore as draft** on version 1, then **Publish…** | Version 3, the same as version 1; History says "Restored from version 1". Shoppers are back to the original questions | |
+| Q.15 | **History** tab | A timeline, newest first: a dot per version (green for the live one), "Version 2" with a **Live** badge, what changed, then "Published … by You" in grey, and **Restore as draft** on the right | |
+| Q.15a | **Flow settings** tab | Two bordered boxes: "Stop asking when this many kits or fewer are left" (a number box) and "Show kit counts to shoppers" (a switch, with 'e.g. "Car & Truck (49)". Default off.' in grey). Change either: Shopify's save bar appears; press **Discard** | |
+| Q.16 | **Restore as draft** on version 1 (if there's a draft, a pop-up asks "Replace the draft with version 1?": press **Replace the draft**), then **Publish…** | Version 3, the same as version 1; History says "Restored from version 1". Shoppers are back to the original questions | |
 | Q.17 | Make a change, save, then **Discard draft** (top right) → **Delete the draft** in the pop-up | The draft is gone; the page shows the live list | |
 | Q.18 | Two browser tabs: save a draft in one, then save in the other | The second tab is told someone else saved first and nothing is overwritten | |
 
