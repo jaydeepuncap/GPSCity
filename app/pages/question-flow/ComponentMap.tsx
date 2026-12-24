@@ -98,12 +98,51 @@ export function ComponentMap({ flow, onFlow, revision }: { flow: QuestionFlow; o
   const onMergeInto = useCallback((v: string) => setMergeInto(v), []);
 
   return (
-    <s-section heading="Component types" data-component-map>
+    <s-section data-component-map>
       <s-stack gap="base">
-        <s-paragraph>
-          Shoppers on the Component path first choose a type. Each type groups one or more of RAM's part types. A part type can be in one group only. Changes stay in
-          the draft until it's published.
-        </s-paragraph>
+        {/* Heading line with "Create group" on the right; its form opens just under it (approved, step 6). */}
+        <s-grid gridTemplateColumns="1fr auto" alignItems="center">
+          <s-heading>Component types</s-heading>
+          <s-button
+            icon="plus"
+            onClick={() => {
+              close();
+              setEditor(editor?.kind === "create" ? null : { kind: "create" });
+            }}
+            data-action="create-group"
+          >
+            Create group
+          </s-button>
+        </s-grid>
+        <s-text color="subdued">
+          Shoppers on the Component path first choose a type. Each type groups one or more of RAM's part types. A part type can be in one group only. Changes stay in the
+          draft until it's published.
+        </s-text>
+        {editor?.kind === "create" && (
+          <s-box padding="base" border="base" borderRadius="large" data-editor="create">
+            <s-stack gap="small">
+              <TextField label="Name shoppers see" value={newName} onChange={onNewName} details="Up to 80 characters, e.g. Docks." />
+              <s-text>RAM part types in it (from the ones in no group):</s-text>
+              {unmapped.length === 0 && <s-text color="subdued">Every RAM part type is already in a group.</s-text>}
+              {unmapped.map((u) => (
+                <Checkbox
+                  key={u.label}
+                  label={`${u.label} (${fmt(u.parts)})`}
+                  checked={picked.includes(u.label)}
+                  onChange={(on: boolean) => setPicked((p) => (on ? [...p, u.label] : p.filter((x) => x !== u.label)))}
+                />
+              ))}
+              <s-stack direction="inline" gap="small">
+                <s-button variant="primary" onClick={create} disabled={!newName.trim() || !picked.length || undefined} data-action="confirm-create">
+                  Create group
+                </s-button>
+                <s-button onClick={close} data-action="editor-cancel">
+                  Cancel
+                </s-button>
+              </s-stack>
+            </s-stack>
+          </s-box>
+        )}
         <s-text color="subdued">Part counts are for the last saved draft (United States). After a change, they update when you click Save draft.</s-text>
         {problem && (
           <s-banner tone="critical" heading="That change isn't allowed" data-map-problem>
@@ -129,7 +168,50 @@ export function ComponentMap({ flow, onFlow, revision }: { flow: QuestionFlow; o
           <s-table-body>
             {groups.map((g) => (
               <s-table-row key={g.id} data-group={g.id}>
-                <s-table-cell>{g.name.en}</s-table-cell>
+                <s-table-cell>
+                  {/* Rename and Merge open inside the group's row (approved, step 6). */}
+                  <s-stack gap="small">
+                    <s-text type="strong">{g.name.en}</s-text>
+                    {editor?.kind === "rename" && editor.id === g.id && editing && (
+                      <s-box padding="base" border="base" borderRadius="large" data-editor="rename">
+                        <s-stack gap="small">
+                          <TextField label={`Name shoppers see for "${editing.ramLabels.join(", ")}"`} value={editing.name.en} onChange={onRename} details="Up to 80 characters." />
+                          <s-stack direction="inline" gap="small">
+                            <s-button onClick={close} data-action="editor-done">
+                              Done
+                            </s-button>
+                          </s-stack>
+                        </s-stack>
+                      </s-box>
+                    )}
+                    {editor?.kind === "merge" && editor.id === g.id && editing && (
+                      <s-box padding="base" border="base" borderRadius="large" data-editor="merge">
+                        <s-stack gap="small">
+                          <Select
+                            label={`Merge "${editing.name.en}" into`}
+                            value={mergeInto}
+                            options={[{ value: "", label: "Choose a group…" }, ...groups.filter((g) => g.id !== editing.id).map((g) => ({ value: g.id, label: g.name.en }))]}
+                            onChange={onMergeInto}
+                          />
+                          {mergeInto && (
+                            <s-paragraph data-merge-note>
+                              "{groups.find((g) => g.id === mergeInto)?.name.en}" gets {editing.ramLabels.map((l) => `"${l}"`).join(", ")}, and "{editing.name.en}" is removed. Any wording, pin or hide
+                              set for "{editing.name.en}" on the Component type question is removed with it.
+                            </s-paragraph>
+                          )}
+                          <s-stack direction="inline" gap="small">
+                            <s-button variant="primary" onClick={() => merge(editing)} disabled={!mergeInto || undefined} data-action="confirm-merge">
+                              Merge
+                            </s-button>
+                            <s-button onClick={close} data-action="editor-cancel">
+                              Cancel
+                            </s-button>
+                          </s-stack>
+                        </s-stack>
+                      </s-box>
+                    )}
+                  </s-stack>
+                </s-table-cell>
                 <s-table-cell>
                   <s-stack gap="small-300">
                     {g.ramLabels.map((l) => (
@@ -154,13 +236,14 @@ export function ComponentMap({ flow, onFlow, revision }: { flow: QuestionFlow; o
                 <s-table-cell>{data.status === "ready" ? groupParts(g) : "…"}</s-table-cell>
                 <s-table-cell>
                   <s-stack direction="inline" gap="small-300">
-                    <s-button onClick={() => setEditor({ kind: "rename", id: g.id })} data-action="rename-group" accessibilityLabel={`Rename: ${g.name.en}`}>
+                    <s-button variant="tertiary" onClick={() => setEditor(editor?.kind === "rename" && editor.id === g.id ? null : { kind: "rename", id: g.id })} data-action="rename-group" accessibilityLabel={`Rename: ${g.name.en}`}>
                       Rename
                     </s-button>
                     <s-button
+                      variant="tertiary"
                       onClick={() => {
                         setMergeInto("");
-                        setEditor({ kind: "merge", id: g.id });
+                        setEditor(editor?.kind === "merge" && editor.id === g.id ? null : { kind: "merge", id: g.id });
                       }}
                       disabled={groups.length < 2 || undefined}
                       data-action="merge-group"
@@ -174,126 +257,51 @@ export function ComponentMap({ flow, onFlow, revision }: { flow: QuestionFlow; o
             ))}
           </s-table-body>
         </s-table>
-        {groups.length === 0 && <s-paragraph>There are no groups yet, so shoppers can't use the Component path. Create one below.</s-paragraph>}
+        {groups.length === 0 && <s-paragraph>There are no groups yet, so shoppers can't use the Component path. Create one with "Create group" above.</s-paragraph>}
 
-        {editor?.kind === "rename" && editing && (
-          <s-box padding="base" borderWidth="small" borderColor="base" borderRadius="base" data-editor="rename">
-            <s-stack gap="small">
-              <TextField label={`Name shoppers see for "${editing.ramLabels.join(", ")}"`} value={editing.name.en} onChange={onRename} details="Up to 80 characters." />
-              <s-stack direction="inline" gap="small">
-                <s-button onClick={close} data-action="editor-done">
-                  Done
-                </s-button>
-              </s-stack>
-            </s-stack>
-          </s-box>
-        )}
-
-        {editor?.kind === "merge" && editing && (
-          <s-box padding="base" borderWidth="small" borderColor="base" borderRadius="base" data-editor="merge">
-            <s-stack gap="small">
-              <Select
-                label={`Merge "${editing.name.en}" into`}
-                value={mergeInto}
-                options={[{ value: "", label: "Choose a group…" }, ...groups.filter((g) => g.id !== editing.id).map((g) => ({ value: g.id, label: g.name.en }))]}
-                onChange={onMergeInto}
-              />
-              {mergeInto && (
-                <s-paragraph data-merge-note>
-                  "{groups.find((g) => g.id === mergeInto)?.name.en}" gets {editing.ramLabels.map((l) => `"${l}"`).join(", ")}, and "{editing.name.en}" is removed. Any wording, pin or hide
-                  set for "{editing.name.en}" on the Component type question is removed with it.
-                </s-paragraph>
-              )}
-              <s-stack direction="inline" gap="small">
-                <s-button variant="primary" onClick={() => merge(editing)} disabled={!mergeInto || undefined} data-action="confirm-merge">
-                  Merge
-                </s-button>
-                <s-button onClick={close} data-action="editor-cancel">
-                  Cancel
-                </s-button>
-              </s-stack>
-            </s-stack>
-          </s-box>
-        )}
-
-        {editor?.kind === "create" ? (
-          <s-box padding="base" borderWidth="small" borderColor="base" borderRadius="base" data-editor="create">
-            <s-stack gap="small">
-              <TextField label="Name shoppers see" value={newName} onChange={onNewName} details="Up to 80 characters, e.g. Docks." />
-              <s-text>RAM part types in it (from the ones in no group):</s-text>
-              {unmapped.length === 0 && <s-text color="subdued">Every RAM part type is already in a group.</s-text>}
-              {unmapped.map((u) => (
-                <Checkbox
-                  key={u.label}
-                  label={`${u.label} (${fmt(u.parts)})`}
-                  checked={picked.includes(u.label)}
-                  onChange={(on: boolean) => setPicked((p) => (on ? [...p, u.label] : p.filter((x) => x !== u.label)))}
-                />
-              ))}
-              <s-stack direction="inline" gap="small">
-                <s-button variant="primary" onClick={create} disabled={!newName.trim() || !picked.length || undefined} data-action="confirm-create">
-                  Create group
-                </s-button>
-                <s-button onClick={close} data-action="editor-cancel">
-                  Cancel
-                </s-button>
-              </s-stack>
-            </s-stack>
-          </s-box>
-        ) : (
-          <s-stack direction="inline" gap="small">
-            <s-button
-              onClick={() => {
-                close();
-                setEditor({ kind: "create" });
-              }}
-              data-action="create-group"
-            >
-              Create group
-            </s-button>
+        <s-box padding="base" border="base" borderRadius="large" data-unmapped-box>
+          <s-stack gap="base">
+            <s-heading>Unmapped RAM part types ({data.status === "ready" ? unmapped.length : "…"})</s-heading>
+            <s-paragraph>Parts with these types can't be found by type on the Component path until the type is added to a group.</s-paragraph>
+            {data.status === "loading" && <s-text>Loading…</s-text>}
+            {data.status === "ready" && unmapped.length === 0 && <s-paragraph data-no-unmapped>No unmapped labels. Every RAM label is in a group.</s-paragraph>}
+            {data.status === "ready" && unmapped.length > 0 && (
+              <s-table>
+                <s-table-header-row>
+                  <s-table-header listSlot="primary">RAM part type</s-table-header>
+                  <s-table-header format="numeric">Parts</s-table-header>
+                  <s-table-header>Add to group</s-table-header>
+                </s-table-header-row>
+                <s-table-body>
+                  {unmapped.map((u) => (
+                    <s-table-row key={u.label} data-unmapped={u.label}>
+                      <s-table-cell>{u.label}</s-table-cell>
+                      <s-table-cell>{fmt(u.parts)}</s-table-cell>
+                      <s-table-cell>
+                        <s-stack direction="inline" gap="small" alignItems="end">
+                          <Select
+                            label={`Group for ${u.label}`}
+                            value={addTo[u.label] ?? ""}
+                            options={[{ value: "", label: "Choose a group…" }, ...groups.map((g) => ({ value: g.id, label: g.name.en }))]}
+                            onChange={(v: string) => setAddTo((a) => ({ ...a, [u.label]: v }))}
+                          />
+                          <s-button onClick={() => addLabel(u.label)} disabled={!addTo[u.label] || undefined} data-action="add-label" accessibilityLabel={`Add ${u.label} to the chosen group`}>
+                            Add
+                          </s-button>
+                        </s-stack>
+                      </s-table-cell>
+                    </s-table-row>
+                  ))}
+                </s-table-body>
+              </s-table>
+            )}
+            {data.status === "ready" && data.data.noType > 0 && (
+              <s-text color="subdued">
+                {fmt(data.data.noType)} parts have no part type in RAM's data, so no group can include them.
+              </s-text>
+            )}
           </s-stack>
-        )}
-
-        <s-heading>Unmapped RAM part types ({data.status === "ready" ? unmapped.length : "…"})</s-heading>
-        <s-paragraph>Parts with these types can't be found by type on the Component path until the type is added to a group.</s-paragraph>
-        {data.status === "loading" && <s-text>Loading…</s-text>}
-        {data.status === "ready" && unmapped.length === 0 && <s-paragraph data-no-unmapped>No unmapped labels. Every RAM label is in a group.</s-paragraph>}
-        {data.status === "ready" && unmapped.length > 0 && (
-          <s-table>
-            <s-table-header-row>
-              <s-table-header listSlot="primary">RAM part type</s-table-header>
-              <s-table-header format="numeric">Parts</s-table-header>
-              <s-table-header>Add to group</s-table-header>
-            </s-table-header-row>
-            <s-table-body>
-              {unmapped.map((u) => (
-                <s-table-row key={u.label} data-unmapped={u.label}>
-                  <s-table-cell>{u.label}</s-table-cell>
-                  <s-table-cell>{fmt(u.parts)}</s-table-cell>
-                  <s-table-cell>
-                    <s-stack direction="inline" gap="small" alignItems="end">
-                      <Select
-                        label={`Group for ${u.label}`}
-                        value={addTo[u.label] ?? ""}
-                        options={[{ value: "", label: "Choose a group…" }, ...groups.map((g) => ({ value: g.id, label: g.name.en }))]}
-                        onChange={(v: string) => setAddTo((a) => ({ ...a, [u.label]: v }))}
-                      />
-                      <s-button onClick={() => addLabel(u.label)} disabled={!addTo[u.label] || undefined} data-action="add-label" accessibilityLabel={`Add ${u.label} to the chosen group`}>
-                        Add
-                      </s-button>
-                    </s-stack>
-                  </s-table-cell>
-                </s-table-row>
-              ))}
-            </s-table-body>
-          </s-table>
-        )}
-        {data.status === "ready" && data.data.noType > 0 && (
-          <s-text color="subdued">
-            {fmt(data.data.noType)} parts have no part type in RAM's data, so no group can include them.
-          </s-text>
-        )}
-
+        </s-box>
         <s-banner tone="info" heading="Arms that join two ball sizes" data-two-sizes>
           <s-stack gap="small">
             <s-paragraph>
