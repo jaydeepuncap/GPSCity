@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { sortAnswers, type AdminAnswer } from "../../../engine/questions/answers";
 import { FACTS, type FlowQuestion, type SortMode } from "../../../engine/questions/flow";
+import { DragHandle, markStyle, useDragSort } from "../../components/DragSort";
 import { Select } from "../../components/Select";
 import { TextField } from "../../components/TextField";
 import { useApi } from "../../lib/useApi";
@@ -66,6 +67,17 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
   };
   const isHidden = (v: string) => s.hidden.some((h) => canon(h) === canon(v));
   const without = (list: string[], v: string) => list.filter((x) => canon(x) !== canon(v));
+  // Drag to change the pinned order (approved): only pinned answers have a handle and take a drop;
+  // positions are the pin numbers (Pinned 1 = 0). The up / down buttons stay.
+  const pinSort = useDragSort({
+    group: `pins-${q.id}`,
+    onMove: (from, to) => {
+      const list = [...s.pinned];
+      const [moved] = list.splice(from, 1);
+      list.splice(to, 0, moved);
+      set({ pinned: list });
+    },
+  });
 
   // The server's counts, with this page's unsaved wording, pins and hides.
   const rows = useMemo(() => {
@@ -175,10 +187,19 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
                   const isConfirming = !!confirm && keyOf(confirm) === rowKey;
                   const pinnedRows = rows.filter((r) => r.pinned);
                   return (
-                    <s-table-row key={rowKey} data-answer={a.noValue ? "(no type)" : a.ramValue} data-no-kits={a.noKits || undefined}>
+                    <s-table-row key={rowKey} data-answer={a.noValue ? "(no type)" : a.ramValue} data-no-kits={a.noKits || undefined} {...(a.pinned ? pinSort.rowProps(a.pinned - 1) : {})}>
                       <s-table-cell>
                         <s-stack gap="small-300">
-                          <s-text color={a.noKits ? "subdued" : undefined}>{a.label}</s-text>
+                          {a.pinned ? (
+                            <s-stack direction="inline" gap="small-200" alignItems="center">
+                              <DragHandle name={a.label} onPointerDown={pinSort.start(a.pinned - 1)} />
+                              <div data-drop-mark={pinSort.mark(a.pinned - 1) ?? undefined} style={markStyle(pinSort.mark(a.pinned - 1))}>
+                                <s-text color={a.noKits ? "subdued" : undefined}>{a.label}</s-text>
+                              </div>
+                            </s-stack>
+                          ) : (
+                            <s-text color={a.noKits ? "subdued" : undefined}>{a.label}</s-text>
+                          )}
                           {/* RAM's own value, in grey under the wording when they differ (it was its own column). */}
                           {!long && (a.noValue || a.label !== a.ramValue) && (
                             <s-text color="subdued" data-ram-value>

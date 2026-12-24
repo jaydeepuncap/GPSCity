@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { FACTS, checkFlow, lockedQuestions, type FlowPath, type FlowQuestion, type QuestionFlow } from "../../engine/questions/flow";
+import { DragHandle, markStyle, useDragSort } from "../components/DragSort";
 import { Switch } from "../components/Switch";
 import { FieldBox } from "./product/ChipField";
 import { ErrorState, Loading, OutsideAdmin } from "../components/states";
@@ -97,6 +98,28 @@ function PathView({
     qs[i] = { ...qs[i], shown: !qs[i].shown };
     return qs;
   };
+  // Drag to change the order (approved): only questions that aren't locked have a handle, and a drop
+  // that would break a question-order rule changes nothing and says why (the same reasons as the arrows).
+  const moveTo = (from: number, to: number) => (qs: FlowQuestion[]) => {
+    const [moved] = qs.splice(from, 1);
+    qs.splice(to, 0, moved);
+    return qs;
+  };
+  const [dragProblem, setDragProblem] = useState<string | null>(null);
+  const sort = useDragSort({
+    group: `questions-${path.id}`,
+    canDrop: (from, to) => attempt(flow, path.id, moveTo(from, to)).ok,
+    onMove: (from, to) => {
+      const a = attempt(flow, path.id, moveTo(from, to));
+      if (!a.ok) return;
+      setDragProblem(null);
+      onFlow(a.flow);
+    },
+    onBlocked: (from, to) => {
+      const a = attempt(flow, path.id, moveTo(from, to));
+      setDragProblem(a.ok ? null : `Can't move it there: ${a.why}`);
+    },
+  });
   return (
     <s-section heading={`Questions on the ${path.label.en} path, in the order shoppers see them`}>
       <s-stack gap="base">
@@ -113,6 +136,11 @@ function PathView({
           ) : (
             <s-paragraph>Shoppers can't use this path until it's switched on in Settings. You can still prepare its questions here.</s-paragraph>
           ))}
+        {dragProblem && (
+          <s-banner tone="warning" data-drag-problem>
+            <s-paragraph>{dragProblem}</s-paragraph>
+          </s-banner>
+        )}
         <s-table>
           <s-table-header-row>
             <s-table-header listSlot="primary">Question</s-table-header>
@@ -134,9 +162,15 @@ function PathView({
               const why = (a: Attempt | null, what: string) => (lock ? `Locked: ${lock}` : !a ? `It's already ${what}.` : a.ok ? undefined : a.why);
               const name = FACTS[q.uses].name;
               return (
-                <s-table-row key={q.id} data-question={q.id}>
+                <s-table-row key={q.id} data-question={q.id} {...sort.rowProps(i)}>
                   <s-table-cell>
-                    <QuestionName n={i + 1} name={name} lock={lock} notes={notes} />
+                    <s-stack direction="inline" gap="small-200" alignItems="center">
+                      {/* Locked questions can't move, so they have no handle (an empty space keeps the names lined up). */}
+                      {lock ? <span style={{ display: "inline-block", width: 20, flex: "none" }} /> : <DragHandle name={name} onPointerDown={sort.start(i)} />}
+                      <div data-drop-mark={sort.mark(i) ?? undefined} style={markStyle(sort.mark(i))}>
+                        <QuestionName n={i + 1} name={name} lock={lock} notes={notes} />
+                      </div>
+                    </s-stack>
                   </s-table-cell>
                   <s-table-cell>
                     <s-stack gap="small-300">
