@@ -8,7 +8,8 @@ import { Answers } from "./Answers";
 const DEFAULT_NOT_SURE = "Not sure / show all";
 
 /** The edit panel for one question: wording and its two switches. Changes stay on the page until Save draft. */
-export function EditQuestion({ q, name, pathId, revision, onChange, onClose }: { q: FlowQuestion; name: string; pathId: string; revision: number; onChange: (q: FlowQuestion) => void; onClose: () => void }) {
+/** Inside the Edit pop-up (QuestionFlow.tsx gives it its heading and Done). */
+export function EditQuestion({ q, pathId, revision, onChange }: { q: FlowQuestion; pathId: string; revision: number; onChange: (q: FlowQuestion) => void }) {
   const set = useCallback((patch: Partial<FlowQuestion>) => onChange({ ...q, ...patch }), [q, onChange]);
   const onTitle = useCallback((v: string) => set({ title: { ...q.title, en: v } }), [q, set]);
   const onHelp = useCallback(
@@ -25,17 +26,10 @@ export function EditQuestion({ q, name, pathId, revision, onChange, onClose }: {
   const onAuto = useCallback((v: boolean) => set({ autoSelect: v }), [set]);
   const onNotSure = useCallback((v: boolean) => set(v ? { notSure: true, notSureLabel: q.notSureLabel?.en ? q.notSureLabel : ({ en: DEFAULT_NOT_SURE } as FlowQuestion["notSureLabel"]) } : { notSure: false }), [q, set]);
 
-  // Redesigned (approved, step 3): a heading line with Done at the top right,
-  // one bordered box per field, and switches instead of tick boxes.
+  // One bordered box per field and switches (approved, step 3); shown in a
+  // large pop-up (approved), whose heading and Done come from the page.
   return (
-    <s-section data-edit={q.id}>
-      <s-stack gap="base">
-        <s-grid gridTemplateColumns="1fr auto" alignItems="center">
-          <s-heading>{`Edit: ${name}`}</s-heading>
-          <s-button onClick={onClose} data-action="close-edit">
-            Done
-          </s-button>
-        </s-grid>
+    <s-stack gap="base" data-edit={q.id}>
         <FieldBox name="title">
           <TextField label="Question shoppers read" value={q.title.en} onChange={onTitle} details="Up to 120 characters." />
         </FieldBox>
@@ -53,7 +47,6 @@ export function EditQuestion({ q, name, pathId, revision, onChange, onClose }: {
         </FieldBox>
         <Answers pathId={pathId} q={q} onChange={onChange} revision={revision} />
         <s-text color="subdued">Changes stay on this page until you click Save draft. Shoppers only see them after they're published.</s-text>
-      </s-stack>
-    </s-section>
+    </s-stack>
   );
 }

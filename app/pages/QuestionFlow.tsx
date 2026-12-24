@@ -9,6 +9,8 @@ import { when } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { ComponentMap } from "./question-flow/ComponentMap";
 import { EditQuestion } from "./question-flow/EditQuestion";
+import Modal from "../components/ui/modal";
+import { hideModal, showModal } from "../lib/modal";
 import { History } from "./question-flow/History";
 import { person } from "./question-flow/people";
 import { PublishPanel } from "./question-flow/PublishPanel";
@@ -21,6 +23,7 @@ import type { QuestionFlowResponse } from "./question-flow/types";
 // checker the server uses: a button is only on when its change is allowed.
 
 const SAVE_BAR_ID = "question-flow-save-bar";
+const EDIT_ID = "edit-question";
 
 type Tab = "device" | "vehicle" | "component" | "settings" | "history";
 const TABS: Array<{ id: Tab; label: string }> = [
@@ -72,16 +75,15 @@ function PathView({
   flow,
   on,
   onFlow,
-  editing,
-  setEditing,
+  openEdit,
   revision,
 }: {
   path: FlowPath;
   flow: QuestionFlow;
   on: boolean | null;
   onFlow: (f: QuestionFlow) => void;
-  editing: string | null;
-  setEditing: (id: string | null) => void;
+  /** Opens a question's Edit pop-up */
+  openEdit: (id: string) => void;
   /** The saved draft's revision: answer counts reload when it changes */
   revision: number;
 }) {
@@ -94,11 +96,6 @@ function PathView({
     qs[i] = { ...qs[i], shown: !qs[i].shown };
     return qs;
   };
-  const editQ = path.questions.find((q) => q.id === editing);
-  const onQuestion = useCallback(
-    (q: FlowQuestion) => onFlow({ ...flow, paths: flow.paths.map((p) => (p.id === path.id ? { ...p, questions: p.questions.map((x) => (x.id === q.id ? q : x)) } : p)) }),
-    [flow, path.id, onFlow],
-  );
   return (
     <s-section heading={`Questions on the ${path.label.en} path, in the order shoppers see them`}>
       <s-stack gap="base">
@@ -178,7 +175,7 @@ function PathView({
                         data-action="hide"
                         title={hide.ok ? undefined : lock ? `Locked: ${lock}` : hide.why}
                       />
-                      <s-button variant={editing === q.id ? "primary" : "secondary"} onClick={() => setEditing(editing === q.id ? null : q.id)} accessibilityLabel={`Edit: ${name}`} data-action="edit">
+                      <s-button onClick={() => openEdit(q.id)} accessibilityLabel={`Edit: ${name}`} data-action="edit">
                         Edit
                       </s-button>
                     </s-stack>
@@ -188,7 +185,6 @@ function PathView({
             })}
           </s-table-body>
         </s-table>
-        {editQ && <EditQuestion key={editQ.id} q={editQ} name={FACTS[editQ.uses].name} pathId={path.id} revision={revision} onChange={onQuestion} onClose={() => setEditing(null)} />}
       </s-stack>
       {path.id === "component" && <ComponentMap flow={flow} onFlow={onFlow} revision={revision} />}
     </s-section>
@@ -251,13 +247,25 @@ export function QuestionFlow() {
   }, [dirty]);
   useEffect(() => () => void showSaveBar(SAVE_BAR_ID, false), []);
 
+  // Edit opens in a large pop-up (approved, replacing the panel under the
+  // list). Shown from the click itself, never from an effect (lib/modal.ts).
+  const openEdit = useCallback((id: string) => {
+    setEditing(id);
+    showModal(EDIT_ID);
+  }, []);
+  const closeEdit = useCallback(() => {
+    hideModal(EDIT_ID);
+    setEditing(null);
+  }, []);
+  const onEditHide = useCallback(() => setEditing(null), []);
+
   const onFlow = useCallback((f: QuestionFlow) => {
     setEdit(f);
     setMessage(null);
   }, []);
   const discard = () => {
     if (saved) setEdit(structuredClone(saved));
-    setEditing(null);
+    closeEdit();
     setSaveState({ kind: "idle" });
   };
   const save = () => {
@@ -266,7 +274,7 @@ export function QuestionFlow() {
     apiSend("PUT", "/question-flow/draft", { flow: edit, expectedRevision: revision })
       .then(() => {
         setSaveState({ kind: "idle" });
-        setEditing(null);
+        closeEdit();
         setMessage("Draft saved. Shoppers still see the published version until this draft is published.");
         data.reload();
       })
@@ -367,13 +375,13 @@ export function QuestionFlow() {
                 revision={revision}
                 dirty={dirty}
                 onDone={(m) => {
-                  setEditing(null);
+                  closeEdit();
                   setMessage(m);
                   data.reload();
                 }}
                 onGoTo={(p, q) => {
                   setTab(p as Tab);
-                  setEditing(q);
+                  openEdit(q);
                 }}
               />
               {/* One card: underline tabs like the Products list (approved, step 1), the tab's content inside. */}
@@ -398,7 +406,7 @@ export function QuestionFlow() {
                   selected={tab}
                   onSelect={(t) => {
                     setTab(t);
-                    setEditing(null);
+                    closeEdit();
                   }}
                 />
                 <s-box padding="base">
@@ -415,10 +423,37 @@ export function QuestionFlow() {
               ) : tab === "settings" ? (
                 <FlowSettings flow={flow} onFlow={onFlow} />
               ) : path ? (
-                <PathView path={path} flow={flow} on={enabled ? enabled.includes(path.id) : null} onFlow={onFlow} editing={editing} setEditing={setEditing} revision={data.status === "ready" ? data.data.draftRevision : 0} />
+                <PathView path={path} flow={flow} on={enabled ? enabled.includes(path.id) : null} onFlow={onFlow} openEdit={openEdit} revision={data.status === "ready" ? data.data.draftRevision : 0} />
               ) : null}
                 </s-box>
               </s-section>
+              {(() => {
+                const editPath = flow.paths.find((p) => p.id === tab);
+                const editQ = editPath?.questions.find((q) => q.id === editing);
+                const onQuestion = (q: FlowQuestion) =>
+                  onFlow({ ...flow, paths: flow.paths.map((p) => (p.id === editPath?.id ? { ...p, questions: p.questions.map((x) => (x.id === q.id ? q : x)) } : p)) });
+                return (
+                  <Modal id={EDIT_ID} size="large" heading={editQ ? `Edit: ${FACTS[editQ.uses].name}` : "Edit"} onHide={onEditHide} data-dialog="Edit question">
+                    {editQ && editPath && (
+                      <s-stack gap="base">
+                        {problems.length > 0 && (
+                          <s-banner tone="critical" heading="These changes can't be saved yet" data-edit-problems>
+                            <s-unordered-list>
+                              {problems.slice(0, 10).map((p) => (
+                                <s-list-item key={p}>{p}</s-list-item>
+                              ))}
+                            </s-unordered-list>
+                          </s-banner>
+                        )}
+                        <EditQuestion key={editQ.id} q={editQ} pathId={editPath.id} revision={data.data.draftRevision} onChange={onQuestion} />
+                      </s-stack>
+                    )}
+                    <s-button slot="primary-action" variant="primary" onClick={closeEdit} data-action="close-edit">
+                      Done
+                    </s-button>
+                  </Modal>
+                );
+              })()}
             </>
           );
         })()}

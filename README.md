@@ -425,8 +425,10 @@ question_flow_checks   (one row: the last dead-end check, reused if nothing chan
   **Locked** badge whose tooltip says why. Each row has ↑ / ↓ / hide-or-show
   icon buttons (greyed out when the change isn't allowed) and **Edit**; a
   question's notes (selected automatically, "Not sure", long list) are in its
-  ⓘ tooltip. Edit opens a panel under the table with one box per field,
-  switches, and **Done** at the top right.
+  ⓘ tooltip (with the lock's reason). **Edit** opens a large pop-up with one
+  box per field, switches and the answers, and **Done** at the bottom right;
+  changes still wait for **Save draft**, and a change that can't be saved is
+  also listed at the top of the pop-up.
 - **Answers** (per question): answers come from RAM's data, with each answer's
   kit count. Staff can rename (RAM's own value is kept underneath), pin to the
   top in a chosen order, put last, or hide. Hiding asks first and says what
