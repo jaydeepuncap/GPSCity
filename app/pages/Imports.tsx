@@ -4,7 +4,6 @@ import { ErrorState, Loading, OutsideAdmin } from "../components/states";
 import { IMPORT_STATUS, num, when, who } from "../lib/format";
 import { showModal } from "../lib/modal";
 import { useApi } from "../lib/useApi";
-import { ImportDetails } from "./imports/ImportDetails";
 import type { ImportListItem } from "./imports/types";
 import { RunImport } from "./overview/RunImport";
 
@@ -12,7 +11,8 @@ import { RunImport } from "./overview/RunImport";
 // Redesign step 1 (approved): "Run RAM update" is the page's title-bar button
 // and opens the same pop-up as the Products list (App Home v2.0 s-page
 // primary-action + s-modal); the history has one-line rows like the Products
-// list, with the full counts in a tooltip and one View button.
+// list, with the full counts in a tooltip and one View button, which opens
+// the import's own page (step 2).
 
 const RAM_ID = "run-ram-update";
 
@@ -34,11 +34,11 @@ function Changes({ i }: { i: ImportListItem }) {
   );
 }
 
-function ViewButton({ i, onView }: { i: ImportListItem; onView: () => void }) {
+function ViewButton({ i }: { i: ImportListItem }) {
   const tip = `tip-${useId().replace(/:/g, "")}`;
   return (
     <>
-      <s-button icon="view" accessibilityLabel={`View the import of ${when(i.startedAt)}`} interestFor={tip} onClick={onView} data-action="view" />
+      <s-button icon="view" accessibilityLabel={`View the import of ${when(i.startedAt)}`} interestFor={tip} href={`/imports/${encodeURIComponent(i.id)}`} data-action="view" />
       <s-tooltip id={tip}>View</s-tooltip>
     </>
   );
@@ -46,7 +46,6 @@ function ViewButton({ i, onView }: { i: ImportListItem; onView: () => void }) {
 
 export function Imports() {
   const list = useApi<{ imports: ImportListItem[] }>("/imports");
-  const [selected, setSelected] = useState<string | null>(null);
   // The pop-up's form is only built while it's open, so it looks for uploaded files each time.
   const [ramOpen, setRamOpen] = useState(false);
   const openRam = () => {
@@ -99,7 +98,7 @@ export function Imports() {
                       <span style={line}>{who(i.startedBy)}</span>
                     </s-table-cell>
                     <s-table-cell>
-                      <ViewButton i={i} onView={() => setSelected(i.id)} />
+                      <ViewButton i={i} />
                     </s-table-cell>
                   </s-table-row>
                 );
@@ -108,8 +107,6 @@ export function Imports() {
           </s-table>
         )}
       </s-section>
-
-      {selected && <ImportDetails key={selected} id={selected} onChanged={list.reload} />}
 
       <Modal id={RAM_ID} heading="Run RAM update" onHide={onRamHide} data-dialog="Run RAM update">
         {ramOpen && <RunImport onDone={list.reload} />}

@@ -1,5 +1,6 @@
 import { Navigate, Routes, Route } from "react-router";
 import { Imports } from "./pages/Imports";
+import { ImportPage } from "./pages/imports/ImportDetails";
 import { Overview } from "./pages/Overview";
 import { GpsProductPage } from "./pages/GpsProductPage";
 import { ProductPage } from "./pages/ProductPage";
@@ -36,6 +37,7 @@ export function App() {
         <Route path="/" element={<Overview />} />
         <Route path="/tester" element={<Tester />} />
         <Route path="/imports" element={<Imports />} />
+        <Route path="/imports/:id" element={<ImportPage />} />
         {/* Old screens (P.6): their addresses open Products, so saved links keep working. */}
         <Route path="/matching" element={<Navigate to="/products?type=gps_only" replace />} />
         <Route path="/products" element={<Products />} />
