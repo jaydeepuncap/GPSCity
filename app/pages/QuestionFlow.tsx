@@ -42,33 +42,24 @@ function attempt(flow: QuestionFlow, pathId: string, change: (questions: FlowQue
 }
 
 /**
- * A question's name, with a "Locked" badge (the reason in its tooltip) and an
- * ⓘ for its notes (approved, step 3). Tooltips open with a mouse only
- * (App Home v2.0 s-tooltip), so each reason is also the control's
- * accessibility label.
+ * A question's number and name on one line, with a plain "Locked" badge and
+ * one ⓘ whose tooltip holds the lock's reason and the question's notes
+ * (approved fix after step 3). Tooltips open with a mouse only (App Home v2.0
+ * s-tooltip), so the same text is the ⓘ button's accessibility label.
  */
-function QuestionName({ name, lock, notes }: { name: string; lock: string | undefined; notes: string[] }) {
-  const id = useId().replace(/:/g, "");
-  const lockTip = `lock-${id}`;
-  const notesTip = `notes-${id}`;
+function QuestionName({ n, name, lock, notes }: { n: number; name: string; lock: string | undefined; notes: string[] }) {
+  const tip = `q-${useId().replace(/:/g, "")}`;
+  const text = [lock ? `Locked: ${lock} Can't be moved or hidden.` : null, ...notes].filter(Boolean).join(" ");
   return (
     <s-stack direction="inline" gap="small-200" alignItems="center">
+      <s-text color="subdued">{n}</s-text>
       <s-text type="strong">{name}</s-text>
-      {lock && (
+      {lock && <s-badge data-locked>Locked</s-badge>}
+      {text && (
         <>
-          <s-clickable interestFor={lockTip} accessibilityLabel={`Locked: ${lock} Can't be moved or hidden.`} data-locked>
-            <s-badge>Locked</s-badge>
-          </s-clickable>
-          <s-tooltip id={lockTip} data-tip="lock">
-            {`${lock} Can't be moved or hidden.`}
-          </s-tooltip>
-        </>
-      )}
-      {notes.length > 0 && (
-        <>
-          <s-button variant="tertiary" icon="info" interestFor={notesTip} accessibilityLabel={`Notes: ${notes.join(" ")}`} data-action="notes" />
-          <s-tooltip id={notesTip} data-tip="notes">
-            {notes.join(" ")}
+          <s-button variant="tertiary" icon="info" interestFor={tip} accessibilityLabel={`Notes: ${text}`} data-action="notes" />
+          <s-tooltip id={tip} data-tip="notes">
+            {text}
           </s-tooltip>
         </>
       )}
@@ -126,7 +117,6 @@ function PathView({
           ))}
         <s-table>
           <s-table-header-row>
-            <s-table-header listSlot="kicker">#</s-table-header>
             <s-table-header listSlot="primary">Question</s-table-header>
             <s-table-header>What shoppers read</s-table-header>
             <s-table-header>Shown</s-table-header>
@@ -147,9 +137,8 @@ function PathView({
               const name = FACTS[q.uses].name;
               return (
                 <s-table-row key={q.id} data-question={q.id}>
-                  <s-table-cell>{i + 1}</s-table-cell>
                   <s-table-cell>
-                    <QuestionName name={name} lock={lock} notes={notes} />
+                    <QuestionName n={i + 1} name={name} lock={lock} notes={notes} />
                   </s-table-cell>
                   <s-table-cell>
                     <s-stack gap="small-300">
@@ -306,34 +295,17 @@ export function QuestionFlow() {
                 </button>
                 <button onClick={discard}>Discard</button>
               </ui-save-bar>
-              {/* Status line (approved, step 1): a Draft / Live badge and one grey line, instead of the blue or green box. */}
-              <s-stack gap="small-200" data-status>
-                <s-stack direction="inline" gap="small-200" alignItems="center">
-                  {draft ? (
-                    <>
-                      <s-badge tone="info" data-status-badge>
-                        Draft
-                      </s-badge>
-                      <s-badge tone="success">{`Live v${live.version}`}</s-badge>
-                    </>
-                  ) : (
-                    <s-badge tone="success" data-status-badge>
-                      {`Live v${live.version}`}
-                    </s-badge>
-                  )}
-                  <s-text color="subdued">
-                    {draft
-                      ? `Shoppers see version ${live.version} (published ${when(live.publishedAt)} by ${person(live.publishedBy, you)}). This draft was saved ${when(draft.updatedAt)} by ${person(draft.updatedBy, you)}.`
-                      : `Shoppers see version ${live.version}, published ${when(live.publishedAt)} by ${person(live.publishedBy, you)}. There's no draft: changes are saved as a draft first.`}
-                  </s-text>
-                </s-stack>
-                {draft && (
-                  <s-link href="/tester?view=questions&compare=1" data-preview>
-                    Preview in Kit tester: the draft and the live list side by side
-                  </s-link>
-                )}
-                <s-text color="subdued">The questions the Builder asks shoppers, in order. Answers with no kits are never offered, and questions that wouldn't change anything are skipped.</s-text>
-              </s-stack>
+              {/* Status badge in Shopify's title bar (App Home v2.0 s-page "accessory" slot: one status badge
+                  next to the heading). Approved fix after step 3; the sentence and intro are at the top of the card below. */}
+              {draft ? (
+                <s-badge slot="accessory" tone="info" data-status-badge>
+                  Draft
+                </s-badge>
+              ) : (
+                <s-badge slot="accessory" tone="success" data-status-badge>
+                  {`Live v${live.version}`}
+                </s-badge>
+              )}
               {message && (
                 <s-banner tone="success" data-saved>
                   <s-paragraph>{message}</s-paragraph>
@@ -406,6 +378,21 @@ export function QuestionFlow() {
               />
               {/* One card: underline tabs like the Products list (approved, step 1), the tab's content inside. */}
               <s-section padding="none" accessibilityLabel="Questions">
+                <s-box padding="base" data-status>
+                  <s-stack gap="small-200">
+                    <s-text color="subdued">
+                      {draft
+                        ? `Shoppers see version ${live.version} (published ${when(live.publishedAt)} by ${person(live.publishedBy, you)}). This draft was saved ${when(draft.updatedAt)} by ${person(draft.updatedBy, you)}.`
+                        : `Shoppers see version ${live.version}, published ${when(live.publishedAt)} by ${person(live.publishedBy, you)}. There's no draft: changes are saved as a draft first.`}
+                    </s-text>
+                    {draft && (
+                      <s-link href="/tester?view=questions&compare=1" data-preview>
+                        Preview in Kit tester: the draft and the live list side by side
+                      </s-link>
+                    )}
+                    <s-text color="subdued">The questions the Builder asks shoppers, in order. Answers with no kits are never offered, and questions that wouldn't change anything are skipped.</s-text>
+                  </s-stack>
+                </s-box>
                 <UnderlineTabs
                   tabs={TABS}
                   selected={tab}

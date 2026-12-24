@@ -154,16 +154,16 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 
 ## 10. Question flow screen (Q.1–Q.18, with Q.1a and Q.1b)
 
-Start with no draft (if a blue **Draft** badge shows under the title, press
+Start with no draft (if a blue **Draft** badge shows next to the page title, press
 **Discard draft** first). Use any answers; the names below are examples.
 
 | # | Do this | Expected | Pass / Fail |
 |---|---|---|---|
-| Q.1 | Open **Question flow** | Under the title, a green **Live v1** badge with one grey line ("Shoppers see version 1, published … by …"), and no blue or green box. Below the **Check and publish** section, one card with underline tabs **Device**, **Vehicle**, **Other (Component, not available yet)**, **Flow settings**, **History**: the chosen tab is underlined and its questions show inside the same card | |
-| Q.1a | Device tab: look at the questions table | Device type, Make and Model have a **Locked** badge; pointing at it says why (e.g. "Make depends on it…") and "Can't be moved or hidden". Their ↑ / ↓ / hide icons are greyed out. Pointing at a row's **ⓘ** shows its notes (e.g. "Selected automatically…"). Other rows: ↑ / ↓ move the question, the eye icon hides or shows it (**Shown** / **Hidden** badge) | |
+| Q.1 | Open **Question flow** | Next to the page title "Question flow", a green **Live v1** badge. At the top of the card, a grey line ("Shoppers see version 1, published … by …") and the grey intro, then underline tabs **Device**, **Vehicle**, **Other (Component, not available yet)**, **Flow settings**, **History**: the chosen tab is underlined and its questions show inside the same card | |
+| Q.1a | Device tab: look at the questions table | Each question is on one line: its number in grey, the name, and for Device type, Make and Model a grey **Locked** badge. Pointing at a row's **ⓘ** shows its notes, and for locked ones why (e.g. "Locked: Make depends on it… Can't be moved or hidden."). Locked rows' ↑ / ↓ / eye icons are greyed out. Other rows: ↑ / ↓ move the question, the eye icon hides or shows it (**Shown** / **Hidden** badge) | |
 | Q.1b | Press **Edit** on **Where** | A panel under the table: "Edit: Where" with **Done** at the top right; one bordered box each for the question, the help line, "Select automatically…" (a switch) and "Offer Not sure / show all" (a switch, with its wording box when on); then the answers. **Done** closes it | |
 | Q.2 | Device tab: change a question's wording | Shopify's save bar appears. Press **Discard**: the old wording is back | |
-| Q.3 | Change the wording again and press **Save draft** | The bar goes; a blue **Draft** badge appears beside **Live v1**, and the grey line says shoppers still see version 1 and when the draft was saved, with the **Preview in Kit tester** link under it | |
+| Q.3 | Change the wording again and press **Save draft** | The bar goes; the badge next to the title turns into a blue **Draft**, and the grey line at the top of the card says shoppers still see version 1 and when the draft was saved, with the **Preview in Kit tester** link under it | |
 | Q.4 | Open the **Where** question's answers; **Hide** one | A confirm box says what shoppers would lose ("…would no longer find it"). Confirm; the answer shows **Hidden** | |
 | Q.5 | **Rename** an answer, **Pin** another | **Renamed** and **Pinned 1** badges; RAM's own value is still shown beside the new wording | |
 | Q.6 | Long lists (Make and Model) | A search box, pages of 50 and a separate list of hidden answers | |
@@ -173,7 +173,7 @@ Start with no draft (if a blue **Draft** badge shows under the title, press
 | Q.10 | Choose, in the Live column, the answer you hid in Q.4 | The Draft column says **Not offered in the draft: "…"** | |
 | Q.11 | Back on Question flow | There is no **Check for dead ends** button and no "Last checked" line. **Publish…** (blue) and **Discard draft** are at the top right of the page, next to the title | |
 | Q.12 | **Publish…** | A pop-up "Publish this draft as version 2?" lists what changes for shoppers, with **Publish** and **Cancel**. Press **Cancel**: nothing changes | |
-| Q.13 | **Publish…** → **Publish** | "Checking every answer…" in the pop-up (note how long: ______). If it lists **things to look at** (yellow), read them and press **Publish anyway**; if it lists **problems** (red), nothing is published: press **Go to it** on one and the question opens. Otherwise it makes version 2. The **Draft** badge goes and the badge reads **Live v2** | |
+| Q.13 | **Publish…** → **Publish** | "Checking every answer…" in the pop-up (note how long: ______). If it lists **things to look at** (yellow), read them and press **Publish anyway**; if it lists **problems** (red), nothing is published: press **Go to it** on one and the question opens. Otherwise it makes version 2. The badge next to the title reads **Live v2** again | |
 | Q.14 | Within a minute, Kit tester → Question by question (switch off) | Shows **Question list version 2** with your change | |
 | Q.15 | **History** tab | Versions 1 and 2, who published (**You**), when and what changed; version 2 marked **Live** | |
 | Q.16 | **Restore as draft** on version 1, then **Publish…** | Version 3, the same as version 1; History says "Restored from version 1". Shoppers are back to the original questions | |
