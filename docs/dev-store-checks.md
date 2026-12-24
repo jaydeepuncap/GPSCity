@@ -154,14 +154,14 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 
 ## 10. Question flow screen (Q.1–Q.18)
 
-Start with no draft (if the page says "You're looking at a draft", press
+Start with no draft (if a blue **Draft** badge shows under the title, press
 **Discard draft** first). Use any answers; the names below are examples.
 
 | # | Do this | Expected | Pass / Fail |
 |---|---|---|---|
-| Q.1 | Open **Question flow** | Tabs **Device**, **Vehicle**, **Other (Component, not available yet)**, **Flow settings**, **History**; a **Check and publish** section above them | |
+| Q.1 | Open **Question flow** | Under the title, a green **Live v1** badge with one grey line ("Shoppers see version 1, published … by …"), and no blue or green box. Below the **Check and publish** section, one card with underline tabs **Device**, **Vehicle**, **Other (Component, not available yet)**, **Flow settings**, **History**: the chosen tab is underlined and its questions show inside the same card | |
 | Q.2 | Device tab: change a question's wording | Shopify's save bar appears. Press **Discard**: the old wording is back | |
-| Q.3 | Change the wording again and press **Save draft** | The bar goes; a box "You're looking at a draft" says shoppers still see version 1 | |
+| Q.3 | Change the wording again and press **Save draft** | The bar goes; a blue **Draft** badge appears beside **Live v1**, and the grey line says shoppers still see version 1 and when the draft was saved, with the **Preview in Kit tester** link under it | |
 | Q.4 | Open the **Where** question's answers; **Hide** one | A confirm box says what shoppers would lose ("…would no longer find it"). Confirm; the answer shows **Hidden** | |
 | Q.5 | **Rename** an answer, **Pin** another | **Renamed** and **Pinned 1** badges; RAM's own value is still shown beside the new wording | |
 | Q.6 | Long lists (Make and Model) | A search box, pages of 50 and a separate list of hidden answers | |
@@ -171,7 +171,7 @@ Start with no draft (if the page says "You're looking at a draft", press
 | Q.10 | Choose, in the Live column, the answer you hid in Q.4 | The Draft column says **Not offered in the draft: "…"** | |
 | Q.11 | Back on Question flow: **Check for dead ends** | "Checking every answer…", then either **No dead ends found** or blockers and warnings, each with **Go to it**. Note how long it took: ______ | |
 | Q.12 | Press **Check for dead ends** again without changing anything | Answers at once (the saved result is reused) | |
-| Q.13 | **Publish…** | A list of what changes for shoppers; **Publish** makes version 2. The draft box goes | |
+| Q.13 | **Publish…** | A list of what changes for shoppers; **Publish** makes version 2. The **Draft** badge goes and the badge reads **Live v2** | |
 | Q.14 | Within a minute, Kit tester → Question by question (switch off) | Shows **Question list version 2** with your change | |
 | Q.15 | **History** tab | Versions 1 and 2, who published (**You**), when and what changed; version 2 marked **Live** | |
 | Q.16 | **Restore as draft** on version 1, then **Publish…** | Version 3, the same as version 1; History says "Restored from version 1". Shoppers are back to the original questions | |

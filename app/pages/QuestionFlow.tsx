@@ -3,6 +3,7 @@ import { FACTS, checkFlow, lockedQuestions, type FlowPath, type FlowQuestion, ty
 import { Checkbox } from "../components/Checkbox";
 import { ErrorState, Loading, OutsideAdmin } from "../components/states";
 import { TextField } from "../components/TextField";
+import { UnderlineTabs } from "../components/UnderlineTabs";
 import { ApiError, apiSend, showSaveBar } from "../lib/api";
 import { when } from "../lib/format";
 import { useApi } from "../lib/useApi";
@@ -259,7 +260,34 @@ export function QuestionFlow() {
                 </button>
                 <button onClick={discard}>Discard</button>
               </ui-save-bar>
-              <s-paragraph>The questions the Builder asks shoppers, in order. Answers with no kits are never offered, and questions that wouldn't change anything are skipped.</s-paragraph>
+              {/* Status line (approved, step 1): a Draft / Live badge and one grey line, instead of the blue or green box. */}
+              <s-stack gap="small-200" data-status>
+                <s-stack direction="inline" gap="small-200" alignItems="center">
+                  {draft ? (
+                    <>
+                      <s-badge tone="info" data-status-badge>
+                        Draft
+                      </s-badge>
+                      <s-badge tone="success">{`Live v${live.version}`}</s-badge>
+                    </>
+                  ) : (
+                    <s-badge tone="success" data-status-badge>
+                      {`Live v${live.version}`}
+                    </s-badge>
+                  )}
+                  <s-text color="subdued">
+                    {draft
+                      ? `Shoppers see version ${live.version} (published ${when(live.publishedAt)} by ${person(live.publishedBy, you)}). This draft was saved ${when(draft.updatedAt)} by ${person(draft.updatedBy, you)}.`
+                      : `Shoppers see version ${live.version}, published ${when(live.publishedAt)} by ${person(live.publishedBy, you)}. There's no draft: changes are saved as a draft first.`}
+                  </s-text>
+                </s-stack>
+                {draft && (
+                  <s-link href="/tester?view=questions&compare=1" data-preview>
+                    Preview in Kit tester: the draft and the live list side by side
+                  </s-link>
+                )}
+                <s-text color="subdued">The questions the Builder asks shoppers, in order. Answers with no kits are never offered, and questions that wouldn't change anything are skipped.</s-text>
+              </s-stack>
               {message && (
                 <s-banner tone="success" data-saved>
                   <s-paragraph>{message}</s-paragraph>
@@ -305,24 +333,6 @@ export function QuestionFlow() {
                   <s-paragraph>Shoppers are getting the built-in default questions until it can be read again. The details are in the server log.</s-paragraph>
                 </s-banner>
               )}
-              {draft ? (
-                <s-banner tone="info" heading="You're looking at a draft">
-                  <s-paragraph>
-                    Shoppers still see version {live.version} (published {when(live.publishedAt)} by {person(live.publishedBy, you)}). This draft was last saved {when(draft.updatedAt)} by{" "}
-                    {person(draft.updatedBy, you)}.
-                  </s-paragraph>
-                  <s-link href="/tester?view=questions&compare=1" data-preview>
-                    Preview in Kit tester: the draft and the live list side by side
-                  </s-link>
-                </s-banner>
-              ) : (
-                <s-banner tone="success" heading={`Shoppers see version ${live.version}`}>
-                  <s-paragraph>
-                    Published {when(live.publishedAt)} by {person(live.publishedBy, you)}. There's no draft. Your changes are saved as a draft first; shoppers only see them after they're
-                    published.
-                  </s-paragraph>
-                </s-banner>
-              )}
               {draftProblems.length > 0 && (
                 <s-banner tone="warning" heading="A saved draft couldn't be used">
                   <s-paragraph>It breaks these rules, so it's ignored and you're seeing the live list:</s-paragraph>
@@ -349,21 +359,17 @@ export function QuestionFlow() {
                   setEditing(q);
                 }}
               />
-              <s-stack direction="inline" gap="small">
-                {TABS.map((t) => (
-                  <s-button
-                    key={t.id}
-                    variant={t.id === tab ? "primary" : "secondary"}
-                    onClick={() => {
-                      setTab(t.id);
-                      setEditing(null);
-                    }}
-                    data-tab={t.id}
-                  >
-                    {t.label}
-                  </s-button>
-                ))}
-              </s-stack>
+              {/* One card: underline tabs like the Products list (approved, step 1), the tab's content inside. */}
+              <s-section padding="none" accessibilityLabel="Questions">
+                <UnderlineTabs
+                  tabs={TABS}
+                  selected={tab}
+                  onSelect={(t) => {
+                    setTab(t);
+                    setEditing(null);
+                  }}
+                />
+                <s-box padding="base">
               {tab === "history" ? (
                 <History
                   revision={revision}
@@ -379,6 +385,8 @@ export function QuestionFlow() {
               ) : path ? (
                 <PathView path={path} flow={flow} on={enabled ? enabled.includes(path.id) : null} onFlow={onFlow} editing={editing} setEditing={setEditing} revision={data.status === "ready" ? data.data.draftRevision : 0} />
               ) : null}
+                </s-box>
+              </s-section>
             </>
           );
         })()}

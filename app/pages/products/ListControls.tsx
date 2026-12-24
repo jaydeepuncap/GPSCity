@@ -7,7 +7,7 @@
 // Each one sets the same filters as "Filter" does, so the address, the chips
 // under the search and the export all follow it.
 
-import type { CSSProperties } from "react";
+import { TAB_BAR, tabStyle } from "../../components/UnderlineTabs";
 import { num } from "../../lib/format";
 import { GROUP_ORDER, NO_GROUPS } from "./labels";
 import type { Filter, GroupChoices } from "./types";
@@ -32,26 +32,6 @@ function isView(groups: GroupChoices, view: View): boolean {
     return a.length === b.length && a.every((v, i) => v === b[i]);
   });
 }
-
-const TAB_BAR: CSSProperties = { display: "flex", gap: 24, padding: "0 16px", borderBottom: "1px solid #E3E3E3", overflowX: "auto", scrollbarWidth: "none" };
-const tabStyle = (on: boolean): CSSProperties => ({
-  appearance: "none",
-  background: "none",
-  border: "none",
-  cursor: "pointer",
-  padding: "12px 2px",
-  marginBottom: -1,
-  borderBottom: `2px solid ${on ? "#1A1A1A" : "transparent"}`,
-  display: "inline-flex",
-  alignItems: "center",
-  flexShrink: 0,
-  whiteSpace: "nowrap",
-  gap: 6,
-  fontFamily: "inherit",
-  fontSize: 13,
-  fontWeight: on ? 600 : 500,
-  color: on ? "#1A1A1A" : "#616161",
-});
 
 export function QuickViews({ groups, counts, onChange }: { groups: GroupChoices; counts: Record<Filter, number> | null; onChange: (g: GroupChoices) => void }) {
   return (
