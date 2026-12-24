@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { sortAnswers, type AdminAnswer } from "../../../engine/questions/answers";
 import { FACTS, type FlowQuestion, type SortMode } from "../../../engine/questions/flow";
 import { Select } from "../../components/Select";
 import { TextField } from "../../components/TextField";
 import { useApi } from "../../lib/useApi";
 import { PageBar } from "../products/ListControls";
+import Modal from "../../components/ui/modal";
+import { hideModal, showModal } from "../../lib/modal";
 import { hideImpact } from "./hide-impact";
 import type { AnswersResponse } from "./types";
 
@@ -15,6 +18,7 @@ import type { AnswersResponse } from "./types";
 // hides show the changes on this page straight away.
 
 const PAGE = 50;
+const RENAME_ID = "rename-answer";
 const canon = (s: string) => s.trim().toLowerCase();
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
@@ -115,6 +119,16 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
   };
   const onSort = useCallback((v: string) => set({ sort: v as SortMode }), [set]);
   const onMarket = useCallback((v: string) => setMarket(v === "CA" ? "CA" : "US"), []);
+  // TEST (approved, option B): Rename opens its own pop-up on top of the Edit
+  // pop-up. Shopify's docs don't say whether one pop-up can open over another,
+  // so this is tried on the dev store; if it doesn't work, this commit is
+  // reverted and the wording box goes back inside the row. The pop-up is put
+  // straight under <body> (a React portal), not inside the Edit pop-up's own element.
+  const openRename = (a: AdminAnswer) => {
+    setRenaming(a);
+    showModal(RENAME_ID);
+  };
+  const onRenameHide = useCallback(() => setRenaming(null), []);
   const renameText = renaming ? (renaming.noValue ? (s.noValueOption?.en ?? "") : (s.labels[labelKey(renaming.ramValue) ?? ""]?.en ?? "")) : "";
   const onRenameText = useCallback((v: string) => renaming && rename(renaming, v), [renaming, rename]);
 
@@ -171,7 +185,6 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
               <s-table-body>
                 {rows.map((a) => {
                   const rowKey = keyOf(a);
-                  const isRenaming = !long && !!renaming && keyOf(renaming) === rowKey;
                   const isConfirming = !!confirm && keyOf(confirm) === rowKey;
                   const pinnedRows = rows.filter((r) => r.pinned);
                   return (
@@ -186,25 +199,8 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
                             </s-text>
                           )}
                           {a.context.length > 0 && <s-text color="subdued">{a.context.join(", ")}</s-text>}
-                          {/* The wording box and "Hide this answer?" open inside the row that was clicked (approved fix),
-                              so they're where staff are looking and the rows above don't move. */}
-                          {isRenaming && renaming && (
-                            <s-box padding="base" border="base" borderRadius="large" data-renaming={renaming.noValue ? "(no type)" : renaming.ramValue}>
-                              <s-stack gap="small">
-                                <TextField
-                                  label={renaming.noValue ? "Wording for devices RAM gives no type for" : `What shoppers read for "${renaming.ramValue}"`}
-                                  value={renameText}
-                                  onChange={onRenameText}
-                                  details={renaming.noValue ? "Up to 80 characters." : `Up to 80 characters. Leave empty to use RAM's wording ("${renaming.ramValue}").`}
-                                />
-                                <s-stack direction="inline" gap="small">
-                                  <s-button onClick={() => setRenaming(null)} data-action="rename-done">
-                                    Done
-                                  </s-button>
-                                </s-stack>
-                              </s-stack>
-                            </s-box>
-                          )}
+                          {/* "Hide this answer?" opens inside the row that was clicked (approved fix), so it's where
+                              staff are looking and the rows above don't move. */}
                           {isConfirming && confirm && (
                             <s-box padding="base" border="base" borderRadius="large" background="subdued" data-confirm-hide>
                               <s-stack gap="small">
@@ -245,7 +241,7 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
                           ) : (
                             <>
                               {!long && (
-                                <s-button variant="tertiary" onClick={() => setRenaming(isRenaming ? null : a)} data-action="rename" accessibilityLabel={`Rename: ${a.label}`}>
+                                <s-button variant="tertiary" onClick={() => openRename(a)} data-action="rename" accessibilityLabel={`Rename: ${a.label}`}>
                                   Rename
                                 </s-button>
                               )}
@@ -306,6 +302,25 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
           </s-stack>
         )}
       </s-stack>
+      {createPortal(
+        <Modal id={RENAME_ID} heading="Rename answer" onHide={onRenameHide} data-dialog="Rename answer">
+          {renaming && !long && (
+            <s-stack gap="base" data-renaming={renaming.noValue ? "(no type)" : renaming.ramValue}>
+              <TextField
+                label={renaming.noValue ? "Wording for devices RAM gives no type for" : `What shoppers read for "${renaming.ramValue}"`}
+                value={renameText}
+                onChange={onRenameText}
+                details={renaming.noValue ? "Up to 80 characters." : `Up to 80 characters. Leave empty to use RAM's wording ("${renaming.ramValue}").`}
+              />
+              <s-text color="subdued">Changes stay on this page until you click Save draft.</s-text>
+            </s-stack>
+          )}
+          <s-button slot="primary-action" variant="primary" onClick={() => hideModal(RENAME_ID)} data-action="rename-done">
+            Done
+          </s-button>
+        </Modal>,
+        document.body,
+      )}
     </s-section>
   );
 }
