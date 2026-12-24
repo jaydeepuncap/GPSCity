@@ -102,6 +102,7 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 | 8.1 | Open **Products** on a normal laptop screen | **No sideways scrollbar** under the table; 8 columns: Product, Type, Connects & mounting, Where it mounts, Fits, GPS City product, Availability, Actions | |
 | 8.2 | Look at a product with a long description | The text wraps onto 2–4 lines under the SKU; places show as chips, one under another when there's no room | |
 | 8.3 | Open **RAM updates**, **Rules and ranking**, **Kit tester** | Their tables use the full width of the page | |
+| 8.3a | **RAM updates** | **Run RAM update** is the blue button at the top right; it opens a "Run RAM update" pop-up (the same one as on Products). Each history row is on one line; "+12 / ~30 / −2" shows "12 added, 30 changed, 2 removed" when you point at it. The eye button (tooltip **View**) opens that import's details under the list | |
 | 8.4 | Make the window narrow (or open on a phone) | The Products table turns into a list; each item starts with the SKU and description | |
 | 8.5 | Look at the Products page bar | 10 products a page; the back arrow is off on page 1; the right arrow goes to page 2 | |
 | 8.6 | Type **3** in "Go to" and wait a second | Page 3 opens. **If typing does nothing, note it**: the fix is inside the shared page bar and needs Nil's approval | |
