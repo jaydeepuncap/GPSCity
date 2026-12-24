@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { apiSend } from "../../lib/api";
 import { when } from "../../lib/format";
 
@@ -20,7 +20,8 @@ const VIEW: Record<Result["result"], { heading: string; tone: "success" | "criti
   not_set: { heading: "Not set", tone: "warning" },
 };
 
-export function RamKeyTest() {
+/** `status` (the key line) gets Test key at its right; `note` sits under it; the result shows below (Settings step 2). */
+export function RamKeyTest({ status, note }: { status: ReactNode; note: ReactNode }) {
   const [state, setState] = useState<{ kind: "idle" } | { kind: "testing" } | { kind: "done"; r: Result } | { kind: "error"; message: string }>({ kind: "idle" });
   const test = () => {
     setState({ kind: "testing" });
@@ -30,12 +31,16 @@ export function RamKeyTest() {
   };
   return (
     <s-stack gap="small">
-      <s-stack direction="inline" gap="small" alignItems="center">
+      <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="center">
+        {status}
+        <s-stack direction="inline" gap="small" alignItems="center">
+        {state.kind === "testing" && <s-text color="subdued">Asking RAM…</s-text>}
         <s-button onClick={test} disabled={state.kind === "testing" || undefined} loading={state.kind === "testing" || undefined} data-action="ram-key-test">
           Test key
         </s-button>
-        {state.kind === "testing" && <s-text color="subdued">Asking RAM…</s-text>}
-      </s-stack>
+        </s-stack>
+      </s-grid>
+      {note}
       {state.kind === "done" && (
         <s-banner tone={VIEW[state.r.result].tone} heading={VIEW[state.r.result].heading} data-ram-key-result={state.r.result}>
           <s-paragraph>

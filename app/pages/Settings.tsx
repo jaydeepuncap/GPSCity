@@ -220,23 +220,45 @@ export function Settings() {
       </s-section>
 
       <s-section heading="Nightly RAM import">
+        {/* Approved, Settings step 2: the limits as a 2×2 grid of boxes, then the vendors box and one API key box. */}
         <s-stack gap="base">
-          <s-grid gridTemplateColumns="1fr 1fr" gap="base">
-            {LIMIT_FIELDS.map((f) => (
-              <TextField key={f.key} label={f.label} details={`${f.details} Default: ${d.defaults.importLimits[f.key]}.`} value={limits[f.key]} onChange={onLimit(f.key)} />
-            ))}
-          </s-grid>
-          <TextField label="RAM vendor name(s) in Shopify" value={vendors} onChange={onVendors} details={`Products with these vendors are matched to RAM. Separate with commas. Default: ${d.defaults.ramVendors.join(", ")}.`} />
-          <s-stack direction="inline" gap="small" alignItems="center">
-            <s-text>RAM's API key:</s-text>
-            <s-badge tone={d.ramApiKeySet ? "success" : "warning"}>{d.ramApiKeySet ? "Set" : "Not set"}</s-badge>
-          </s-stack>
-          <s-paragraph>
-            {d.ramApiKeySet
-              ? "The key is stored as a Cloudflare secret. It's never shown here. Test key asks RAM once whether it accepts it (RAM allows 10 requests a minute, shared with the nightly import)."
-              : "When GPS City shares RAM's API key, a developer stores it as a Cloudflare secret. It's never typed into this screen, shown, or saved in the app's database."}
-          </s-paragraph>
-          {d.ramApiKeySet && <RamKeyTest />}
+          <s-query-container>
+            <s-grid gridTemplateColumns="@container (inline-size > 500px) 1fr 1fr, 1fr" gap="base" data-limits>
+              {LIMIT_FIELDS.map((f) => (
+                <s-box key={f.key} {...BOX} data-setting={f.key}>
+                  <TextField label={f.label} details={`${f.details} Default: ${d.defaults.importLimits[f.key]}.`} value={limits[f.key]} onChange={onLimit(f.key)} />
+                </s-box>
+              ))}
+            </s-grid>
+          </s-query-container>
+          <s-box {...BOX} data-setting="vendors">
+            <TextField label="RAM vendor name(s) in Shopify" value={vendors} onChange={onVendors} details={`Products with these vendors are matched to RAM. Separate with commas. Default: ${d.defaults.ramVendors.join(", ")}.`} />
+          </s-box>
+          <s-box {...BOX} data-setting="ram-key">
+            {(() => {
+              const status = (
+                <s-stack direction="inline" gap="small" alignItems="center" data-key-status>
+                  <s-text type="strong">RAM's API key</s-text>
+                  <s-badge tone={d.ramApiKeySet ? "success" : "warning"}>{d.ramApiKeySet ? "Set" : "Not set"}</s-badge>
+                </s-stack>
+              );
+              const note = (
+                <s-text color="subdued">
+                  {d.ramApiKeySet
+                    ? "The key is stored as a Cloudflare secret. It's never shown here. Test key asks RAM once whether it accepts it (RAM allows 10 requests a minute, shared with the nightly import)."
+                    : "When GPS City shares RAM's API key, a developer stores it as a Cloudflare secret. It's never typed into this screen, shown, or saved in the app's database."}
+                </s-text>
+              );
+              return d.ramApiKeySet ? (
+                <RamKeyTest status={status} note={note} />
+              ) : (
+                <s-stack gap="small">
+                  {status}
+                  {note}
+                </s-stack>
+              );
+            })()}
+          </s-box>
         </s-stack>
       </s-section>
 
