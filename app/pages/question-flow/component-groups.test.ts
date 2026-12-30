@@ -35,4 +35,13 @@ describe("component groups on the Question flow screen", () => {
     const r = checkFlow(withGroups(f, groups));
     expect(r.ok).toBe(false);
   });
+
+  test("after a merge, the picture for the removed group is dropped too", () => {
+    const f = defaultFlow();
+    const pic = { id: "gid://shopify/MediaImage/1", url: "https://cdn.shopify.com/s/files/1/a.png" };
+    const of = (x: typeof f) => x.paths.find((p) => p.id === "component")!.questions.find((q) => q.uses === "component.group")!;
+    of(f).answers.pictures = { ball: pic, base: pic };
+    expect(of(withGroups(f, f.componentGroups.filter((g) => g.id !== "base"))).answers.pictures).toEqual({ ball: pic });
+    expect("pictures" in of(withGroups(defaultFlow(), f.componentGroups)).answers).toBe(false);
+  });
 });

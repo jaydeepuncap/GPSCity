@@ -12,7 +12,7 @@ import { upsertVariantRows } from "../matching/bulk";
 import { gpsVariantsFromCsv } from "../matching/gps-csv";
 import { clearEngineCache } from "../builder/engine-data";
 import { clearFactsCache } from "../builder/question-facts-data";
-import { clearQuestionFlowCache, getDraft, getPublishedFlow, saveDraft } from "../builder/question-flow-store";
+import { clearQuestionFlowCache, getDraft, getPublishedFlow, publishDraft, saveDraft } from "../builder/question-flow-store";
 import { testerRoutes } from "./tester";
 
 // P8 / acceptance tests 5 and 6: the shopper's Builder answers through the
@@ -248,6 +248,25 @@ describe("storefront Builder answers (made-up data)", () => {
     expect([component.status, component.json.code]).toEqual([200, "path_not_available"]);
     const wrong = await api.shopper({ path: "device", market: "US", chosen: [{ question: "model", option: "phone-99" }] });
     expect(wrong.json).toMatchObject({ status: "error", code: "invalid_answer" });
+  });
+
+  test("pictures staff chose: shoppers get them once published, never from the draft", async () => {
+    const url = "https://cdn.shopify.com/s/files/1/0001/files/windshield.png?v=1";
+    const ask = () => api.shopper({ path: "device", market: "US", chosen: [{ question: "model", option: "phone-11" }] });
+    const { flow, version } = await getPublishedFlow(local.db);
+    const next = structuredClone(flow);
+    next.paths.find((x) => x.id === "device")!.questions.find((one) => one.id === "spot")!.answers.pictures = { Windshield: { id: "gid://shopify/MediaImage/1", url } };
+    const saved = await saveDraft(local.db, { flow: next, expectedRevision: (await getDraft(local.db)).revision, staffId: STAFF });
+    expect(saved.status).toBe("saved");
+    clearQuestionFlowCache();
+    expect((await ask()).text).not.toContain("windshield.png");
+    const done = await publishDraft(local.db, { expectedRevision: (await getDraft(local.db)).revision, staffId: STAFF, summary: "MADE-UP", liveVersion: version });
+    expect(done.status).toBe("published");
+    clearQuestionFlowCache();
+    const r = await ask();
+    expect(r.json.question.options.map((o: any) => [o.id, o.image])).toEqual([["car-and-truck--windshield", url], ["car-and-truck--dashboard", undefined], ["not-sure", undefined]]);
+    expect(r.text).not.toContain("MediaImage"); // The address only.
+    expect([...keysOf(r.json)].filter((k) => !ALLOWED_KEYS.has(k))).toEqual([]);
   });
 
   test("answers must be sent as JSON", async () => {

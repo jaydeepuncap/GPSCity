@@ -41,6 +41,14 @@ export type FactId =
  */
 export type SortMode = "pinned_then_count" | "pinned_then_az" | "az" | "count" | "newest_year";
 
+/** A picture staff chose for an answer's card, from GPS City's own Shopify Files. */
+export interface AnswerPicture {
+  /** Shopify's id for the file, so the picker opens with it already ticked */
+  id: string;
+  /** Its address on Shopify's picture servers */
+  url: string;
+}
+
 export interface AnswerSettings {
   sort: SortMode;
   /** RAM values shown first, in this order (short lists only) */
@@ -53,6 +61,10 @@ export interface AnswerSettings {
   sameAs?: Record<string, string>;
   /** Device type only: an answer for devices RAM gives no type for. Leave out to not offer one. */
   noValueOption?: Text;
+  /** RAM value → the picture on that answer's card (short lists only) */
+  pictures?: Record<string, AnswerPicture>;
+  /** Device type only: the picture for the "no type" answer */
+  noValuePicture?: AnswerPicture;
 }
 
 export interface FlowQuestion {
@@ -165,6 +177,9 @@ const SORTS_LONG: SortMode[] = ["az", "count"];
 const LIMITS = { paths: 10, questions: 20, title: 120, help: 300, label: 80, ramValue: 200, values: 5000, groups: 200, id: 30 };
 const ID_RE = /^[a-z][a-z0-9_]*$/;
 const LANG_RE = /^[a-z]{2}$/;
+/** Only pictures in Shopify's own Files: shoppers' browsers must never load one from another site. */
+export const PICTURE_ID_RE = /^gid:\/\/shopify\/MediaImage\/\d{1,20}$/;
+export const PICTURE_URL_RE = /^https:\/\/cdn\.shopify\.com\/s\/files\/[\w\-./%~+?=&]{1,500}$/;
 
 /* ---------------- Checking ---------------- */
 
@@ -357,10 +372,18 @@ export function checkFlow(input: unknown): CheckResult {
     if (valid.every((q) => q.shown === false)) say(pathWhere, "every question is hidden, so shoppers would get no questions.");
   }
 
+  function picture(p: unknown, where: string, what: string) {
+    if (!isObj(p)) return say(where, `${what} isn't in the right format.`);
+    unknownKeys(p, ["id", "url"], where);
+    if (typeof p.id !== "string" || !PICTURE_ID_RE.test(p.id) || typeof p.url !== "string" || !PICTURE_URL_RE.test(p.url)) {
+      say(where, `${what} must be a picture from Shopify's Files. Choose it again.`);
+    }
+  }
+
   function checkAnswers(a: unknown, fact: FactId, where: string) {
     const rule = FACTS[fact];
     if (!isObj(a)) return say(where, "its answer settings are missing.");
-    unknownKeys(a, ["sort", "pinned", "hidden", "labels", "sameAs", "noValueOption"], where);
+    unknownKeys(a, ["sort", "pinned", "hidden", "labels", "sameAs", "noValueOption", "pictures", "noValuePicture"], where);
 
     const sorts = rule.list === "short" ? SORTS_SHORT : fact === "vehicle.year" ? [...SORTS_LONG, "newest_year" as SortMode] : SORTS_LONG;
     if (!sorts.includes(a.sort as SortMode)) say(where, `the answer order can't be "${String(a.sort)}" here.`);
@@ -374,7 +397,12 @@ export function checkFlow(input: unknown): CheckResult {
     const sameAs = a.sameAs === undefined ? {} : isObj(a.sameAs) ? a.sameAs : null;
     if (!sameAs) say(where, '"Same as" must be a list of spellings.');
 
+    const pictures = a.pictures === undefined ? {} : isObj(a.pictures) ? a.pictures : null;
+    if (!pictures) say(where, "its answer pictures aren't in the right format.");
+    for (const [value, p] of Object.entries(pictures ?? {})) picture(p, where, `The picture for "${value}"`);
+
     if (rule.list === "long") {
+      if (pictures && Object.keys(pictures).length) say(where, `${rule.name} is a long list shown as a drop-down: answers can't have pictures.`);
       if (pinned.length) say(where, `${rule.name} is a long list that changes with every import: it can be sorted, but answers can't be pinned.`);
       if (labels && Object.keys(labels).length) say(where, `${rule.name} is a long list that changes with every import: answers can't be renamed.`);
       if (sameAs && Object.keys(sameAs).length) say(where, `${rule.name} is a long list: "same as" spellings aren't allowed.`);
@@ -388,13 +416,17 @@ export function checkFlow(input: unknown): CheckResult {
 
     if (rule.fixedValues) {
       const known = Object.keys(rule.fixedValues);
-      const used = [...pinned, ...hidden, ...Object.keys(labels ?? {}), ...Object.keys(sameAs ?? {})];
+      const used = [...pinned, ...hidden, ...Object.keys(labels ?? {}), ...Object.keys(sameAs ?? {}), ...Object.keys(pictures ?? {})];
       for (const v of used) if (!known.includes(v)) say(where, `"${v}" isn't one of its answers (${known.join(", ")}).`);
     }
 
     if (a.noValueOption !== undefined) {
       if (fact !== "device.type") say(where, 'Only "Device type" can have an answer for devices with no type.');
       else text(a.noValueOption, where, "The wording for devices with no type", LIMITS.label);
+    }
+    if (a.noValuePicture !== undefined) {
+      if (a.noValueOption === undefined) say(where, "There's a picture for devices with no type, but no answer for them.");
+      else picture(a.noValuePicture, where, "The picture for devices with no type");
     }
   }
 }

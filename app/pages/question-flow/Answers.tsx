@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { sortAnswers, type AdminAnswer } from "../../../engine/questions/answers";
-import { FACTS, type FlowQuestion, type SortMode } from "../../../engine/questions/flow";
+import { FACTS, type AnswerPicture, type FlowQuestion, type SortMode } from "../../../engine/questions/flow";
 import { DragHandle, markStyle, useDragSort } from "../../components/DragSort";
 import { Select } from "../../components/Select";
 import { TextField } from "../../components/TextField";
+import { apiGet, pickPictureId, toast } from "../../lib/api";
 import { useApi } from "../../lib/useApi";
 import { PageBar } from "../products/ListControls";
 import { hideImpact } from "./hide-impact";
 import type { AnswersResponse } from "./types";
 
 // Admin screen 9, step 3b: a question's answers, inside its Edit panel.
-// Short lists (Device type, Where, Exact spot…): rename, pin, hide, sort.
+// Short lists (Device type, Where, Exact spot…): rename, pin, hide, sort, picture.
 // Long lists (Make, Model, Year): sort, search, hide. Kit counts and "only
 // here" come from the server for the last SAVED draft; wording, pins and
 // hides show the changes on this page straight away.
@@ -36,7 +37,20 @@ const sortsFor = (q: FlowQuestion) => {
 
 type Settings = FlowQuestion["answers"];
 
-export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: FlowQuestion; onChange: (q: FlowQuestion) => void; revision: number }) {
+export function Answers({
+  pathId,
+  q,
+  onChange,
+  revision,
+  onBusy,
+}: {
+  pathId: string;
+  q: FlowQuestion;
+  onChange: (q: FlowQuestion) => void;
+  revision: number;
+  /** True while a picture is being chosen: the page holds Done and Save draft until it's in. */
+  onBusy: (busy: boolean) => void;
+}) {
   const rule = FACTS[q.uses];
   const long = rule.list === "long";
   const [market, setMarket] = useState<"US" | "CA">("US");
@@ -61,6 +75,8 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
   const s = q.answers;
   const set = useCallback((patch: Partial<Settings>) => onChange({ ...q, answers: { ...q.answers, ...patch } }), [q, onChange]);
   const labelKey = (v: string) => Object.keys(s.labels).find((k) => canon(k) === canon(v));
+  const pictureKey = (v: string) => Object.keys(s.pictures ?? {}).find((k) => canon(k) === canon(v));
+  const pictureOf = (a: AdminAnswer): AnswerPicture | undefined => (a.noValue ? s.noValuePicture : s.pictures?.[pictureKey(a.ramValue) ?? ""]);
   const pinIdx = (v: string) => {
     const i = s.pinned.findIndex((p) => canon(p) === canon(v));
     return i === -1 ? null : i + 1;
@@ -83,10 +99,10 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
   const rows = useMemo(() => {
     if (data.status !== "ready") return [];
     const out = data.data.answers.map((a): AdminAnswer => {
-      if (a.noValue) return { ...a, label: s.noValueOption?.en?.trim() || a.label };
+      if (a.noValue) return { ...a, label: s.noValueOption?.en?.trim() || a.label, hasPicture: !!s.noValuePicture };
       const k = labelKey(a.ramValue);
       const wording = k ? s.labels[k].en.trim() : "";
-      return { ...a, label: wording || a.ramValue, renamed: !!wording, pinned: pinIdx(a.ramValue), hidden: isHidden(a.ramValue) };
+      return { ...a, label: wording || a.ramValue, renamed: !!wording, hasPicture: !!pictureKey(a.ramValue), pinned: pinIdx(a.ramValue), hidden: isHidden(a.ramValue) };
     });
     return long ? out : sortAnswers(out, s.sort);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -108,11 +124,54 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
     setConfirm(null);
   };
   const show = (v: string) => set({ hidden: without(s.hidden, v) });
+  /** The settings with this answer's picture set (or removed); "pictures" is left out when there are none. */
+  const withPicture = (a: AdminAnswer, picture: AnswerPicture | null): Partial<Settings> => {
+    if (a.noValue) return { noValuePicture: picture ?? undefined };
+    const pictures = { ...(s.pictures ?? {}) };
+    const k = pictureKey(a.ramValue);
+    // Same spelling: changed in place, so changing it back isn't seen as an unsaved change.
+    if (k && (!picture || k !== a.ramValue)) delete pictures[k];
+    if (picture) pictures[a.ramValue] = picture;
+    return { pictures: Object.keys(pictures).length ? pictures : undefined };
+  };
+  // The picker and Shopify's answer take a moment: apply the picture to the settings as they are THEN, not as they were at the click.
+  const applyPicture = useRef<(a: AdminAnswer, p: AnswerPicture | null) => void>(() => {});
+  applyPicture.current = (a, p) => set(withPicture(a, p));
+  // Closed meanwhile (Esc, Discard): the picture must not bring back this pop-up's old copy of the questions.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const [picking, setPicking] = useState<string | null>(null);
+  const [pictureError, setPictureError] = useState<{ key: string; message: string } | null>(null);
+  const choosePicture = async (a: AdminAnswer) => {
+    if (picking) return;
+    const key = keyOf(a);
+    setPicking(key);
+    onBusy(true);
+    setPictureError(null);
+    try {
+      const id = await pickPictureId(pictureOf(a)?.id);
+      if (!id) return;
+      const { picture } = await apiGet<{ picture: AnswerPicture }>(`/question-flow/picture?id=${encodeURIComponent(id)}`);
+      if (mounted.current) applyPicture.current(a, picture);
+      else toast("The picture wasn't added, because the question was closed first.", true);
+    } catch (e) {
+      if (!mounted.current) toast((e as Error).message, true);
+      setPictureError({ key, message: (e as Error).message });
+    } finally {
+      setPicking(null);
+      onBusy(false);
+    }
+  };
   const clear = (a: AdminAnswer) => {
     const labels = { ...s.labels };
     const k = labelKey(a.ramValue);
     if (k) delete labels[k];
-    set({ pinned: without(s.pinned, a.ramValue), hidden: without(s.hidden, a.ramValue), labels });
+    set({ pinned: without(s.pinned, a.ramValue), hidden: without(s.hidden, a.ramValue), labels, ...withPicture(a, null) });
   };
   const rename = (a: AdminAnswer, text: string) => {
     if (a.noValue) {
@@ -136,7 +195,7 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
         <s-paragraph>
           {long
             ? `${rule.name} is a long list that changes with every RAM import: it can be sorted, searched and entries hidden, but not renamed or pinned.`
-            : "Rename, pin or hide answers. Answers come from RAM's data; staff wording goes on top of RAM's own."}
+            : "Rename, pin or hide answers, and choose the picture on each answer's card. Answers come from RAM's data; staff wording goes on top of RAM's own."}
         </s-paragraph>
         <s-stack direction="inline" gap="base">
           <Select label="Answer order" value={s.sort} options={sortsFor(q)} onChange={onSort} />
@@ -150,6 +209,11 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
             onChange={onMarket}
           />
         </s-stack>
+        {!long && (
+          <s-text color="subdued" data-pictures-note>
+            Pictures come from Shopify's Files. Best size: square, 400 × 400 or larger. Without one, shoppers see the Builder's own drawing, or a grey placeholder.{q.uses === "device.type" && pathId === "device" ? " The homepage buttons use these pictures too." : ""}
+          </s-text>
+        )}
         <s-text color="subdued" data-counts-note>
           Kit counts are for the last saved draft. After you change a hide, the counts update when you click Save draft.
         </s-text>
@@ -176,6 +240,7 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
             <s-table>
               <s-table-header-row>
                 <s-table-header listSlot="primary">What shoppers read</s-table-header>
+                {!long && <s-table-header>Picture</s-table-header>}
                 <s-table-header format="numeric">Kits now</s-table-header>
                 <s-table-header>Status</s-table-header>
                 <s-table-header>Actions</s-table-header>
@@ -244,6 +309,32 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
                           )}
                         </s-stack>
                       </s-table-cell>
+                      {!long && (
+                        <s-table-cell>
+                          <s-stack gap="small-300">
+                            <s-stack direction="inline" gap="small-300" alignItems="center">
+                              {/* The answer's name is beside it, so the picture itself has no text of its own. */}
+                              <s-thumbnail src={pictureOf(a) ? smallPicture(pictureOf(a)!.url) : undefined} alt="" size="small" data-picture={pictureOf(a) ? "image" : "placeholder"} />
+                              <s-button
+                                variant="tertiary"
+                                onClick={() => void choosePicture(a)}
+                                loading={picking === rowKey || undefined}
+                                disabled={(!!picking && picking !== rowKey) || undefined}
+                                data-action="picture"
+                                accessibilityLabel={`${a.hasPicture ? "Change" : "Choose"} picture: ${a.label}`}
+                              >
+                                {a.hasPicture ? "Change" : "Choose picture"}
+                              </s-button>
+                              {a.hasPicture && <IconAction icon="delete" tip="Remove picture" onClick={() => set(withPicture(a, null))} disabled={!!picking} action="picture-remove" label={`Remove picture: ${a.label}`} />}
+                            </s-stack>
+                            {pictureError?.key === rowKey && (
+                              <s-text tone="critical" data-picture-error>
+                                {pictureError.message}
+                              </s-text>
+                            )}
+                          </s-stack>
+                        </s-table-cell>
+                      )}
                       <s-table-cell>{a.kits.toLocaleString("en-US")}</s-table-cell>
                       <s-table-cell>
                         <s-stack direction="inline" gap="small-300">
@@ -258,7 +349,7 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
                         {/* One line (approved fix): Rename, Pin and Show as plain-text buttons; icons, each with a tooltip, for order and hide. */}
                         <s-stack direction="inline" gap="small-300" alignItems="center">
                           {a.noKits ? (
-                            (a.pinned || a.hidden || a.renamed) && (
+                            (a.pinned || a.hidden || a.renamed || a.hasPicture) && (
                               <s-button variant="tertiary" onClick={() => clear(a)} data-action="clear" accessibilityLabel={`Remove settings: ${a.label}`}>
                                 Remove its settings
                               </s-button>
@@ -330,6 +421,9 @@ export function Answers({ pathId, q, onChange, revision }: { pathId: string; q: 
     </s-section>
   );
 }
+
+/** A small copy for the list (Shopify's picture servers resize by "width"). */
+const smallPicture = (url: string) => `${url}${url.includes("?") ? "&" : "?"}width=80`;
 
 /** A small icon button with its name in a tooltip (App Home v2.0: s-tooltip + interestFor; mouse only, so the name is also its accessibility label). */
 function IconAction({ icon, tip, label, action, disabled, onClick }: { icon: string; tip: string; label: string; action: string; disabled?: boolean; onClick: () => void }) {

@@ -75,6 +75,7 @@
     "kit_gone": "The kit in that link isn’t one of the best options now. These are.",
     "why_title": "Why this fits",
     "model": "Model: {{ sku }}",
+    "new_tab": "(opens in a new tab)",
     "section_vehicle_base": "Vehicle Base",
     "section_lower_pole": "Lower Pole",
     "section_upper_pole_swing": "Upper Pole with Swing Arms",

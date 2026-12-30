@@ -55,6 +55,8 @@ export interface StepOption {
   id: string;
   label: string;
   kits: number;
+  /** The address of the picture staff chose for this answer (Question flow), if any */
+  picture?: string;
 }
 
 export interface Crumb {
@@ -63,6 +65,8 @@ export interface Crumb {
   option: string;
   label: string;
   automatic: boolean;
+  /** An automatic answer's picture, if staff chose one: the homepage button shows it although the question isn't asked */
+  picture?: string;
 }
 
 /** What happened at each question, for the Kit tester. */
@@ -510,6 +514,13 @@ function staffLabel(q: FlowQuestion, staffKey: string): string | null {
   for (const [k, t] of Object.entries(q.answers.labels)) if (canon(k) === want && t.en.trim()) return t.en.trim();
   return null;
 }
+/** The picture staff chose, found like their wording. "Not sure" is ours, not an answer of RAM's: it has none. */
+function staffPicture(q: FlowQuestion, o: BuiltOption): string | undefined {
+  if (o.notSure) return undefined;
+  if (o.key === NO_VALUE_KEY) return q.answers.noValuePicture?.url;
+  const want = canon(o.staffKey);
+  return Object.entries(q.answers.pictures ?? {}).find(([k]) => canon(k) === want)?.[1].url;
+}
 const inList = (list: string[], staffKey: string) => list.some((x) => canon(x) === canon(staffKey));
 
 function buildOptions(q: FlowQuestion, items: Item[], st: State, ctx: Ctx): Built {
@@ -936,13 +947,13 @@ export function nextStep(input: StepInput): StepResult {
     const kitsBefore = items.length;
     const answer = input.chosen[used];
     if (!answer) {
-      trail.push({ question: q.id, title, outcome: "asked", options: offered.map(publicOption), kitsBefore });
+      trail.push({ question: q.id, title, outcome: "asked", options: publicOptions(q, offered), kitsBefore });
       for (const r of rest(a.qi + 1)) {
         trail.push({ question: r.id, title: r.title.en, outcome: r.shown ? "not_reached" : "hidden", reason: r.shown ? "Waiting for the answer above." : "Hidden on the Question flow screen." });
       }
       return finish<QuestionStep>({
         status: "question",
-        question: { id: q.id, title, help: q.help?.en?.trim() || null, options: offered.map(publicOption) },
+        question: { id: q.id, title, help: q.help?.en?.trim() || null, options: publicOptions(q, offered) },
       });
     }
     if (answer.question !== q.id) {
@@ -960,7 +971,7 @@ export function nextStep(input: StepInput): StepResult {
     st = apply(st, q.uses, chosenOpt, ctx);
     items = chosenOpt.items.filter((it) => matches(it, st, ctx));
     breadcrumb.push({ question: q.id, questionTitle: title, option: chosenOpt.id, label: chosenOpt.label, automatic: false });
-    trail.push({ question: q.id, title, outcome: "asked", answer: chosenOpt.label, options: offered.map(publicOption), kitsBefore });
+    trail.push({ question: q.id, title, outcome: "asked", answer: chosenOpt.label, options: publicOptions(q, offered), kitsBefore });
     qi = a.qi + 1;
   }
 
@@ -1042,6 +1053,7 @@ function advance(questions: FlowQuestion[], from: number, items: Item[], st: Sta
         o.kits === items.length
           ? `Only one answer is possible: "${o.label}" (all ${items.length} kits).`
           : `Only one answer has kits: "${o.label}" (${o.kits} of ${items.length} kits).`;
+      const picture = staffPicture(q, o);
       st = apply(st, q.uses, o, ctx);
       items = o.items.filter((it) => matches(it, st, ctx));
       passed.push({
@@ -1050,9 +1062,9 @@ function advance(questions: FlowQuestion[], from: number, items: Item[], st: Sta
         outcome: "automatic",
         reason,
         answer: o.label,
-        options: offered.map(publicOption),
+        options: publicOptions(q, offered),
         kitsBefore,
-        crumb: { question: q.id, questionTitle: title, option: o.id, label: o.label, automatic: true },
+        crumb: { question: q.id, questionTitle: title, option: o.id, label: o.label, automatic: true, ...(picture && { picture }) },
       });
       continue;
     }
@@ -1065,7 +1077,11 @@ function advance(questions: FlowQuestion[], from: number, items: Item[], st: Sta
 /** The skip reason when every answer with kits is hidden (the live flow's safety net). */
 const ALL_HIDDEN = "Every answer is hidden on the Question flow screen.";
 
-const publicOption = (o: BuiltOption): StepOption => ({ id: o.id, label: o.label, kits: o.kits });
+const publicOptions = (q: FlowQuestion, offered: BuiltOption[]): StepOption[] =>
+  offered.map((o) => {
+    const picture = staffPicture(q, o);
+    return { id: o.id, label: o.label, kits: o.kits, ...(picture && { picture }) };
+  });
 
 /* ---------------- Walking every answer (the dead-end check) ---------------- */
 

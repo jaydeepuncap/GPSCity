@@ -1941,6 +1941,29 @@
   overflow-wrap: anywhere;
 }
 
+/* The photo and name of a part open its product page. Without an address they are only a picture and words. */
+.gcrb :is(.gcrb__item-photo, .gcrb__item-link) {
+  color: inherit;
+  text-decoration: none;
+}
+
+.gcrb .gcrb__item-photo {
+  flex: none;
+  align-self: flex-start;
+}
+
+.gcrb .gcrb__item-link[href] {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .gcrb .gcrb__item-link[href]:hover {
+    text-decoration-thickness: 2px;
+  }
+}
+
 .gcrb .gcrb__item-price {
   color: var(--gcrb-text);
 }

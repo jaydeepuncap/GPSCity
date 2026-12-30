@@ -19,6 +19,7 @@ Always try a change on an **unpublished copy** of the theme first.
 | The line under each part of a kit; the Contact us page | The same block → **Results screen** |
 | Words in the pop-ups (Restart, unticking a part, no drilling) | The same block → **Pop-ups and notes** |
 | The questions: wording, order, answer names, which answers are hidden | RAM Builder app → **Question flow** (then publish the changes) |
+| The picture on each answer card, and on the homepage buttons | RAM Builder app → **Question flow** → Edit → Answers → **Choose picture** (then publish) |
 | Which paths shoppers see (Device, Vehicle), special orders | RAM Builder app → **Settings** |
 | Which kits come first, or never | RAM Builder app → **Ranking**, pins and hides |
 | Product names, pictures, prices, stock | The Shopify product, as always |
@@ -28,6 +29,12 @@ Always try a change on an **unpublished copy** of the theme first.
 Good to know:
 - Pictures for the two start cards: 480 x 220 pixels or larger. Without one, shoppers
   see a grey placeholder.
+- Pictures for answer cards: square, 400 x 400 pixels or larger. Without one, shoppers see
+  the Builder's own drawing, or a grey placeholder. Use one style within a question.
+- The Device and Vehicle paths each have their own pictures. The homepage buttons use the
+  ones from the Device path's "Device type".
+- On a kit's results, a part's photo and name open its product page in a new tab. This
+  only happens when the store sells that part to this shopper; there is nothing to set.
 - A device button is hidden from shoppers while no kit fits that device. In the
   theme editor a note tells you which.
 - Question flow doesn't offer "Not sure / show all" for make, model and year: shoppers

@@ -16,6 +16,8 @@ export interface AdminAnswer {
   label: string;
   /** Staff wording is in use */
   renamed: boolean;
+  /** Staff chose a picture for its card */
+  hasPicture: boolean;
   /** 1 = first; null = not pinned */
   pinned: number | null;
   hidden: boolean;
@@ -66,6 +68,8 @@ export function adminAnswers(flow: QuestionFlow, pathId: string, questionId: str
   const isHidden = (v: string) => s.hidden.some((h) => canon(h) === canon(v));
   const hasLabel = (v: string) => Object.entries(s.labels).some(([k, t]) => canon(k) === canon(v) && t.en.trim() !== "");
 
+  const hasPicture = (v: string) => Object.keys(s.pictures ?? {}).some((k) => canon(k) === canon(v));
+
   // Which answers each kit has, by answer id; "only here" ignores answers that are hidden anyway.
   const hiddenIds = new Set(all.answers.filter((a) => !a.noValue && isHidden(a.ramValue)).map((a) => a.id));
   const idsBySku = new Map<string, string[]>();
@@ -80,6 +84,7 @@ export function adminAnswers(flow: QuestionFlow, pathId: string, questionId: str
       ramValue: a.ramValue,
       label: a.label,
       renamed: !a.noValue && hasLabel(a.ramValue),
+      hasPicture: a.noValue ? !!s.noValuePicture : hasPicture(a.ramValue),
       pinned: a.noValue ? null : pinIdx(a.ramValue),
       hidden: !a.noValue && isHidden(a.ramValue),
       kits: a.kits,
@@ -93,13 +98,13 @@ export function adminAnswers(flow: QuestionFlow, pathId: string, questionId: str
   // Values staff set or RAM has, with no kits right now: listed greyed out, never sent to shoppers.
   const known = new Set(answers.map((a) => canon(a.ramValue)));
   const sameFrom = new Set(Object.keys(s.sameAs ?? {}).map(canon));
-  const extra = [...s.pinned, ...s.hidden, ...Object.keys(s.labels), ...(fact.fixedValues ? [] : ramValues)];
+  const extra = [...s.pinned, ...s.hidden, ...Object.keys(s.labels), ...Object.keys(s.pictures ?? {}), ...(fact.fixedValues ? [] : ramValues)];
   for (const v of extra) {
     const c = canon(v);
     if (!c || known.has(c) || sameFrom.has(c)) continue;
     known.add(c);
     const label = Object.entries(s.labels).find(([k]) => canon(k) === c)?.[1].en.trim();
-    answers.push({ id: "", ramValue: v.trim(), label: label || v.trim(), renamed: !!label, pinned: pinIdx(v), hidden: isHidden(v), kits: 0, noKits: true, onlyHere: 0, context: [], noValue: false });
+    answers.push({ id: "", ramValue: v.trim(), label: label || v.trim(), renamed: !!label, hasPicture: hasPicture(v), pinned: pinIdx(v), hidden: isHidden(v), kits: 0, noKits: true, onlyHere: 0, context: [], noValue: false });
   }
 
   sortAnswers(answers, s.sort);

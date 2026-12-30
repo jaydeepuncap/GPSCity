@@ -122,7 +122,7 @@ export function checkDeadEnds(
         if (out) findings.push({ level: "warning", path: path.id, question: q.id, text: `"${q.title.en}" on ${where} doesn't offer "Not sure / show all". RAM gives ${kitsText(out)} no spot for the shopper's kind of vehicle, so shoppers may not reach ${out === 1 ? "it" : "them"}.` });
       }
       const s = q.answers;
-      if (!s.hidden.length && !s.pinned.length && !Object.keys(s.labels).length) continue;
+      if (!s.hidden.length && !s.pinned.length && !Object.keys(s.labels).length && !Object.keys(s.pictures ?? {}).length) continue;
       const list = adminAnswers(flow, path.id, q.id, facts);
       if (!list) continue;
       const name = `"${q.title.en}" (${FACTS[q.uses].name}) on ${where}`;
@@ -133,8 +133,8 @@ export function checkDeadEnds(
           const reach = notSure ? `Shoppers can still reach ${a.onlyHere === 1 ? "it" : "them"} through "${notSure}".` : `Shoppers can't reach ${a.onlyHere === 1 ? "it" : "them"} through this question.`;
           findings.push({ level: "warning", path: path.id, question: q.id, text: `Hidden answer "${a.label}" in ${name}: ${kitsText(a.onlyHere)} ${a.onlyHere === 1 ? "is" : "are"} listed only under it. ${reach}` });
         }
-        if (a.noKits && (a.renamed || a.pinned || a.hidden)) {
-          const what = [a.renamed && "wording", a.pinned && "a pin", a.hidden && "a hide"].filter(Boolean).join(", ");
+        if (a.noKits && (a.renamed || a.pinned || a.hidden || a.hasPicture)) {
+          const what = [a.renamed && "wording", a.pinned && "a pin", a.hidden && "a hide", a.hasPicture && "a picture"].filter(Boolean).join(", ");
           findings.push({ level: "warning", path: path.id, question: q.id, text: `${name} has ${what} for "${a.ramValue}". No kit on this path has it right now.` });
         }
       }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { apiDownload, apiGet, apiSend, ApiError, PICK_ONE_VARIANT, pickVariant, PLAIN_ERRORS, variantFromPicked } from "./api";
+import { apiDownload, apiGet, apiSend, ApiError, PICK_ONE_VARIANT, pickPictureId, pickVariant, PLAIN_ERRORS, variantFromPicked } from "./api";
 
 // 10.5 (S5): the app never shows the browser's own technical text ("Failed to
 // fetch", "signal timed out", "Request failed (500)"). It shows a plain
@@ -98,5 +98,31 @@ describe("Select product picks one variant of one product", () => {
     expect(err([{ title: "Made-up Pipe", variants: [] }])?.message).toBe(PICK_ONE_VARIANT);
     expect(err([{ title: "A", variants: [{ id: V(1) }] }, { title: "B", variants: [{ id: V(2) }] }])?.message).toBe(PICK_ONE_VARIANT);
     expect(err([{ title: "A", variants: [{ id: "gid://shopify/Product/1" }] }])?.message).toBe(PICK_ONE_VARIANT);
+  });
+});
+
+describe("Shopify's file picker (made-up answers)", () => {
+  const withPicker = (answer: unknown) => {
+    const invoke = vi.fn(async () => ({ complete: Promise.resolve(answer) }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("window", { shopify: { intents: { invoke } } });
+    return invoke;
+  };
+  test("asks for one picture, with the current one ticked, and gives its id", async () => {
+    const invoke = withPicker({ code: "ok", data: { ids: ["gid://shopify/MediaImage/2"] } });
+    expect(await pickPictureId("gid://shopify/MediaImage/1")).toBe("gid://shopify/MediaImage/2");
+    expect(invoke).toHaveBeenCalledWith("pick:shopify/File", { data: { mediaTypes: ["MediaImage"], multiSelect: false, selectedFiles: ["gid://shopify/MediaImage/1"] } });
+  });
+  test("closed, or nothing ticked: no change", async () => {
+    withPicker({ code: "closed" });
+    expect(await pickPictureId()).toBeNull();
+    withPicker({ code: "ok", data: { ids: [] } });
+    expect(await pickPictureId()).toBeNull();
+  });
+  test("a failure, or outside the admin: a plain message", async () => {
+    withPicker({ code: "error", message: "Internal: host 500" });
+    expect((await failure(pickPictureId())).message).toBe("Shopify's file picker couldn't be opened. Try again.");
+    vi.stubGlobal("window", {});
+    expect((await failure(pickPictureId())).message).toMatch(/inside the Shopify admin/);
   });
 });

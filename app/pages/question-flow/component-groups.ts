@@ -29,7 +29,9 @@ export function withGroups(flow: QuestionFlow, groups: ComponentGroup[]): Questi
       questions: p.questions.map((q) => {
         if (q.uses !== "component.group") return q;
         const labels = Object.fromEntries(Object.entries(q.answers.labels).filter(([k]) => ids.has(k)));
-        return { ...q, answers: { ...q.answers, pinned: q.answers.pinned.filter((k) => ids.has(k)), hidden: q.answers.hidden.filter((k) => ids.has(k)), labels } };
+        // "pictures" stays left out when it isn't used, so tidying alone never looks like a change.
+        const pictures = q.answers.pictures && { pictures: Object.fromEntries(Object.entries(q.answers.pictures).filter(([k]) => ids.has(k))) };
+        return { ...q, answers: { ...q.answers, pinned: q.answers.pinned.filter((k) => ids.has(k)), hidden: q.answers.hidden.filter((k) => ids.has(k)), labels, ...pictures } };
       }),
     })),
   };

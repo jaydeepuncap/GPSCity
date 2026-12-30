@@ -8,7 +8,7 @@ const question = (id: string, notSure?: boolean): FlowQuestion => {
   const q = defaultFlow().paths.flatMap((p) => p.questions).find((x) => x.id === id)!;
   return notSure === undefined ? q : { ...q, notSure };
 };
-const answer = (label: string, kits: number, onlyHere: number): AdminAnswer => ({ id: "x", ramValue: label, label, renamed: false, pinned: null, hidden: false, kits, noKits: false, onlyHere, context: [], noValue: false });
+const answer = (label: string, kits: number, onlyHere: number): AdminAnswer => ({ id: "x", ramValue: label, label, renamed: false, hasPicture: false, pinned: null, hidden: false, kits, noKits: false, onlyHere, context: [], noValue: false });
 
 describe("the warning before hiding an answer", () => {
   test("a place with kits only under it, Not sure on: they can still be reached through it", () => {

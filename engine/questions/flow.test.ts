@@ -221,4 +221,44 @@ describe("changes that are refused, with a plain reason", () => {
     }
     expect(problems(null)).toEqual(["The question list is missing or isn't in the right format."]);
   });
+
+  describe("answer pictures", () => {
+    const pic = { id: "gid://shopify/MediaImage/123", url: "https://cdn.shopify.com/s/files/1/0001/files/boat_card.png?v=17" };
+    const set = (id: string, change: (a: QuestionFlow["paths"][number]["questions"][number]["answers"]) => void) => {
+      const f = flow();
+      change(path(f, "device").questions.find((q) => q.id === id)!.answers);
+      return f;
+    };
+    it("a picture from Shopify's Files is accepted, for an answer and for devices with no type", () => {
+      expect(problems(set("where", (a) => (a.pictures = { Boat: pic })))).toEqual([]);
+      const f = flow();
+      const first = path(f, "device").questions[0].answers;
+      first.noValueOption = { en: "Other" };
+      first.noValuePicture = pic;
+      expect(problems(f)).toEqual([]);
+    });
+    it("a picture from anywhere else is refused", () => {
+      const bad = [
+        "http://cdn.shopify.com/s/files/1/a.png",
+        "https://example.com/s/files/1/a.png",
+        "https://cdn.shopify.com.example.com/s/files/1/a.png",
+        "https://cdn.shopify.com@example.com/s/files/1/a.png",
+        "javascript:alert(1)",
+        'https://cdn.shopify.com/s/files/1/a.png" onerror="x',
+        "",
+      ];
+      for (const url of bad) {
+        expect(problems(set("where", (a) => (a.pictures = { Boat: { ...pic, url } })))).toEqual([
+          'Device path, question "Where will you mount it?": The picture for "Boat" must be a picture from Shopify\'s Files. Choose it again.',
+        ]);
+      }
+      expect(problems(set("where", (a) => (a.pictures = { Boat: { ...pic, id: "gid://shopify/GenericFile/1" } })))).toHaveLength(1);
+      expect(problems(set("where", (a) => (a.pictures = { Boat: null as never })))).toHaveLength(1);
+    });
+    it("not on long lists, unknown fixed answers, or a missing no-type answer", () => {
+      expect(problems(set("make", (a) => (a.pictures = { Acme: pic }))).join()).toMatch(/answers can't have pictures/);
+      expect(problems(set("drilling", (a) => (a.pictures = { maybe: pic }))).join()).toMatch(/isn't one of its answers/);
+      expect(problems(set("where", (a) => (a.noValuePicture = pic))).join()).toMatch(/no answer for them/);
+    });
+  });
 });

@@ -12,6 +12,8 @@
 //                                 → RAM part types per component group in the
 //                                   draft (or live list), with parts GPS City
 //                                   sells, and the part types in no group
+//   GET /api/question-flow/picture?id=  → the address of a picture staff chose
+//                                   from Shopify's Files (the picker gives only its id)
 //   POST /api/question-flow/check → the dead-end check on the draft (or the
 //                                   live list): every path and answer walked
 //                                   with the shoppers' rules; what blocks
@@ -59,6 +61,8 @@ import { ENGINE_SETTINGS_KEY, mergeSettings, setting } from "../builder/engine-d
 import type { EngineSettings } from "../../engine/types";
 import type { FactId } from "../../engine/questions/flow";
 import type { Market } from "../../engine/types";
+import { readPicture } from "../builder/answer-picture";
+import { makeAdminGql } from "../matching/bulk";
 
 const MAX_PAGE = 200;
 
@@ -150,6 +154,12 @@ questionFlowRoutes.get("/answers", async (c) => {
     offset: long ? offset : 0,
     search: long ? search : "",
   });
+});
+
+questionFlowRoutes.get("/picture", async (c) => {
+  const r = await readPicture(makeAdminGql(c.env, c.get("shop")!), c.req.query("id") ?? "");
+  if (r.status === "ok") return c.json({ picture: r.picture });
+  return c.json({ error: r.status, message: r.message }, r.status === "bad_request" ? 400 : r.status === "not_found" ? 404 : 409);
 });
 
 questionFlowRoutes.get("/component-types", async (c) => {

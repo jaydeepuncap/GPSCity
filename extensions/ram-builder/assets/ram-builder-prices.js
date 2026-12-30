@@ -15,12 +15,12 @@
   function prices(block) {
     const { currency = "USD", language = "en", country = "US" } = block.dataset;
     const products = new Map();
+    const pageOf = (handle) => `${window.Shopify?.routes?.root ?? "/"}products/${encodeURIComponent(handle)}`;
 
     /** The product, null when this shopper can't buy it, or an error when the store didn't answer. */
     function product(handle) {
       if (!products.has(handle)) {
-        const url = `${window.Shopify?.routes?.root ?? "/"}products/${encodeURIComponent(handle)}.js`;
-        const answer = fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS) }).then((res) => {
+        const answer = fetch(`${pageOf(handle)}.js`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS) }).then((res) => {
           if (res.status === 404) return null;
           if (!res.ok) throw new Error(`The store answered ${res.status}`);
           return res.json();
@@ -45,6 +45,9 @@
       }
     }
 
+    /** The product page, opened on the very part that is shown. */
+    const pageFor = ({ handle, variantId }) => `${pageOf(handle)}?variant=${numberOf(variantId)}`;
+
     let format;
     try {
       format = new Intl.NumberFormat(`${language.split("-")[0]}-${country}`, { style: "currency", currency, currencyDisplay: "narrowSymbol" });
@@ -54,7 +57,7 @@
     /** "$20.00", or "$20.00 USD" with its currency. Shopify always counts in hundredths. */
     const money = (amount, named) => format.format(amount / 100) + (named ? ` ${currency}` : "");
 
-    return { offer, money };
+    return { offer, money, pageFor };
   }
 
   window.gcrb.prices = prices;

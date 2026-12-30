@@ -289,6 +289,9 @@ It updates RAM's data (if RAM's file changed) and re-reads GPS City's products.
   mistyped for that environment.
 - **A deploy fails with a database error:** the database changes weren't applied
   first (step 5 / step 11).
+- **Before going back to a version of the app from before answer pictures** (Question flow →
+  Choose picture): publish a question list without pictures first. The older app doesn't know
+  the "pictures" setting, so it would refuse the list and give shoppers the default questions.
 - **Shoppers see the wrong questions after a publish:** Question flow → History
   → **Restore as draft** on the last good version, check it, then **Publish**.
   Every version is kept. The Builder uses a published list within 30 seconds.
@@ -419,7 +422,7 @@ screen and loads the other files only when they are needed. Every class starts w
   checks this, the words, the class names and the files. `shopify theme check` reports
   `ram-builder.js` as too large because it counts the uncompressed size.
 - **No automatic tests in a browser:** clicks, focus and Back are checked by hand
-  (`docs/dev-store-checks.md`, A.8d–A.8q).
+  (`docs/dev-store-checks.md`, A.8d–A.8s).
 - **Known:** two tests in `scripts/import-file.test.ts` fail on Windows only; they
   have nothing to do with the storefront.
 

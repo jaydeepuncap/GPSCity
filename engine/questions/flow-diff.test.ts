@@ -75,4 +75,16 @@ describe("what changed, in plain English", () => {
     qOf(b, "device", "where").answers.labels = Object.fromEntries(["A", "B", "C", "D"].map((x) => [x, { en: `${x}!` }]));
     expect(changeSummary(a, b, 2).split("\n")).toEqual(['Renamed "A" to "A!" on "Where will you mount it?" (Device path)', 'Renamed "B" to "B!" on "Where will you mount it?" (Device path)', "…and 2 more changes"]);
   });
+
+  test("pictures: new, changed and removed", () => {
+    const pic = (n: number) => ({ id: `gid://shopify/MediaImage/${n}`, url: `https://cdn.shopify.com/s/files/1/${n}.png` });
+    const a = defaultFlow();
+    const b = defaultFlow();
+    qOf(a, "device", "where").answers.pictures = { Boat: pic(1), Kayak: pic(2), Desk: pic(3) };
+    qOf(b, "device", "where").answers.pictures = { "Car & Truck": pic(4), Boat: pic(5), Desk: pic(3) };
+    expect(flowChanges(a, b)).toEqual([
+      'New picture for "Car & Truck", "Boat" on "Where will you mount it?" (Device path)',
+      'Removed the picture for "Kayak" on "Where will you mount it?" (Device path)',
+    ]);
+  });
 });

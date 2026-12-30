@@ -1,7 +1,7 @@
 /*
  * RAM Mount Builder: the homepage shortcuts. They are plain links and work without
  * this file. It asks the app which devices have kits, hides the others, and uses the
- * name staff gave a device. The homepage loads only this file, not the Builder's.
+ * name and picture staff gave a device. The homepage loads only this file, not the Builder's.
  */
 (() => {
   "use strict";
@@ -35,7 +35,16 @@
     if (answer.question?.id === "device_type") return answer.question.options.filter((one) => one.hasKits !== false);
     // Not asked: with only one device left, the app has chosen it already.
     const only = answer.breadcrumb?.find((one) => one.question === "device_type");
-    return only ? [{ id: only.option, label: only.label }] : [];
+    return only ? [{ id: only.option, label: only.label, image: only.image }] : [];
+  }
+
+  /** Staff's picture takes the drawing's place once it has loaded; if it never does, the drawing stays. */
+  function showPicture(card, address) {
+    const picture = new Image();
+    picture.alt = ""; // The device's name is right above it.
+    picture.className = "gcrb__card-picture";
+    picture.addEventListener("load", () => card.querySelector(".gcrb__card-picture")?.replaceWith(picture), { once: true });
+    picture.src = `${address}${address.includes("?") ? "&" : "?"}width=400`;
   }
 
   async function check(block) {
@@ -55,7 +64,10 @@
       const device = devices.find((one) => one.id === card.dataset.gcrbDevice);
       card.hidden = !device;
       if (!device) gone.push(title.textContent);
-      else if (device.label) title.textContent = device.label;
+      else {
+        if (device.label) title.textContent = device.label;
+        if (device.image) showPicture(card, device.image);
+      }
     }
     // Nothing left to press: no heading alone either. Staff still see why.
     block.hidden = !note && gone.length === cards.length;

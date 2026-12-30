@@ -270,6 +270,8 @@ export function QuestionFlow() {
   const [editing, setEditing] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<{ kind: "idle" } | { kind: "saving" } | { kind: "conflict"; message: string } | { kind: "error"; message: string }>({ kind: "idle" });
   const [message, setMessage] = useState<string | null>(null);
+  // A picture is being added: saving now would leave it out.
+  const [adding, setAdding] = useState(false);
 
   // The saved list (draft if any, else live) and the revision a save must be based on.
   const saved = data.status === "ready" ? (data.data.draft?.flow ?? data.data.live.flow) : null;
@@ -310,7 +312,7 @@ export function QuestionFlow() {
     setSaveState({ kind: "idle" });
   };
   const save = () => {
-    if (!dirty || !edit || problems.length || saveState.kind === "saving") return;
+    if (!dirty || !edit || adding || problems.length || saveState.kind === "saving") return;
     setSaveState({ kind: "saving" });
     apiSend("PUT", "/question-flow/draft", { flow: edit, expectedRevision: revision })
       .then(() => {
@@ -339,7 +341,7 @@ export function QuestionFlow() {
             <>
               <ui-save-bar id={SAVE_BAR_ID}>
                 {/* "variant" is App Bridge's attribute on the save bar's button (Save Bar API docs). */}
-                <button {...{ variant: "primary" }} onClick={save} disabled={saveState.kind === "saving" || problems.length > 0}>
+                <button {...{ variant: "primary" }} onClick={save} disabled={saveState.kind === "saving" || adding || problems.length > 0}>
                   Save draft
                 </button>
                 <button onClick={discard}>Discard</button>
@@ -387,7 +389,7 @@ export function QuestionFlow() {
               {!hasBar && dirty && (
                 <s-banner tone="warning" heading="Unsaved changes" data-unsaved>
                   <s-paragraph>Save them as a draft, or Discard to go back. Shoppers see no change until a draft is published.</s-paragraph>
-                  <s-button slot="secondary-actions" variant="primary" onClick={save} disabled={problems.length > 0 || undefined} loading={saveState.kind === "saving" || undefined} data-action="save">
+                  <s-button slot="secondary-actions" variant="primary" onClick={save} disabled={problems.length > 0 || adding || undefined} loading={saveState.kind === "saving" || undefined} data-action="save">
                     Save draft
                   </s-button>
                   <s-button slot="secondary-actions" onClick={discard} data-action="discard">
@@ -486,10 +488,10 @@ export function QuestionFlow() {
                             </s-unordered-list>
                           </s-banner>
                         )}
-                        <EditQuestion key={editQ.id} q={editQ} pathId={editPath.id} revision={data.data.draftRevision} onChange={onQuestion} />
+                        <EditQuestion key={editQ.id} q={editQ} pathId={editPath.id} revision={data.data.draftRevision} onChange={onQuestion} onBusy={setAdding} />
                       </s-stack>
                     )}
-                    <s-button slot="primary-action" variant="primary" onClick={closeEdit} data-action="close-edit">
+                    <s-button slot="primary-action" variant="primary" onClick={closeEdit} disabled={adding || undefined} data-action="close-edit">
                       Done
                     </s-button>
                   </Modal>

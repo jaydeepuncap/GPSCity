@@ -39,7 +39,7 @@
   function results({ block, title, note, kits, chosen, onChoose, onRefused, answers, choices, linkTo }) {
     const say = wordsOf(block);
     const { popup, photo, cart: store, copy, shareLink, partsList } = window.gcrb; // From the files fetched with this one.
-    const { offer, money } = window.gcrb.prices(block);
+    const { offer, money, pageFor } = window.gcrb.prices(block);
     const { phone, phoneHref, contact, sections: descriptions = {}, texts = {} } = dataOf(block, "start");
     let at = Math.max(0, kits.findIndex((kit) => kit.sku === chosen));
     const paper = partsList(block);
@@ -84,7 +84,8 @@
     }
 
     function askPrices() {
-      const things = kits.flatMap((kit) => [...(isProduct(kit) ? [wholeOf(kit)] : []), ...(kit.separate ? kit.parts : [])]);
+      // Also for parts that are only sold in this kit: the answer says whether their product page opens.
+      const things = kits.flatMap((kit) => [...(isProduct(kit) ? [wholeOf(kit)] : []), ...kit.parts]);
       for (const one of new Map(things.map((thing) => [thing.variantId, thing])).values()) {
         if (!one.handle || !one.variantId || offers.get(one.variantId)?.state === "ok") continue;
         offers.delete(one.variantId);
@@ -129,22 +130,28 @@
       const stock = el("span", { className: "gcrb__label" }, say("out_of_stock"));
       const tags = labels(own);
       const badges = el("p", { className: "gcrb__labels" }, ...tags, stock);
+      // Links once the store says the page opens for this shopper (see paint). In a new tab: the kit stays here.
+      const newTab = el("span", { className: "gcrb__hidden", hidden: true }, ` ${say("new_tab")}`);
+      const toPage = [
+        el("a", { className: "gcrb__item-photo", target: "_blank", rel: "noopener", tabIndex: -1, "aria-hidden": "true" }, photo(image)), // The name is the same link.
+        el("a", { className: "gcrb__item-link", target: "_blank", rel: "noopener" }, name ?? sku, newTab),
+      ];
       const node = el(
         "li",
         { className: "gcrb__item" },
         box,
-        photo(image),
+        toPage[0],
         el("span", { className: "gcrb__item-count" }, "x1"), // RAM gives no quantities.
         el(
           "div",
           { className: "gcrb__item-words" },
           el("p", { className: "gcrb__item-model" }, say("model", { sku })),
-          el("p", { className: "gcrb__item-name" }, name ?? sku),
+          el("p", { className: "gcrb__item-name" }, toPage[1]),
           price,
           badges,
         ),
       );
-      items.push({ part, box, price, stock, badges, node, tags });
+      items.push({ part, box, price, stock, badges, node, tags, toPage, newTab });
       return node;
     }
 
@@ -383,8 +390,13 @@
       const open = separable(kit);
       const busy = Boolean(store.busyWith(block)); // Nothing changes meanwhile, so the outcome is about what is on screen.
       const alone = !kit.parts.length; // No parts list: the one item is the kit itself.
-      for (const { part, box, price, stock, badges, node, tags } of items) {
+      for (const { part, box, price, stock, badges, node, tags, toPage, newTab } of items) {
         const mine = alone ? full(kit) : together([part]);
+        const sold = alone ? wholeOf(kit) : part;
+        if (newTab.hidden && offerOf(sold)?.state === "ok") {
+          toPage.forEach((link) => (link.href = pageFor(sold)));
+          newTab.hidden = false;
+        }
         const missing = !now.asOne && mine.soldOut?.length > 0;
         box.checked = !out.has(part.sku);
         box.disabled = busy || open !== "yes";

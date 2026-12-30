@@ -11,7 +11,7 @@ const DROPDOWNS: Array<FlowQuestion["uses"]> = ["device.make", "device.model", "
 
 /** The edit panel for one question: wording and its two switches. Changes stay on the page until Save draft. */
 /** Inside the Edit pop-up (QuestionFlow.tsx gives it its heading and Done). */
-export function EditQuestion({ q, pathId, revision, onChange }: { q: FlowQuestion; pathId: string; revision: number; onChange: (q: FlowQuestion) => void }) {
+export function EditQuestion({ q, pathId, revision, onChange, onBusy }: { q: FlowQuestion; pathId: string; revision: number; onChange: (q: FlowQuestion) => void; onBusy: (busy: boolean) => void }) {
   const set = useCallback((patch: Partial<FlowQuestion>) => onChange({ ...q, ...patch }), [q, onChange]);
   const onTitle = useCallback((v: string) => set({ title: { ...q.title, en: v } }), [q, set]);
   const onHelp = useCallback(
@@ -62,7 +62,7 @@ export function EditQuestion({ q, pathId, revision, onChange }: { q: FlowQuestio
           )}
           {q.notSure && !DROPDOWNS.includes(q.uses) && <TextField label='Wording for "Not sure / show all"' value={q.notSureLabel?.en ?? ""} onChange={onNotSureLabel} />}
         </FieldBox>
-        <Answers pathId={pathId} q={q} onChange={onChange} revision={revision} />
+        <Answers pathId={pathId} q={q} onChange={onChange} revision={revision} onBusy={onBusy} />
         <s-text color="subdued">Changes stay on this page until you click Save draft. Shoppers only see them after they're published.</s-text>
     </s-stack>
   );

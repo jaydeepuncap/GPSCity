@@ -105,4 +105,10 @@ describe("every answer of one question, for the admin screen (made-up data)", ()
     expect(adminAnswers(defaultFlow(), "device", "colour", facts)).toBeNull();
     expect(adminAnswers(defaultFlow(), "boat", "where", facts)).toBeNull();
   });
+
+  test("an answer with a picture says so, and is still listed when it has no kits", () => {
+    const pic = { id: "gid://shopify/MediaImage/1", url: "https://cdn.shopify.com/s/files/1/a.png" };
+    const r = adminAnswers(withAnswers("where", (a) => (a.pictures = { boat: pic, Kayak: pic })), "device", "where", facts)!;
+    expect(r.answers.map((a) => [a.ramValue, a.hasPicture, a.noKits])).toEqual(expect.arrayContaining([["Boat", true, false], ["Car & Truck", false, false], ["Kayak", true, true]]));
+  });
 });

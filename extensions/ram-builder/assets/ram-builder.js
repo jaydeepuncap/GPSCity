@@ -125,8 +125,8 @@
   /* ---------- Choice cards ---------- */
 
   /**
-   * One answer. `image` is { src, alt, focus }, { drawing } (one of ours) or null:
-   * without a picture (or when it fails to load) a neutral drawing shows. `focus` is the spot staff marked as
+   * One answer. `image` is { src, alt, focus, drawing } or null: the picture; without one
+   * (or when it fails to load) `drawing`, one of ours; without that a neutral drawing. `focus` is the spot staff marked as
    * the most important one, such as "50% 20%". `plain` cards, such as "I'm not
    * sure", only have words.
    */
@@ -134,15 +134,16 @@
     const inside = [el("span", { className: "gcrb__card-title" }, title)];
     if (description) inside.push(el("span", { className: "gcrb__card-text" }, description));
     if (!plain) {
-      const placeholder = () => el("span", { className: "gcrb__card-picture gcrb__card-picture--none" }, icon("picture"));
+      const placeholder = () =>
+        image?.drawing
+          ? el("span", { className: "gcrb__card-picture gcrb__card-picture--drawing" }, icon("drawing", image.drawing, 48))
+          : el("span", { className: "gcrb__card-picture gcrb__card-picture--none" }, icon("picture"));
       if (image?.src) {
         const picture = el("img", { className: "gcrb__card-picture", alt: image.alt || "", loading: "lazy", decoding: "async" });
         picture.addEventListener("error", () => picture.replaceWith(placeholder()), { once: true });
         if (image.focus) picture.style.objectPosition = image.focus;
         picture.src = image.src;
         inside.push(picture);
-      } else if (image?.drawing) {
-        inside.push(el("span", { className: "gcrb__card-picture gcrb__card-picture--drawing" }, icon("drawing", image.drawing, 48)));
       } else inside.push(placeholder());
     }
     const choice = el(

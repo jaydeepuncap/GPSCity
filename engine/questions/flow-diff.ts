@@ -40,6 +40,13 @@ function answerChanges(before: FlowQuestion, after: FlowQuestion, on: string): s
     if (!was || was.t !== t) out.push(`Renamed ${q(k)} to ${q(t)} on ${name}`);
   }
   for (const [c, { k }] of labelsA) if (!labelsB.has(c)) out.push(`${q(k)} uses RAM's wording again on ${name}`);
+  const picsA = new Map(Object.entries(a.pictures ?? {}).map(([k, p]) => [canon(k), { k, url: p.url }]));
+  const picsB = new Map(Object.entries(b.pictures ?? {}).map(([k, p]) => [canon(k), { k, url: p.url }]));
+  const newPics = [...picsB].filter(([c, p]) => picsA.get(c)?.url !== p.url).map(([, p]) => p.k);
+  const gonePics = [...picsA].filter(([c]) => !picsB.has(c)).map(([, p]) => p.k);
+  if (newPics.length) out.push(`New picture for ${list(newPics)} on ${name}`);
+  if (gonePics.length) out.push(`Removed the picture for ${list(gonePics)} on ${name}`);
+  if (a.noValuePicture?.url !== b.noValuePicture?.url) out.push(`${b.noValuePicture ? "New" : "Removed the"} picture for devices with no type on ${name}`);
   const sameA = a.sameAs ?? {};
   const sameB = b.sameAs ?? {};
   for (const [from, to] of Object.entries(sameB)) if (sameA[from] !== to) out.push(`${q(from)} now counts as ${q(to)} on ${name}`);

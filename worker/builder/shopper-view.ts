@@ -102,7 +102,7 @@ export interface ShopperPart {
 
 interface ShopperBase {
   path: string;
-  breadcrumb: Array<{ question: string; questionTitle: string; option: string; label: string; automatic: boolean }>;
+  breadcrumb: Array<{ question: string; questionTitle: string; option: string; label: string; automatic: boolean; image?: string }>;
   /** The answers for "Go Back"; null on the first question */
   back: ChosenAnswer[] | null;
 }
@@ -117,6 +117,8 @@ export interface ShopperOption {
   kits?: number;
   /** false: no kit for this answer ("No drilling", which is always shown); the page explains instead of asking */
   hasKits?: false;
+  /** The picture staff chose on Question flow (published list only); without one the page shows its own drawing */
+  image?: string;
 }
 export interface ShopperResults extends ShopperBase {
   status: "results";
@@ -196,7 +198,7 @@ export function toShopperKit(c: Candidate, i: number, store: Map<string, StorePr
 }
 
 const crumbs = (b: Crumb[]): ShopperBase["breadcrumb"] =>
-  b.map((c) => ({ question: c.question, questionTitle: c.questionTitle, option: c.option, label: c.label, automatic: c.automatic }));
+  b.map((c) => ({ question: c.question, questionTitle: c.questionTitle, option: c.option, label: c.label, automatic: c.automatic, ...(c.picture ? { image: c.picture } : {}) }));
 const back = (b: ChosenAnswer[] | null) => (b ? b.map((x) => ({ question: x.question, option: x.option })) : null);
 
 function screen(s: QuestionStep | ResultsStep, kits: ShopperKit[], showCounts: boolean): ShopperQuestion | ShopperResults {
@@ -214,6 +216,7 @@ function screen(s: QuestionStep | ResultsStep, kits: ShopperKit[], showCounts: b
           label: o.label,
           ...(showCounts ? { kits: o.kits } : {}),
           ...(o.kits === 0 ? { hasKits: false as const } : {}),
+          ...(o.picture ? { image: o.picture } : {}),
         })),
       },
     };

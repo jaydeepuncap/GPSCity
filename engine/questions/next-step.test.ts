@@ -547,3 +547,50 @@ describe("Component parts RAM gives no size or length (decision D11)", () => {
     expect(r(go([["component_type", "socket_arm"], ["length", "not-sure"]])).kitSkus).toEqual(["A-LONG", "A-NOLEN", "A-SHORT"]);
   });
 });
+
+describe("pictures staff chose for answers", () => {
+  const pic = (n: number) => ({ id: `gid://shopify/MediaImage/${n}`, url: `https://cdn.shopify.com/s/files/1/${n}.png` });
+  const answers = (f: QuestionFlow, path: string, id: string) => f.paths.find((p) => p.id === path)!.questions.find((x) => x.id === id)!.answers;
+  const ask = (change: (f: QuestionFlow) => void, chosen: Array<[string, string]>, path = "device") =>
+    q(nextStep({ flow: flowWith(change), path, facts, chosen: chosen.map(([question, option]) => ({ question, option })), enabledPaths: ["device", "vehicle", "component"] })).question;
+  const shown = (s: { options: Array<{ id: string; picture?: string }> }) => Object.fromEntries(s.options.filter((o) => o.picture).map((o) => [o.id, o.picture]));
+
+  test("go with their own answer (whatever the capitals), and no other answer gets one", () => {
+    const got = ask((f) => (answers(f, "device", "device_type").pictures = { PHONE: pic(1) }), []);
+    expect(got.options.length).toBeGreaterThan(1);
+    expect(shown(got)).toEqual({ phone: pic(1).url });
+    expect(got.options.filter((o) => "picture" in o)).toHaveLength(1);
+  });
+
+  test("devices RAM gives no type for have their own; \"Not sure\" never has one", () => {
+    const got = ask((f) => {
+      const a = answers(f, "device", "device_type");
+      a.noValueOption = { en: "Other" };
+      a.noValuePicture = pic(2);
+      a.pictures = { "not-sure": pic(3) };
+    }, []);
+    expect(shown(got)).toEqual({ "no-type": pic(2).url });
+  });
+
+  test("an answer selected automatically keeps its picture in the breadcrumb", () => {
+    const flow = flowWith((f) => {
+      const a = answers(f, "device", "device_type");
+      a.pictures = { Phone: pic(4) };
+      a.noValueOption = undefined;
+      a.hidden = ["Tablet", "Fish Finder", "Fishfinder", "Laptop"];
+    });
+    const s = nextStep({ flow, path: "device", facts, chosen: [], enabledPaths: ["device"] }) as QuestionStep;
+    expect(s.breadcrumb[0]).toMatchObject({ question: "device_type", option: "phone", automatic: true, picture: pic(4).url });
+    expect(s.breadcrumb.slice(1).some((c) => "picture" in c)).toBe(false);
+  });
+
+  test("a picture on one path isn't used on another", () => {
+    const truck: Array<[string, string]> = [["year", "2021"], ["make", "ford"], ["model", "f-150"]];
+    const got = ask((f) => {
+      answers(f, "device", "device_type").pictures = { Tablet: pic(1) };
+      answers(f, "vehicle", "device_type").pictures = { Laptop: pic(2) };
+    }, truck, "vehicle");
+    expect(got.options.map((o) => o.id)).toEqual(expect.arrayContaining(["laptop", "tablet"]));
+    expect(shown(got)).toEqual({ laptop: pic(2).url });
+  });
+});

@@ -185,6 +185,35 @@ export function variantFromPicked(picked: unknown): PickedVariant | null {
   };
 }
 
+type IntentAnswer = { code?: string; message?: string; data?: { ids?: unknown } };
+type Intents = { invoke?: (query: string, options?: { data: Record<string, unknown> }) => Promise<{ complete: Promise<IntentAnswer> }> };
+
+/**
+ * Shopify's own file picker (Intents API, "pick:shopify/File"): one picture from
+ * the store's Files. `current` opens with that picture ticked. Returns the
+ * file's id, or null when staff close it without choosing. The picker gives no
+ * address: GET /question-flow/picture reads it.
+ */
+export async function pickPictureId(current?: string): Promise<string | null> {
+  const intents = (shopifyGlobal() as { intents?: Intents } | undefined)?.intents;
+  if (typeof intents?.invoke !== "function") throw new ApiError("Shopify's file picker only works inside the Shopify admin.", 0, "no_app_bridge");
+  let answer: IntentAnswer;
+  try {
+    const activity = await intents.invoke("pick:shopify/File", { data: { mediaTypes: ["MediaImage"], multiSelect: false, ...(current ? { selectedFiles: [current] } : {}) } });
+    answer = await activity.complete;
+  } catch (err) {
+    console.error("[api] file picker failed:", err);
+    throw new ApiError("Shopify's file picker couldn't be opened. Try again.", 0, "file_picker");
+  }
+  if (answer?.code === "closed") return null;
+  if (answer?.code !== "ok") {
+    console.error("[api] file picker failed:", answer);
+    throw new ApiError("Shopify's file picker couldn't be opened. Try again.", 0, "file_picker");
+  }
+  const ids = answer.data?.ids;
+  return Array.isArray(ids) && typeof ids[0] === "string" ? ids[0] : null;
+}
+
 /** Shopify's save bar (Save Bar API, App Home v2.0). False when it isn't available (outside the admin). */
 export function showSaveBar(id: string, visible: boolean): boolean {
   const bar = shopifyGlobal()?.saveBar;

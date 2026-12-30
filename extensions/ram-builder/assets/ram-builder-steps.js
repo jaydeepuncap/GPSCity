@@ -376,6 +376,8 @@
       hint.hidden = !hint.textContent;
     }
 
+    /** Staff's own picture, no bigger than a card needs on a sharp screen (Shopify makes the copy). */
+    const sized = (address) => `${address}${address.includes("?") ? "&" : "?"}width=400`;
     const labelOf = (option) => (option.kits === undefined ? option.label : `${option.label} (${option.kits})`);
     const givenBefore = (question) => later.find((one) => one.question === question)?.option;
 
@@ -385,8 +387,11 @@
       const row = cards(
         options.map((option) => ({
           title: labelOf(option),
-          image: { drawing: pictures[option.id.split("--").pop()] ?? pictures[`${id}-${option.id}`] },
-          plain: PLAIN.includes(option.id),
+          image: {
+            src: option.image && sized(option.image),
+            drawing: pictures[option.id.split("--").pop()] ?? pictures[`${id}-${option.id}`],
+          },
+          plain: PLAIN.includes(option.id) && !option.image, // Only words, unless staff chose a picture.
           selected: option.id === ticked,
           tip: id === "drilling" && option.id === NOT_SURE && texts.drillTip ? { label: say("difference"), text: texts.drillTip } : undefined,
           onChoose: (event) => {

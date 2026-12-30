@@ -168,6 +168,47 @@ describe("storefront extension", () => {
     expect(await run({ error: "rate_limited" })).toEqual([["phone", "tablet"], false, null]);
   });
 
+  it("the homepage shortcuts: staff's picture replaces the drawing only once it has loaded", async () => {
+    const run = async (loads: boolean, image?: string, automatic = false) => {
+      const title = { textContent: "Phone" };
+      const card: any = { hidden: false, dataset: { gcrbDevice: "phone" }, shown: "drawing" };
+      const drawing = { replaceWith: (one: { src: string }) => (card.shown = one.src) };
+      card.querySelector = (what: string) => (what.includes("title") ? title : drawing);
+      const block = { dataset: { proxyPath: "/apps/ram-builder", country: "US" }, querySelector: () => null, querySelectorAll: () => [card] };
+      const options = [{ id: "phone", label: "Phone", image }];
+      const asked = { status: "question", question: { id: "device_type", options } };
+      const chosen = { status: "question", question: { id: "make", options: [] }, breadcrumb: [{ question: "device_type", option: "phone", label: "Phone", automatic: true, image }] };
+      const fetch = async () => ({ ok: true, json: async () => (automatic ? chosen : asked) });
+      class Image {
+        private done?: () => void;
+        addEventListener = (kind: string, act: () => void) => void (kind === "load" && (this.done = act));
+        #src = "";
+        get src() {
+          return this.#src;
+        }
+        set src(value: string) {
+          this.#src = value;
+          if (loads) setTimeout(() => this.done?.(), 1);
+        }
+      }
+      class IntersectionObserver {
+        constructor(private seen: (entries: unknown[]) => void) {}
+        observe = (target: unknown) => this.seen([{ isIntersecting: true, target }]);
+        unobserve() {}
+      }
+      const document = { readyState: "complete", addEventListener() {}, querySelectorAll: () => [block] };
+      new Script(read("assets/ram-builder-shortcuts.js")).runInNewContext({ window: {}, document, fetch, Image, IntersectionObserver, AbortSignal });
+      await new Promise((done) => setTimeout(done, 20));
+      return card.shown;
+    };
+    const address = "https://cdn.shopify.com/s/files/1/phone.png";
+    expect(await run(true, `${address}?v=1`)).toBe(`${address}?v=1&width=400`);
+    expect(await run(true, address)).toBe(`${address}?width=400`);
+    expect(await run(true, address, true)).toBe(`${address}?width=400`); // The only device left.
+    expect(await run(false, address)).toBe("drawing");
+    expect(await run(true)).toBe("drawing");
+  });
+
   it("asks every question of the default flow somewhere on its path", () => {
     const js = read("assets/ram-builder-steps.js");
     for (const path of defaultFlow().paths.filter((one) => ["device", "vehicle"].includes(one.id))) {
@@ -193,6 +234,101 @@ describe("storefront extension", () => {
     const built = /^gcrb__(icon|button|step)--/; // Names put together in the script.
     expect([...used].filter((c) => !css.has(c) && !built.test(c) && !/--$/.test(c))).toEqual([]);
     expect([...css].filter((c) => !used.has(c) && !built.test(c))).toEqual([]);
+  });
+
+  it("a part's photo and name open its product page, but only when the store sells it", async () => {
+    // Just enough of a page for the results screen to draw itself on.
+    class Node {
+      [key: string]: any;
+      children: any[] = [];
+      classList = { toggle() {} };
+      isConnected = true;
+      constructor(public tag: string, props: Record<string, unknown> = {}) {
+        for (const [name, value] of Object.entries(props)) if (value !== undefined && value !== null && value !== false) this[name] = value;
+      }
+      get options() {
+        return this.children;
+      }
+      get lastChild() {
+        return this.children.at(-1);
+      }
+      append(...more: any[]) {
+        this.children.push(...more);
+      }
+      replaceChildren(...more: any[]) {
+        this.children = more;
+      }
+      setAttribute(name: string, value: string) {
+        this[name] = value;
+      }
+      removeAttribute(name: string) {
+        delete this[name];
+      }
+      addEventListener() {}
+      querySelector() {
+        return null;
+      }
+      closest() {
+        return null;
+      }
+    }
+    const el = (tag: string, props = {}, ...children: any[]) => {
+      const node = new Node(tag, props);
+      node.append(...children.filter((one) => one !== undefined && one !== null && one !== false));
+      return node;
+    };
+    const all = (node: any): any[] => (node instanceof Node ? [node, ...node.children.flatMap(all)] : []);
+    const asked: string[] = [];
+    const store: Record<string, unknown> = {
+      "arm-100%": { variants: [{ id: 11, price: 1000, available: true }, { id: 12, price: 1200, available: true }] },
+      base: { variants: [{ id: 21, price: 900, available: false }] },
+      kit: { variants: [{ id: 41, price: 1500, available: true }] },
+    };
+    const fetch = async (url: string) => {
+      asked.push(url);
+      const found = store[decodeURIComponent(url.replace(/^.*products\/|\.js$/g, ""))];
+      return { status: found ? 200 : 404, ok: Boolean(found), json: async () => found };
+    };
+    const gcrb: any = {
+      el,
+      icon: () => el("svg"),
+      newId: (name: string) => name,
+      dataOf: () => ({}),
+      wordsOf: () => (key: string) => key,
+      button: ({ label }: { label: string }) => el("button", {}, label),
+      photo: () => el("img"),
+      cart: { busyWith: () => undefined },
+      partsList: () => ({}),
+    };
+    const window = { gcrb, Shopify: { routes: { root: "/fr/" } } };
+    for (const file of ["prices", "results"]) new Script(read(`assets/ram-builder-${file}.js`)).runInNewContext({ window, fetch, AbortSignal, Intl, encodeURIComponent, setTimeout, clearTimeout });
+    const part = (sku: string, handle: string | null, id: number | null) => ({ sku, title: `Name of ${sku}`, section: "arm", handle, image: null, variantId: id && `gid://shopify/ProductVariant/${id}`, labels: [] });
+    const parts = [part("ARM", "arm-100%", 12), part("BASE", "base", 21), part("GONE", "gone", 31), part("RAM-ONLY", null, null)];
+    const draw = async (kit: object) => {
+      const screen = gcrb.results({ block: { dataset: {} }, title: el("h1"), chosen: null, choices: "", linkTo: () => "", kits: [{ rank: 1, label: "Best Option", sku: "KIT", title: "Kit", image: null, labels: [], whyItFits: [], lines: [], ...kit }] });
+      const links = () => all(screen).filter((one) => one.tag === "a").map((one) => one.href);
+      const before = links();
+      await new Promise((done) => setTimeout(done, 10));
+      return { before, after: links(), nodes: all(screen).filter((one) => one.tag === "a") };
+    };
+    const arm = "/fr/products/arm-100%25?variant=12"; // The language the shopper is in, and this very variant.
+    const base = "/fr/products/base?variant=21"; // Out of stock still has a page.
+    const pages = [arm, arm, base, base, undefined, undefined, undefined, undefined];
+
+    const sold = await draw({ soldAs: "parts", separate: true, handle: null, parts });
+    expect(sold.before.every((href) => href === undefined)).toBe(true); // Never a link before the store has answered.
+    expect(sold.after).toEqual(pages);
+    const [photo, name] = sold.nodes;
+    expect([photo.target, photo.rel, photo.tabIndex, photo["aria-hidden"]]).toEqual(["_blank", "noopener", -1, "true"]); // One stop for the keyboard and for screen readers: the name.
+    expect([name.target, name.rel, name.children[0], name.children[1].hidden]).toEqual(["_blank", "noopener", "Name of ARM", false]);
+    expect(sold.nodes[5].children[1].hidden).toBe(true); // No page: nothing about a new tab.
+
+    // A kit that is only sold whole: its parts can still have a page.
+    const whole = { soldAs: "kit", separate: false, handle: "kit", lines: [{ sku: "KIT", variantId: "gid://shopify/ProductVariant/41" }] };
+    expect((await draw({ ...whole, parts })).after).toEqual(pages);
+    // RAM lists no parts: the kit itself.
+    expect((await draw({ ...whole, parts: [] })).after).toEqual(Array(2).fill("/fr/products/kit?variant=41"));
+    expect(asked.every((url) => url.startsWith("/fr/products/"))).toBe(true);
   });
 
   it("emails a parts list that every email app can open", () => {
