@@ -8,6 +8,7 @@ import { buildCatalog } from "../../engine/catalog";
 import type { Candidate, CartLine, EngineSettings, Role, SaleInfo } from "../../engine/types";
 import { getLiveImportId } from "../import/write";
 import { ENGINE_SETTINGS_KEY, loadCore, loadCorrections, loadPins, loadSales, mergeSettings, setting } from "./engine-data";
+import { storeProducts } from "./store-products";
 
 const MAX_AGE_MS = 60_000;
 /** Kits listed for a part; the rest are counted. */
@@ -134,10 +135,13 @@ export interface ShopperSearchResult {
   variantId: string | null;
   /** For a kit that can be bought: "kit" (one product) or "parts" (one cart line per part); null otherwise */
   soldAs: "kit" | "parts" | null;
-  /** What goes in the cart; empty when it can't be bought */
-  lines: Array<{ sku: string; variantId: string }>;
+  /** What goes in the cart, with each one's product address (prices and stock come from there); empty when it can't be bought */
+  lines: Array<{ sku: string; variantId: string; handle: string | null }>;
+  /** The picture of its own product on the store, if it has one */
+  image: string | null;
   /** A kit's parts (loose parts, kits inside kits opened); empty for a part, or when RAM lists none */
-  parts: KitPart[];
+  /** `found`: a search finds it. Not so for a "(Legacy)" part that is hidden, or one RAM's data doesn't have */
+  parts: Array<KitPart & { found: boolean }>;
   /** For a part: kits GPS City sells that contain it (a short list, and how many more); null for a kit */
   usedIn: { kits: Array<{ sku: string; title: string; soldAs: "kit" | "parts" }>; more: number } | null;
   /** e.g. "Special order" */
@@ -168,12 +172,13 @@ function usedIn(data: SearchData, sku: string): NonNullable<ShopperSearchResult[
   return { kits, more: all.length - kits.length };
 }
 
-/** Search by part number. Only safe fields: no prices, no GPS City SKUs, no staff reasons. */
+/** Search by part number. Only safe fields: product names, addresses and pictures; no prices, no GPS City SKUs, no staff reasons. */
 export async function searchParts(db: D1Database, query: string, now: number = Date.now()): Promise<ShopperSearch> {
   const data = await getSearchData(db, now);
   const found = data ? searchPartNumbers(data.index, query) : { hits: [], total: 0, tooShort: false };
   if (found.tooShort) return { status: "too_short", results: [], more: false, callUs: false, message: SEARCH_TOO_SHORT };
   if (!data || !found.hits.length) return { status: "not_found", results: [], more: false, callUs: true, message: SEARCH_NOT_FOUND };
+  const store = await storeProducts(db, found.hits.flatMap((h) => [h.sku, ...(data.offered.get(h.sku)?.lines ?? []).map((l) => l.sku)]));
   const results = found.hits.map((h): ShopperSearchResult => {
     const info = data.info.get(h.sku)!;
     const s = data.sales.get(h.sku);
@@ -188,8 +193,9 @@ export async function searchParts(db: D1Database, query: string, now: number = D
       sold,
       variantId: blocked || kit?.soldAs === "parts" ? null : s!.variantIds[0],
       soldAs: kit?.soldAs ?? null,
-      lines: blocked ? [] : (kit?.lines ?? [{ sku: h.sku, variantId: s!.variantIds[0] }]).map((l) => ({ sku: l.sku, variantId: l.variantId })),
-      parts: info.parts.map((p) => ({ sku: p.sku, title: p.title, roles: [...p.roles] })),
+      lines: blocked ? [] : (kit?.lines ?? [{ sku: h.sku, variantId: s!.variantIds[0] }]).map((l) => ({ sku: l.sku, variantId: l.variantId, handle: store.get(l.sku)?.handle ?? null })),
+      image: store.get(h.sku)?.image ?? null,
+      parts: info.parts.map((p) => ({ sku: p.sku, title: p.title, roles: [...p.roles], found: data.info.has(p.sku) })),
       usedIn: info.kind === "kit" ? null : usedIn(data, h.sku),
       labels: blocked ? [] : kit ? [...kit.labels] : s!.availability === "special_order" ? ["Special order"] : [],
       callUs: blocked,

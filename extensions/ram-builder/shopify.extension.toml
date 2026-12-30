@@ -1,0 +1,5 @@
+# The shopper-facing side of the RAM Mount Builder: blocks staff add to the
+# theme. https://shopify.dev/docs/apps/build/online-store/theme-app-extensions/configuration
+name = "RAM Mount Builder"
+type = "theme"
+handle = "ram-mount-builder"

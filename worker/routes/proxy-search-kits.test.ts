@@ -36,11 +36,12 @@ kit("KT-NESTED", ["KT-PARTS", "PT-RARE"]); // a kit inside a kit, sold as its lo
 kit("KT-MISSING", ["PT-ARM", "PT-NOTSOLD"]);
 kit("KT-USESHIDDEN", ["PT-ARM", "PT-HIDDEN"]);
 kit("KT-USESDISC", ["PT-ARM", "PT-DISC"]);
+kit("KT-ODD", ["PT-ARM", "PT-OLD", "PT-UNKNOWN"]); // a (Legacy) part, and one RAM's data doesn't have
 kit("KT-DRAFT", ["PT-ARM", "PT-BASE"]); // the kit's own product is a draft; every part is sold
 kit("KT-OLD", ["PT-ARM", "PT-BASE"], "Old Kit (Legacy)");
 for (let i = 1; i <= 6; i++) kit(`KT-ONE-${i}`, ["PT-ARM", "PT-BASE"]); // sold as one product
 
-const notLinked = new Set(["PT-NOTSOLD", "KT-PARTS", "KT-NESTED", "KT-MISSING", "KT-USESHIDDEN", "KT-USESDISC"]);
+const notLinked = new Set(["PT-NOTSOLD", "KT-PARTS", "KT-NESTED", "KT-MISSING", "KT-USESHIDDEN", "KT-USESDISC", "KT-ODD"]);
 const id = (sku: string) => products.findIndex((x) => x.variants[0].sku === sku) + 1;
 const gid = (sku: string) => `gid://shopify/ProductVariant/${id(sku)}`;
 const variants = products
@@ -102,9 +103,21 @@ describe("part-number search: kits and (Legacy) products (made-up data)", () => 
   test("a kit sold only as its parts can be bought: its parts and one cart line each, no Call us", async () => {
     expect(await one("KT-PARTS")).toEqual({
       sku: "KT-PARTS", title: "Title of KT-PARTS", kind: "kit", match: "exact", sold: true, variantId: null, soldAs: "parts", labels: [], callUs: false, usedIn: null,
-      lines: [{ sku: "PT-ARM", variantId: gid("PT-ARM") }, { sku: "PT-BASE", variantId: gid("PT-BASE") }],
-      parts: [{ sku: "PT-ARM", title: "Title of PT-ARM", roles: ["arm"] }, { sku: "PT-BASE", title: "Title of PT-BASE", roles: ["base"] }],
+      image: null, // it has no product of its own
+      lines: [{ sku: "PT-ARM", variantId: gid("PT-ARM"), handle: "h-PT-ARM" }, { sku: "PT-BASE", variantId: gid("PT-BASE"), handle: "h-PT-BASE" }],
+      parts: [{ sku: "PT-ARM", title: "Title of PT-ARM", roles: ["arm"], found: true }, { sku: "PT-BASE", title: "Title of PT-BASE", roles: ["base"], found: true }],
     });
+  });
+
+  test("the picture and address of each one's own product on the store; none when it can't be bought", async () => {
+    await local.db.prepare("UPDATE shopify_products SET image_url = 'https://cdn.example.test/kit.jpg' WHERE handle = 'h-KT-ONE-2'").run();
+    const own = await one("KT-ONE-2");
+    expect([own.image, own.lines]).toEqual(["https://cdn.example.test/kit.jpg", [{ sku: "KT-ONE-2", variantId: gid("KT-ONE-2"), handle: "h-KT-ONE-2" }]]);
+    for (const sku of ["PT-DISC", "PT-HIDDEN", "PT-NOTSOLD"]) expect((await one(sku)).lines, sku).toEqual([]);
+  });
+
+  test("a kit's part says whether a search finds it, so the page never links to 'no match'", async () => {
+    expect((await one("KT-ODD")).parts.map((p: any) => [p.sku, p.found])).toEqual([["PT-ARM", true], ["PT-OLD", false], ["PT-UNKNOWN", false]]);
   });
 
   test("a kit inside a kit is opened into loose parts; 'Special order' comes from any part", async () => {
@@ -158,7 +171,7 @@ describe("part-number search: kits and (Legacy) products (made-up data)", () => 
   });
 
   test("add to cart from search: a kit sold as parts gives every line with one _kit label; one sold out → nothing", async () => {
-    expect((await cart("KT-PARTS")).lines.map((l: any) => [l.sku, l.quantity, l.properties])).toEqual([["PT-ARM", 2, { _kit: "KT-PARTS" }], ["PT-BASE", 2, { _kit: "KT-PARTS" }]]);
+    expect((await cart("KT-PARTS")).lines.map((l: any) => [l.sku, l.quantity, l.properties])).toEqual([["PT-ARM", 2, { _kit: "KT-PARTS", _kit_id: expect.stringMatching(/^[0-9a-f]{8}$/) }], ["PT-BASE", 2, { _kit: "KT-PARTS", _kit_id: expect.stringMatching(/^[0-9a-f]{8}$/) }]]);
     expect((await cart("KT-ONE-2")).lines).toEqual([{ id: id("KT-ONE-2"), variantId: gid("KT-ONE-2"), sku: "KT-ONE-2", quantity: 2 }]);
     soldOut = gid("PT-BASE");
     expect(await cart("KT-PARTS")).toEqual({ ok: false, problems: [{ sku: "PT-BASE", reason: "PT-BASE is sold out." }], message: "PT-BASE is sold out. Nothing was added to your cart." });

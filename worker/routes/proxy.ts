@@ -186,7 +186,7 @@ proxyRoutes.post("/v1/builder/step", async (c) => {
   const [published, data] = await Promise.all([getPublishedFlow(db), getFactsData(db)]);
   const facts = data.facts[parsed.market];
   const step = nextStep({ flow: published.flow, path: parsed.path, facts, chosen: parsed.chosen, enabledPaths: data.settings.enabledPaths });
-  return c.json(await toShopperStep(db, step, facts, published.flow.settings.showCounts));
+  return c.json(await toShopperStep(db, step, facts, published.flow.settings.showCounts, data.settings.specialOrder === "hide"));
 });
 
 /**

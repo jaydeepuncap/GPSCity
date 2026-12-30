@@ -1,0 +1,559 @@
+{%- comment -%}
+  Mount Builder (Block 1): the full RAM Mount Builder, on its own page.
+  The start screen is written here: its text and pictures come from the settings
+  below. The questions are drawn by assets/ram-builder-steps.js from the app's
+  answers; that script and its files load only when a shopper starts.
+
+  Shoppers can read everything in this file: never put a secret in it.
+{%- endcomment -%}
+{%- liquid
+  assign phone = block.settings.phone | strip
+  assign phone_href = phone | remove: ' ' | remove: '-' | remove: '(' | remove: ')' | remove: '.'
+  assign phone_start = phone_href | slice: 0
+  if phone_start == '1' and phone_href.size == 11
+    assign phone_href = phone_href | prepend: '+'
+  endif
+  assign contact = block.settings.contact_link | default: pages.contact.url
+-%}
+<div
+  class="gcrb"
+  data-gcrb="builder"
+  data-proxy-path="{{ block.settings.proxy_path | escape }}"
+  data-country="{{ localization.country.iso_code | escape }}"
+  data-currency="{{ cart.currency.iso_code | escape }}"
+  data-language="{{ request.locale.iso_code | escape }}"
+  data-files="{{ 'ram-builder-pieces.js' | asset_url }} {{ 'ram-builder-pictures.js' | asset_url }} {{ 'ram-builder-prices.js' | asset_url }} {{ 'ram-builder-cart.js' | asset_url }} {{ 'ram-builder-results.js' | asset_url }} {{ 'ram-builder-search.js' | asset_url }} {{ 'ram-builder-share.js' | asset_url }} {{ 'ram-builder-steps.js' | asset_url }}"
+  {{ block.shopify_attributes }}
+>
+  {%- comment -%}
+    Our fixed words for the script. [step], [value] and [name] are filled in there.
+  {%- endcomment -%}
+  <script type="application/json" data-gcrb-words>
+    {
+      "back": {{ 'builder.back' | t | json }},
+      "restart": {{ 'builder.restart' | t | json }},
+      "progress": {{ 'builder.progress' | t | json }},
+      "next_step": {{ 'builder.next_step' | t: step: '[step]' | json }},
+      "edit_step": {{ 'builder.edit_step' | t: step: '[step]', value: '[value]' | json }},
+      "select": {{ 'builder.select' | t: name: '[name]' | json }},
+      "choose_first": {{ 'builder.choose_first' | t: name: '[name]' | json }},
+      "filter": {{ 'builder.filter' | t | json }},
+      "filter_name": {{ 'builder.filter_name' | t: name: '[name]' | json }},
+      "no_matches": {{ 'builder.no_matches' | t | json }},
+      "match_one": {{ 'builder.match_one' | t | json }},
+      "match_many": {{ 'builder.match_many' | t: count: '[count]' | json }},
+      "close": {{ 'builder.close' | t | json }},
+      "error_title": {{ 'builder.error_title' | t | json }},
+      "error_text": {{ 'builder.error_text' | t | json }},
+      "error_call": {{ 'builder.error_call' | t: phone: '[phone]' | json }},
+      "try_again": {{ 'builder.try_again' | t | json }},
+      "not_ready": {{ 'builder.not_ready' | t | json }},
+      "cancel": {{ 'builder.cancel' | t | json }},
+      "next": {{ 'builder.next' | t | json }},
+      "loading": {{ 'builder.loading' | t | json }},
+      "loading_list": {{ 'builder.loading_list' | t | json }},
+      "go_back": {{ 'builder.go_back' | t | json }},
+      "allow_drilling": {{ 'builder.allow_drilling' | t | json }},
+      "difference": {{ 'builder.difference' | t | json }},
+      "start_again": {{ 'builder.start_again' | t | json }},
+      "answers_changed": {{ 'builder.answers_changed' | t | json }},
+      "not_needed": {{ 'builder.not_needed' | t | json }},
+      "path_device": {{ 'builder.path_device' | t | json }},
+      "path_vehicle": {{ 'builder.path_vehicle' | t | json }},
+      "step_path": {{ 'builder.step_path' | t | json }},
+      "step_device": {{ 'builder.step_device' | t | json }},
+      "step_model": {{ 'builder.step_model' | t | json }},
+      "step_holder": {{ 'builder.step_holder' | t | json }},
+      "step_vehicle": {{ 'builder.step_vehicle' | t | json }},
+      "step_location": {{ 'builder.step_location' | t | json }},
+      "step_mounting": {{ 'builder.step_mounting' | t | json }},
+      "name_year": {{ 'builder.name_year' | t | json }},
+      "name_make": {{ 'builder.name_make' | t | json }},
+      "name_model": {{ 'builder.name_model' | t | json }},
+      "title_model": {{ 'builder.title_model' | t | json }},
+      "title_vehicle": {{ 'builder.title_vehicle' | t | json }},
+      "vehicle_missing": {{ 'builder.vehicle_missing' | t | json }},
+      "call": {{ 'builder.call' | t: phone: '[phone]' | json }},
+      "results_title": {{ 'builder.results_title' | t | json }},
+      "options": {{ 'builder.options' | t | json }},
+      "kit_reference": {{ 'builder.kit_reference' | t: sku: '[sku]' | json }},
+      "print": {{ 'builder.print' | t | json }},
+      "email": {{ 'builder.email' | t | json }},
+      "share": {{ 'builder.share' | t | json }},
+      "list_title": {{ 'builder.list_title' | t | json }},
+      "list_choices": {{ 'builder.list_choices' | t: choices: '[choices]' | json }},
+      "list_quantity": {{ 'builder.list_quantity' | t | json }},
+      "list_model": {{ 'builder.list_model' | t | json }},
+      "list_part": {{ 'builder.list_part' | t | json }},
+      "list_price": {{ 'builder.list_price' | t | json }},
+      "left_out": {{ 'builder.left_out' | t: skus: '[skus]' | json }},
+      "list_date": {{ 'builder.list_date' | t: date: '[date]' | json }},
+      "list_online": {{ 'builder.list_online' | t | json }},
+      "link_copied": {{ 'builder.link_copied' | t | json }},
+      "link_paste": {{ 'builder.link_paste' | t | json }},
+      "link_whole": {{ 'builder.link_whole' | t | json }},
+      "copy_link": {{ 'builder.copy_link' | t | json }},
+      "email_opening": {{ 'builder.email_opening' | t | json }},
+      "print_nothing": {{ 'builder.print_nothing' | t | json }},
+      "copy_list": {{ 'builder.copy_list' | t | json }},
+      "list_copied": {{ 'builder.list_copied' | t | json }},
+      "copy_text": {{ 'builder.copy_text' | t | json }},
+      "kit_gone": {{ 'builder.kit_gone' | t | json }},
+      "why_title": {{ 'builder.why_title' | t | json }},
+      "model": {{ 'builder.model' | t: sku: '[sku]' | json }},
+      "section_vehicle_base": {{ 'builder.section_vehicle_base' | t | json }},
+      "section_lower_pole": {{ 'builder.section_lower_pole' | t | json }},
+      "section_upper_pole_swing": {{ 'builder.section_upper_pole_swing' | t | json }},
+      "section_laptop_tray": {{ 'builder.section_laptop_tray' | t | json }},
+      "section_holder": {{ 'builder.section_holder' | t | json }},
+      "section_base": {{ 'builder.section_base' | t | json }},
+      "section_arm": {{ 'builder.section_arm' | t | json }},
+      "section_other": {{ 'builder.section_other' | t | json }},
+      "section_upper_pole": {{ 'builder.section_upper_pole' | t | json }},
+      "section_complete": {{ 'builder.section_complete' | t | json }},
+      "summary": {{ 'builder.summary' | t | json }},
+      "parts_label": {{ 'builder.parts_label' | t | json }},
+      "parts_one": {{ 'builder.parts_one' | t | json }},
+      "parts_many": {{ 'builder.parts_many' | t: count: '[count]' | json }},
+      "add_to_cart": {{ 'builder.add_to_cart' | t | json }},
+      "adding": {{ 'builder.adding' | t | json }},
+      "added": {{ 'builder.added' | t | json }},
+      "view_cart": {{ 'builder.view_cart' | t | json }},
+      "nothing_added": {{ 'builder.nothing_added' | t | json }},
+      "add_failed": {{ 'builder.add_failed' | t | json }},
+      "add_unsure": {{ 'builder.add_unsure' | t | json }},
+      "partial_title": {{ 'builder.partial_title' | t | json }},
+      "partial_text": {{ 'builder.partial_text' | t: skus: '[skus]' | json }},
+      "partial_kept": {{ 'builder.partial_kept' | t: skus: '[skus]' | json }},
+      "keep_rest": {{ 'builder.keep_rest' | t | json }},
+      "remove_rest": {{ 'builder.remove_rest' | t | json }},
+      "add_parts": {{ 'builder.add_parts' | t | json }},
+      "subtotal": {{ 'builder.subtotal' | t | json }},
+      "out_of_stock": {{ 'builder.out_of_stock' | t | json }},
+      "kit_out_of_stock": {{ 'builder.kit_out_of_stock' | t | json }},
+      "parts_out_of_stock": {{ 'builder.parts_out_of_stock' | t: skus: '[skus]' | json }},
+      "not_online": {{ 'builder.not_online' | t | json }},
+      "prices_failed": {{ 'builder.prices_failed' | t | json }},
+      "sold_separately": {{ 'builder.sold_separately' | t | json }},
+      "only_whole": {{ 'builder.only_whole' | t | json }},
+      "none_ticked": {{ 'builder.none_ticked' | t | json }},
+      "keep_it": {{ 'builder.keep_it' | t | json }},
+      "remove": {{ 'builder.remove' | t | json }},
+      "cant_find": {{ 'builder.cant_find' | t | json }},
+      "contact_us": {{ 'builder.contact_us' | t | json }},
+      "part_number": {{ 'builder.part_number' | t | json }},
+      "search": {{ 'builder.search' | t | json }},
+      "part_too_short": {{ 'builder.part_too_short' | t | json }},
+      "search_title": {{ 'builder.search_title' | t: part: '[part]' | json }},
+      "search_none": {{ 'builder.search_none' | t: part: '[part]' | json }},
+      "search_none_text": {{ 'builder.search_none_text' | t | json }},
+      "search_none_call": {{ 'builder.search_none_call' | t: phone: '[phone]' | json }},
+      "search_note": {{ 'builder.search_note' | t | json }},
+      "search_device": {{ 'builder.search_device' | t | json }},
+      "searching": {{ 'builder.searching' | t | json }},
+      "found_one": {{ 'builder.found_one' | t | json }},
+      "found_many": {{ 'builder.found_many' | t: count: '[count]' | json }},
+      "found_more": {{ 'builder.found_more' | t: count: '[count]' | json }},
+      "kind_kit": {{ 'builder.kind_kit' | t | json }},
+      "kind_part": {{ 'builder.kind_part' | t | json }},
+      "sold_as_parts": {{ 'builder.sold_as_parts' | t: count: '[count]' | json }},
+      "in_kit": {{ 'builder.in_kit' | t: count: '[count]' | json }},
+      "in_kits_one": {{ 'builder.in_kits_one' | t | json }},
+      "in_kits": {{ 'builder.in_kits' | t: count: '[count]' | json }},
+      "in_kits_more": {{ 'builder.in_kits_more' | t: count: '[count]' | json }},
+      "add_one": {{ 'builder.add_one' | t | json }},
+      "not_sold_online": {{ 'builder.not_sold_online' | t | json }},
+      "we_help": {{ 'builder.we_help' | t: phone: '[phone]' | json }},
+      "call_us": {{ 'builder.call_us' | t | json }},
+      "no_kit_title": {{ 'builder.no_kit_title' | t | json }},
+      "no_kit_text": {{ 'builder.no_kit_text' | t | json }},
+      "no_kit_call": {{ 'builder.no_kit_call' | t: phone: '[phone]' | json }}
+    }
+  </script>
+  {%- comment -%} The start cards, in case the app has that path switched on. {%- endcomment -%}
+  <script type="application/json" data-gcrb-start>
+    {
+      "shop": {{ shop.name | json }},
+      "phone": {{ phone | json }},
+      "phoneHref": {{ phone_href | prepend: 'tel:' | json }},
+      "contact": {{ contact | json }},
+      "sections": {
+        "vehicle_base": {{ block.settings.section_vehicle_base | json }},
+        "lower_pole": {{ block.settings.section_lower_pole | json }},
+        "upper_pole_swing": {{ block.settings.section_upper_pole_swing | json }},
+        "upper_pole": {{ block.settings.section_upper_pole | json }},
+        "laptop_tray": {{ block.settings.section_laptop_tray | json }},
+        "holder": {{ block.settings.section_holder | json }},
+        "base": {{ block.settings.section_base | json }},
+        "arm": {{ block.settings.section_arm | json }},
+        "other": {{ block.settings.section_other | json }}
+      },
+      "texts": {
+        "restartTitle": {{ block.settings.restart_title | json }},
+        "restartText": {{ block.settings.restart_text | json }},
+        "removeTitle": {{ block.settings.remove_title | json }},
+        "removeText": {{ block.settings.remove_text | json }},
+        "drillTitle": {{ block.settings.drill_title | json }},
+        "drillText": {{ block.settings.drill_text | json }},
+        "drillTip": {{ block.settings.drill_tip | json }}
+      },
+      "paths": [
+        {
+          "id": "device",
+          "title": {{ block.settings.start_device_title | json }},
+          "description": {{ block.settings.start_device_text | json }},
+          "image": {% if block.settings.start_device_image != blank %}{{ block.settings.start_device_image | image_url: width: 480 | json }}{% else %}null{% endif %},
+          "focus": {{ block.settings.start_device_image.presentation.focal_point | append: '' | json }}
+        },
+        {
+          "id": "vehicle",
+          "title": {{ block.settings.start_vehicle_title | json }},
+          "description": {{ block.settings.start_vehicle_text | json }},
+          "image": {% if block.settings.start_vehicle_image != blank %}{{ block.settings.start_vehicle_image | image_url: width: 480 | json }}{% else %}null{% endif %},
+          "focus": {{ block.settings.start_vehicle_image.presentation.focal_point | append: '' | json }}
+        }
+      ]
+    }
+  </script>
+  <div class="gcrb__content">
+    <p class="gcrb__notice" id="gcrb-notice-{{ block.id }}" role="status" hidden data-gcrb-notice></p>
+    {%- if block.settings.start_heading != blank or block.settings.start_text != blank -%}
+      <div class="gcrb__intro">
+        {%- if block.settings.start_heading != blank -%}
+          <h1 class="gcrb__title gcrb__title--start">{{ block.settings.start_heading | escape }}</h1>
+        {%- endif -%}
+        {%- if block.settings.start_text != blank -%}
+          <p class="gcrb__text">{{ block.settings.start_text | escape }}</p>
+        {%- endif -%}
+      </div>
+    {%- endif -%}
+
+    <div class="gcrb__start">
+      <div class="gcrb__start-part" data-gcrb-paths>
+        {%- if block.settings.start_cards_heading != blank -%}
+          <h2 class="gcrb__subtitle">{{ block.settings.start_cards_heading | escape }}</h2>
+        {%- endif -%}
+        <div class="gcrb__start-cards" data-gcrb-cards></div>
+      </div>
+
+      <div class="gcrb__start-part" data-gcrb-parts>
+        {%- if block.settings.part_heading != blank -%}
+          <h2 class="gcrb__subtitle">{{ block.settings.part_heading | escape }}</h2>
+        {%- endif -%}
+        <form class="gcrb__part" role="search" data-gcrb-part>
+          {%- if block.settings.part_title != blank or block.settings.part_text != blank -%}
+            <div class="gcrb__part-words">
+              {%- if block.settings.part_title != blank -%}
+                <label class="gcrb__part-title" for="gcrb-part-{{ block.id }}">{{ block.settings.part_title | escape }}</label>
+              {%- endif -%}
+              {%- if block.settings.part_text != blank -%}
+                <p class="gcrb__part-text" id="gcrb-part-hint-{{ block.id }}">{{ block.settings.part_text | escape }}</p>
+              {%- endif -%}
+            </div>
+          {%- endif -%}
+          <div class="gcrb__part-field">
+            <input
+              class="gcrb__part-input"
+              id="gcrb-part-{{ block.id }}"
+              type="text"
+              name="part"
+              maxlength="60"
+              placeholder="{{ block.settings.part_placeholder | escape }}"
+              {% if block.settings.part_title == blank %}aria-label="{{ 'builder.part_number' | t | escape_once }}"{% endif %}
+              {% if block.settings.part_text != blank %}aria-describedby="gcrb-part-hint-{{ block.id }}"{% endif %}
+              autocomplete="off"
+              autocapitalize="characters"
+              autocorrect="off"
+              spellcheck="false"
+              enterkeyhint="search"
+            >
+            <button class="gcrb__part-button" type="submit" aria-label="{{ 'builder.search' | t | escape_once }}"></button>
+          </div>
+        </form>
+      </div>
+      <p class="gcrb__text" id="gcrb-note-{{ block.id }}" role="status" data-gcrb-note></p>
+    </div>
+
+    {%- capture phone_link -%}
+      <a class="gcrb__link" href="tel:{{ phone_href | escape }}">{{ 'builder.call' | t: phone: phone | escape_once }}</a>
+    {%- endcapture -%}
+    {%- assign start_help = block.settings.start_help | escape -%}
+    {%- assign question_help = block.settings.question_help | escape -%}
+    {%- comment -%} Without a phone number, a line that asks to call is left out. {%- endcomment -%}
+    {%- unless start_help == blank or start_help contains '[phone]' and phone == blank -%}
+      <p class="gcrb__help">{{ start_help | replace: '[phone]', phone_link }}</p>
+    {%- endunless -%}
+    <template data-gcrb-help>
+      {%- unless question_help == blank or question_help contains '[phone]' and phone == blank -%}
+        <p class="gcrb__help">{{ question_help | replace: '[phone]', phone_link }}</p>
+      {%- endunless -%}
+    </template>
+
+    {%- comment -%} Staff only: shown in the theme editor, never to shoppers. {%- endcomment -%}
+    {%- if request.design_mode -%}
+      <p
+        class="gcrb__editor-note"
+        role="status"
+        data-gcrb-status
+        data-text-ok="{{ 'editor.connected' | t | escape_once }}"
+        data-text-fail="{{ 'editor.not_connected' | t | escape_once }}"
+      >
+        {{- 'editor.checking' | t -}}
+      </p>
+    {%- endif -%}
+
+    <noscript>
+      <p class="gcrb__text">{% if phone != blank %}{{ 'builder.no_script' | t: phone: phone | escape_once }}{% else %}{{ 'builder.no_script_no_phone' | t | escape_once }}{% endif %}</p>
+    </noscript>
+  </div>
+</div>
+
+{% schema %}
+{
+  "name": "Mount Builder",
+  "target": "content",
+  "class": "gcrb-block",
+  "stylesheet": "ram-builder.css",
+  "javascript": "ram-builder.js",
+  "enabled_on": {
+    "templates": ["page"]
+  },
+  "settings": [
+    {
+      "type": "header",
+      "content": "Start screen"
+    },
+    {
+      "type": "text",
+      "id": "start_heading",
+      "label": "Heading",
+      "default": "Build your own RAM® mount kit"
+    },
+    {
+      "type": "text",
+      "id": "start_text",
+      "label": "Text under the heading",
+      "default": "Choose how you’d like to start building your solution."
+    },
+    {
+      "type": "text",
+      "id": "start_cards_heading",
+      "label": "Heading above the cards",
+      "default": "Shop by Category"
+    },
+    {
+      "type": "text",
+      "id": "start_device_title",
+      "label": "Device card: title",
+      "default": "Shop by Device",
+      "info": "Shoppers see a card only while its path is switched on in the RAM Builder app."
+    },
+    {
+      "type": "text",
+      "id": "start_device_text",
+      "label": "Device card: description",
+      "default": "Start with the device you want to mount."
+    },
+    {
+      "type": "image_picker",
+      "id": "start_device_image",
+      "label": "Device card: picture",
+      "info": "Best size: 480 x 220 pixels or larger. The edges may be cut off to fit."
+    },
+    {
+      "type": "text",
+      "id": "start_vehicle_title",
+      "label": "Vehicle card: title",
+      "default": "Shop by Vehicle"
+    },
+    {
+      "type": "text",
+      "id": "start_vehicle_text",
+      "label": "Vehicle card: description",
+      "default": "Start with your vehicle and find compatible mounting options."
+    },
+    {
+      "type": "image_picker",
+      "id": "start_vehicle_image",
+      "label": "Vehicle card: picture",
+      "info": "Best size: 480 x 220 pixels or larger. The edges may be cut off to fit."
+    },
+    {
+      "type": "header",
+      "content": "Part-number box"
+    },
+    {
+      "type": "text",
+      "id": "part_heading",
+      "label": "Heading",
+      "default": "or by Part Number"
+    },
+    {
+      "type": "text",
+      "id": "part_title",
+      "label": "Title",
+      "default": "Know your RAM® part number?"
+    },
+    {
+      "type": "text",
+      "id": "part_text",
+      "label": "Example",
+      "default": "Search by part number (e.g., RAM-B-166U)"
+    },
+    {
+      "type": "text",
+      "id": "part_placeholder",
+      "label": "Text inside the box",
+      "default": "Enter part number"
+    },
+    {
+      "type": "header",
+      "content": "Help"
+    },
+    {
+      "type": "text",
+      "id": "phone",
+      "label": "Phone number",
+      "default": "1-866-477-2489",
+      "info": "Only the number, without an extension."
+    },
+    {
+      "type": "text",
+      "id": "start_help",
+      "label": "Help line",
+      "default": "Not sure where to start? [phone] and we'll help you build the right kit.",
+      "info": "[phone] becomes a link, for example: Call 1-866-477-2489."
+    },
+    {
+      "type": "text",
+      "id": "question_help",
+      "label": "Help line under the questions",
+      "default": "Can't find your device? [phone] and we'll find the right mount.",
+      "info": "[phone] becomes a link, for example: Call 1-866-477-2489."
+    },
+    {
+      "type": "header",
+      "content": "Results screen",
+      "info": "The line under each part of the kit. Leave one empty for no line."
+    },
+    {
+      "type": "text",
+      "id": "section_vehicle_base",
+      "label": "Vehicle Base",
+      "default": "Provides a secure attachment point in your vehicle."
+    },
+    {
+      "type": "text",
+      "id": "section_lower_pole",
+      "label": "Lower Pole",
+      "default": "Connects to the base to establish the vertical height of your mount."
+    },
+    {
+      "type": "text",
+      "id": "section_upper_pole_swing",
+      "label": "Upper Pole with Swing Arms",
+      "default": "Connects the lower pole and tray while allowing you to adjust the reach and viewing angle."
+    },
+    {
+      "type": "text",
+      "id": "section_upper_pole",
+      "label": "Upper Pole (without swing arms)",
+      "default": "Connects the lower pole and tray."
+    },
+    {
+      "type": "text",
+      "id": "section_laptop_tray",
+      "label": "Laptop Tray",
+      "default": "Securely holds your device while allowing easy access."
+    },
+    {
+      "type": "text",
+      "id": "section_holder",
+      "label": "Device Holder",
+      "default": "Securely holds your device while allowing easy access."
+    },
+    {
+      "type": "text",
+      "id": "section_base",
+      "label": "Mounting Base",
+      "default": "Provides a secure attachment point on your location."
+    },
+    {
+      "type": "text",
+      "id": "section_arm",
+      "label": "Mounting Arm",
+      "default": "Connects the holder and base while allowing you to adjust the viewing angle."
+    },
+    {
+      "type": "text",
+      "id": "section_other",
+      "label": "Other parts",
+      "default": "Also included in this kit."
+    },
+    {
+      "type": "url",
+      "id": "contact_link",
+      "label": "Contact us: page",
+      "info": "Leave empty to use the store's page \"contact\". Without that page, shoppers see the phone number."
+    },
+    {
+      "type": "header",
+      "content": "Pop-ups and notes"
+    },
+    {
+      "type": "text",
+      "id": "restart_title",
+      "label": "Restart: title",
+      "default": "Restart?"
+    },
+    {
+      "type": "text",
+      "id": "restart_text",
+      "label": "Restart: text",
+      "default": "Your selections will be cleared."
+    },
+    {
+      "type": "text",
+      "id": "remove_title",
+      "label": "Unticking a part: title",
+      "default": "Remove from kit?"
+    },
+    {
+      "type": "textarea",
+      "id": "remove_text",
+      "label": "Unticking a part: text",
+      "default": "Your kit won't mount without this component. Keep it, or choose one you already own."
+    },
+    {
+      "type": "text",
+      "id": "drill_title",
+      "label": "No drilling isn’t possible: title",
+      "default": "No drill-free options available for selected location"
+    },
+    {
+      "type": "textarea",
+      "id": "drill_text",
+      "label": "No drilling isn’t possible: text",
+      "default": "We don't have a no-drill mounting solution for this specific selection. You can switch to drilling-required options to view all available mounts."
+    },
+    {
+      "type": "textarea",
+      "id": "drill_tip",
+      "label": "Drilling or not: the difference",
+      "default": "No-drill mounts go on without making holes. Other mounts are screwed in place, so holes may be needed.",
+      "info": "Shown at the \"?\" on the \"Not sure\" card. Leave empty for no \"?\"."
+    },
+    {
+      "type": "header",
+      "content": "Connection"
+    },
+    {
+      "type": "text",
+      "id": "proxy_path",
+      "label": "App address",
+      "default": "/apps/ram-builder",
+      "info": "Change this only if the app proxy address was changed in Shopify."
+    }
+  ]
+}
+{% endschema %}

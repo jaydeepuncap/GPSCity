@@ -1,4 +1,4 @@
-# Developer handover: RAM Mount Builder (admin + back end)
+# Developer handover: RAM Mount Builder
 
 For the developer who sets up and runs the app. Work through the steps **in
 order**: each one has a "Done when" line, so you can tell it worked before you
@@ -9,8 +9,10 @@ Shopify Admin API version: **2026-10**. App Home (admin screens): web components
 **v2.0**. Branch: `claude/nice-johnson-75o1lz`. Nothing goes to `main` (which
 deploys **production**) without Uncap's sign-off.
 
-What exists today: the admin screens and the back end. **The storefront (what
-shoppers see) is not built yet**; it is a later, separate step.
+What exists today: the admin screens, the back end, and the storefront screens as
+a theme app extension (`extensions/ram-builder`), tried only on the development
+store in an unpublished theme. Notes for staff, with what is still to do before
+launch: [`storefront-builder-staff.md`](storefront-builder-staff.md).
 
 ---
 
@@ -379,8 +381,8 @@ cart check within a minute, not at once (each Worker copy keeps data for 60
 seconds).
 
 **Not built (OUT OF SCOPE, each needs Uncap's approval first)**
-- The storefront screens (theme code). The app's storefront door
-  (`/apps/ram-builder/v1/…`) gives them everything they need; see below.
+- On the storefront: Add-ons, "See other options", "Included" hardware, quantities
+  other than 1, saving a kit.
 - **Saved kits (P12, skipped by Uncap's decision).** The app stores no
   customer data, so the privacy webhooks only record the request, and no
   `read_customers` access is asked for. If saved kits are wanted later, they
@@ -399,9 +401,30 @@ seconds).
 - Question flow wording in other languages (English only today).
 - Product images.
 
-**For whoever builds the storefront screens later (theme code, out of scope here)**
-The app gives the screens everything through `/apps/ram-builder/v1/…` (see the
-README, "Storefront door"). Adding to the cart:
+**The storefront screens (`extensions/ram-builder`)**
+Two app blocks: `blocks/mount-builder.liquid` and `blocks/builder-shortcuts.liquid`.
+Plain JavaScript, no build step, no outside files. `ram-builder.js` draws the start
+screen and loads the other files only when they are needed. Every class starts with
+`gcrb`, so our styles and the theme's stay apart. All fixed words are in
+`locales/en.default.json`.
+- **Publishing:** `shopify app dev` puts changes on the dev store; `shopify app deploy`
+  releases them, together with the app's settings. Deploy the Worker first: the
+  screens use what it answers.
+- **Addresses:** the answers are in the page address (`?path=…&device=…`), so refresh,
+  Back and shared links work. Every change of the address goes through `write()` in
+  `ram-builder-steps.js`; a direct `history.pushState` would make a `#` link
+  redraw the screen.
+- **Limits:** Shopify allows 10,000 bytes (compressed) of JavaScript and six headers
+  or paragraphs in a block's settings before it complains. `scripts/storefront-extension.test.ts`
+  checks this, the words, the class names and the files. `shopify theme check` reports
+  `ram-builder.js` as too large because it counts the uncompressed size.
+- **No automatic tests in a browser:** clicks, focus and Back are checked by hand
+  (`docs/dev-store-checks.md`, A.8d–A.8q).
+- **Known:** two tests in `scripts/import-file.test.ts` fail on Windows only; they
+  have nothing to do with the storefront.
+
+The screens get everything through `/apps/ram-builder/v1/…` (see the README,
+"Storefront door"). How they add to the cart, and what anything else that adds must do:
 1. Just before adding, call `POST /v1/cart/check` with the kit (or swap, or
    part). Add **only** the `lines` it returns, and only when `"ok": true`.
    Otherwise show its `message` (it names each problem; nothing is added).
@@ -410,9 +433,14 @@ README, "Storefront door"). Adding to the cart:
    properties }]`), as Shopify's Cart API describes
    (https://shopify.dev/docs/api/ajax/reference/cart). Shopify's docs say that
    when stock runs short it adds **only what's available** and answers 422; on
-   a 422, read the cart and remove that kit's lines (same `_kit` value) so no
-   partial kit is left, then show the message.
-3. The `_kit` property is "private": hidden at checkout, shown on the order in
+   a 422, read the cart and look for that kit's lines (same `_kit_id` value). If
+   some are there, never leave them silently: remove them, or ask the shopper.
+   A single line has no `_kit_id`: compare that variant's quantity before and
+   after instead, and never match on a missing id. Then show the message. Our
+   own block does this for kits, always one at a time, and asks the shopper
+   (`extensions/ram-builder/assets/ram-builder-cart.js`).
+3. The `_kit` property (which kit) and `_kit_id` (new for every kit added, only
+   when it has several lines) are "private": hidden at checkout, shown on the order in
    the Shopify admin. The theme's own cart page must hide properties starting
    with "_" (Shopify's docs: "you must modify the theme's codebase").
 4. Prices always come from Shopify on the storefront; the app never sends one.

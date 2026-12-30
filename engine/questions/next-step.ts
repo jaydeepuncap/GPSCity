@@ -10,6 +10,20 @@
 //     possible (and still show it in the breadcrumb).
 //  5. Stop when the list ends, or when few enough kits are left (setting).
 //
+// Two additions (approved by Nil, 29 Dec 2026):
+//  - Drilling is always asked while at least one kit left may need it, even
+//    when rule 5 would stop. It always offers "No drilling", "Drilling is OK"
+//    and "Not sure"; "No drilling" can then have 0 kits, and choosing it is refused.
+//  - Laptop on the Device path: RAM lists no laptop makes or models, only the
+//    vehicles its laptop kits fit, so Laptop is followed by the vehicle's year,
+//    make and model (worded as on the Vehicle path), or "Skip selection".
+//
+// Two rules for vehicles (approved by Nil, 29 Dec 2026):
+//  - The vehicle's model is always asked, even with few kits left or only one
+//    model in RAM's data: "the only model we have" isn't "your model".
+//  - Vehicle path: Exact spot offers only spots of the shopper's own kind of
+//    vehicle. RAM also lists a truck kit under Boat and Aircraft spots.
+//
 // Nothing is stored: the shopper's own answers come in with every request, so
 // a refresh or a shared link rebuilds the same screen. Automatic answers are
 // worked out again each time, so "Go Back" (drop the last answer the shopper
@@ -18,7 +32,7 @@
 
 import { FACTS, type FactId, type FlowPath, type FlowQuestion, type QuestionFlow } from "./flow";
 import type { ComponentFacts, FactsList, KitFacts, KitDevice } from "./facts";
-import type { Answers } from "../types";
+import type { Answers, VehicleFit } from "../types";
 
 /* ---------------- Input and output ---------------- */
 
@@ -107,8 +121,14 @@ export type StepResult = QuestionStep | ResultsStep | ErrorStep;
 
 export const NOT_SURE = "not-sure";
 export const NO_TYPE = "no-type";
+/** RAM's device types that lead to the vehicle on the Device path (canonical). */
+const VIA_VEHICLE_TYPES = ["laptop"];
+const NOT_SURE_DRILLING = "Not sure: show both, and explain the difference";
+const SKIP_VEHICLE = "Skip selection";
 export const MAX_ANSWERS = 30;
 const MAX_YEAR_SPAN = 100;
+/** The place RAM lists the spots of each kind of vehicle under (canonical). */
+const VEHICLE_AREA: Record<VehicleFit["kind"], string> = { car_truck: "car & truck", motorcycle: "motorcycle" };
 
 /* ---------------- Small helpers ---------------- */
 
@@ -153,9 +173,11 @@ const isKit = (i: Item): i is KitFacts => "devices" in i;
 interface State {
   /** Device path: the device filters chosen so far (canonical) */
   dev: { type?: string; make?: string; model?: string; withCase?: boolean };
-  /** Vehicle path: a device type answer, in the Builder's "device type only" sense */
+  /** Vehicle path, and Laptop on the Device path: a device type answer, in the Builder's "device type only" sense */
   vehicleDeviceType?: string;
   vehicle: { year?: number; make?: string; model?: string };
+  /** "Skip selection" for the vehicle: only kits RAM ties to no vehicle */
+  anyVehicle?: boolean;
   area?: string;
   spot?: { area: string; spot: string };
   noDrilling?: boolean;
@@ -168,6 +190,13 @@ interface Ctx {
   facts: FactsList;
   /** Device path (Type > Make > Model): device type comes from the device list */
   deviceMode: boolean;
+  /** Device path: device types that lead to the vehicle instead of a make and model */
+  viaVehicle: Set<string>;
+  /** Vehicle path: only spots of the shopper's own kind of vehicle */
+  ownSpots: boolean;
+  /** The path's questions, with the vehicle's added on the Device path (asked only after such a type) */
+  questions: FlowQuestion[];
+  added: Set<FlowQuestion>;
   groupOf: Map<string, string>;
   /** "Same as" spellings per question fact (canonical from → to) */
   same: Map<FactId, Map<string, string>>;
@@ -220,6 +249,7 @@ function prepDevices(kit: KitFacts, ctx: Ctx): PrepDevice[] {
 
 /** The devices of a kit that match the device answers so far (optionally ignoring one of them). */
 function matchingDevices(kit: KitFacts, st: State, ctx: Ctx, ignore?: keyof State["dev"]): PrepDevice[] {
+  if (ctx.deviceMode && st.vehicleDeviceType !== undefined) return []; // e.g. Laptop: no makes or models
   const { type, make, model, withCase } = st.dev;
   return prepDevices(kit, ctx).filter((p) => {
     if (type !== undefined && ignore !== "type" && !p.types.includes(type)) return false;
@@ -291,6 +321,7 @@ function matches(item: Item, st: State, ctx: Ctx): boolean {
   if (st.vehicleDeviceType !== undefined) {
     if (!typeKeys(k.deviceTypes, ctx, sameAsFor(ctx, "device.type")).includes(st.vehicleDeviceType)) return false;
   }
+  if (st.anyVehicle && k.vehicles.length) return false;
   if (st.vehicle.year !== undefined || st.vehicle.make !== undefined || st.vehicle.model !== undefined) {
     if (!prepVehicles(k).some((p) => vehicleOk(p, st))) return false;
   }
@@ -320,8 +351,8 @@ interface Value {
   area?: string;
 }
 
-/** The answers one item gives to a question, given the answers so far. */
-function valuesOf(fact: FactId, item: Item, st: State, ctx: Ctx): Value[] {
+/** The answers one item gives to a question, given the answers so far. `vehicleKnown`: only spots of its own kind of vehicle. */
+function valuesOf(fact: FactId, item: Item, st: State, ctx: Ctx, vehicleKnown = st.vehicle.year !== undefined): Value[] {
   const out: Value[] = [];
   if (!isKit(item)) {
     if (fact === "component.group") {
@@ -346,6 +377,10 @@ function valuesOf(fact: FactId, item: Item, st: State, ctx: Ctx): Value[] {
         for (const { d } of matchingDevices(k, st, ctx, "type")) {
           if (d.types.length) for (const t of d.types) out.push({ key: canon(mapped(t, same)), staffKey: mapped(t, same), display: mapped(t, same) });
           else if (typeKeys([], ctx, same).length) out.push({ key: NO_VALUE_KEY, staffKey: NO_VALUE_KEY, display: "" });
+        }
+        for (const t of k.deviceTypes) {
+          const v = mapped(t, same);
+          if (ctx.viaVehicle.has(canon(v))) out.push({ key: canon(v), staffKey: v, display: v });
         }
       } else {
         if (k.deviceTypes.length) for (const t of k.deviceTypes) out.push({ key: canon(mapped(t, same)), staffKey: mapped(t, same), display: mapped(t, same) });
@@ -379,8 +414,10 @@ function valuesOf(fact: FactId, item: Item, st: State, ctx: Ctx): Value[] {
     case "location.spot": {
       const areaSame = sameAsFor(ctx, "location.area");
       const same = sameAsFor(ctx, fact);
+      const own = ctx.ownSpots && vehicleKnown ? new Set(vehicleEntries(k, st).map((v) => VEHICLE_AREA[v.kind])) : null;
       for (const l of k.locations) {
         if (!l.spot || !l.spot.trim()) continue;
+        if (own && !own.has(canon(l.area))) continue;
         const a = mapped(l.area, areaSame).trim();
         if (st.area !== undefined && canon(a) !== st.area) continue;
         const s = mapped(l.spot, same).trim();
@@ -531,15 +568,30 @@ function buildOptions(q: FlowQuestion, items: Item[], st: State, ctx: Ctx): Buil
   }
 
   const visible = all.filter((o) => !(o.key === NO_VALUE_KEY ? false : inList(q.answers.hidden, o.staffKey)));
+  // Drilling: "no" is always offered, with 0 kits when there are none (staff's order applies to it too).
+  const asksDrilling = fact === "drilling" && !ctx.added.has(q) && drillingMatters(items);
+  if (asksDrilling && !all.some((o) => o.key === "no") && !inList(q.answers.hidden, "no")) {
+    visible.push({ id: "no", key: "no", staffKey: "no", label: staffLabel(q, "no") ?? FACTS.drilling.fixedValues!.no, kits: 0, items: [] });
+  }
   sortOptions(q, visible);
 
   let notSure: BuiltOption | null = null;
-  if (q.notSure && all.length) {
+  if (ctx.added.has(q)) {
+    const free = q.uses === "vehicle.year" ? items.filter((it) => isKit(it) && !it.vehicles.length) : [];
+    if (free.length) notSure = { id: NOT_SURE, key: NOT_SURE, staffKey: NOT_SURE, label: SKIP_VEHICLE, kits: free.length, items: free, notSure: true };
+  } else if (asksDrilling) {
+    // As designed, unless staff pinned an order: "No drilling" first.
+    if (!q.answers.pinned.length) visible.sort((a, b) => byText(a.key, b.key));
+    notSure = { id: NOT_SURE, key: NOT_SURE, staffKey: NOT_SURE, label: (q.notSure && q.notSureLabel?.en) || NOT_SURE_DRILLING, kits: items.length, items, notSure: true };
+  } else if (q.notSure && all.length) {
     const most = visible.reduce((m, o) => Math.max(m, o.kits), 0);
     if (items.length > most) notSure = { id: NOT_SURE, key: NOT_SURE, staffKey: NOT_SURE, label: q.notSureLabel?.en ?? "Not sure / show all", kits: items.length, items, notSure: true };
   }
   return { anyValue: all.length > 0, options: visible, notSure };
 }
+
+/** Some kit left needs drilling, or RAM doesn't say: the shopper must be asked. */
+const drillingMatters = (items: Item[]) => items.some((it) => isKit(it) && !it.noDrilling);
 
 function sortOptions(q: FlowQuestion, options: BuiltOption[]) {
   const pins = q.answers.pinned.map(canon);
@@ -573,10 +625,13 @@ const CHAIN_FACTS = new Set<FactId>(["device.type", "device.make", "device.model
 
 function apply(st: State, fact: FactId, opt: { key: string; notSure?: boolean }, ctx: Ctx): State {
   const next: State = { ...st, dev: { ...st.dev }, vehicle: { ...st.vehicle }, component: { ...st.component } };
-  if (opt.notSure) return next;
+  if (opt.notSure) {
+    if (fact === "vehicle.year" && ctx.deviceMode) next.anyVehicle = true;
+    return next;
+  }
   switch (fact) {
     case "device.type":
-      if (ctx.deviceMode) next.dev.type = opt.key;
+      if (ctx.deviceMode && !ctx.viaVehicle.has(opt.key)) next.dev.type = opt.key;
       else next.vehicleDeviceType = opt.key;
       break;
     case "device.make":
@@ -655,14 +710,40 @@ function toBuilderAnswers(st: State, items: Item[], ctx: Ctx): Answers[] {
 
 const err = (code: ErrorCode, message: string, screen: QuestionStep | ResultsStep | null = null): ErrorStep => ({ status: "error", code, message, screen });
 
+const listedTypesCache = new WeakMap<FactsList, Set<string>>();
+/** Every device type RAM lists a make and model for. */
+function listedTypes(facts: FactsList): Set<string> {
+  let out = listedTypesCache.get(facts);
+  if (!out) listedTypesCache.set(facts, (out = new Set(facts.kits.flatMap((k) => k.devices.flatMap((d) => d.types.map(canon))))));
+  return out;
+}
+
+const VEHICLE_FACTS: FactId[] = ["vehicle.year", "vehicle.make", "vehicle.model"];
+
+/** The vehicle's questions for the Device path, worded as on the Vehicle path. */
+function vehicleQuestions(flow: QuestionFlow, path: FlowPath): FlowQuestion[] {
+  if (path.questions.some((q) => VEHICLE_FACTS.includes(q.uses))) return [];
+  const from = flow.paths.find((p) => VEHICLE_FACTS.every((f) => p.questions.some((q) => q.uses === f)));
+  if (!from) return [];
+  // Never picked for the shopper: "the only model we have" isn't "your model".
+  return VEHICLE_FACTS.map((f) => ({ ...from.questions.find((q) => q.uses === f)!, id: f.replace(".", "_"), shown: true, autoSelect: false, notSure: false }));
+}
+
 function makeCtx(flow: QuestionFlow, path: FlowPath, facts: FactsList): Ctx {
   const groupOf = new Map<string, string>();
   for (const g of flow.componentGroups) for (const l of g.ramLabels) groupOf.set(l, g.id);
+  const deviceMode = path.questions.some((q) => q.uses === "device.make");
+  const added = deviceMode ? vehicleQuestions(flow, path) : [];
+  const afterDevice = path.questions.reduce((at, q, i) => (q.uses.startsWith("device.") ? i + 1 : at), 0);
   const ctx: Ctx = {
     flow,
     path,
     facts,
-    deviceMode: path.questions.some((q) => q.uses === "device.make"),
+    deviceMode,
+    ownSpots: !deviceMode && path.questions.some((q) => q.uses === "vehicle.year"),
+    viaVehicle: new Set(added.length ? VIA_VEHICLE_TYPES.filter((t) => !listedTypes(facts).has(t)) : []),
+    questions: [...path.questions.slice(0, afterDevice), ...added, ...path.questions.slice(afterDevice)],
+    added: new Set(added),
     groupOf,
     same: new Map(
       path.questions.map((q) => [q.uses, new Map(Object.entries(q.answers.sameAs ?? {}).map(([from, to]) => [canon(from), to]))] as const),
@@ -728,7 +809,7 @@ export function allAnswers(
   };
   for (const it of items) {
     const keys: string[] = [];
-    for (const v of valuesOf(fact, it, empty, ctx)) {
+    for (const v of valuesOf(fact, it, empty, ctx, true)) {
       if (keys.includes(v.key)) continue;
       keys.push(v.key);
       const g = groups.get(v.key) ?? { v, items: [], displays: [], context: new Set<string>() };
@@ -812,13 +893,15 @@ export function nextStep(input: StepInput): StepResult {
     return s.status === "error" ? null : s;
   };
 
-  const pathIds = new Set(path.questions.map((q) => q.id));
+  const pathIds = new Set(ctx.questions.map((q) => q.id));
   for (const c of input.chosen) {
     if (typeof c?.question !== "string" || typeof c?.option !== "string") return err("invalid_answer", "An answer isn't in the right format.");
     if (!pathIds.has(c.question)) return err("unknown_question", `"${c.question}" isn't a question on the ${path.label.en} path.`);
   }
 
-  const questions = path.questions;
+  const questions = ctx.questions;
+  /** The questions still to come, for the trail (the added vehicle ones only when they apply). */
+  const rest = (from: number) => questions.slice(from).filter((q) => applies(q, st, ctx));
   let qi = 0;
   for (;;) {
     const a = advance(questions, qi, items, st, ctx, stopAt);
@@ -836,8 +919,8 @@ export function nextStep(input: StepInput): StepResult {
 
     if (a.kind === "stop") {
       // Rule 5: stop early.
-      for (const rest of questions.slice(a.qi)) {
-        trail.push({ question: rest.id, title: rest.title.en, outcome: rest.shown ? "not_reached" : "hidden", reason: rest.shown ? "The questions stopped earlier." : "Hidden on the Question flow screen." });
+      for (const r of rest(a.qi)) {
+        trail.push({ question: r.id, title: r.title.en, outcome: r.shown ? "not_reached" : "hidden", reason: r.shown ? "The questions stopped earlier." : "Hidden on the Question flow screen." });
       }
       if (used < input.chosen.length) {
         return err("answer_no_longer_available", "Some answers no longer apply: the list was shortened.", screenBefore(used));
@@ -854,8 +937,8 @@ export function nextStep(input: StepInput): StepResult {
     const answer = input.chosen[used];
     if (!answer) {
       trail.push({ question: q.id, title, outcome: "asked", options: offered.map(publicOption), kitsBefore });
-      for (const rest of questions.slice(a.qi + 1)) {
-        trail.push({ question: rest.id, title: rest.title.en, outcome: rest.shown ? "not_reached" : "hidden", reason: rest.shown ? "Waiting for the answer above." : "Hidden on the Question flow screen." });
+      for (const r of rest(a.qi + 1)) {
+        trail.push({ question: r.id, title: r.title.en, outcome: r.shown ? "not_reached" : "hidden", reason: r.shown ? "Waiting for the answer above." : "Hidden on the Question flow screen." });
       }
       return finish<QuestionStep>({
         status: "question",
@@ -870,8 +953,9 @@ export function nextStep(input: StepInput): StepResult {
       const known = answer.option === NOT_SURE || answer.option === NO_TYPE || [...idsFor(q.uses, ctx).values()].includes(answer.option);
       return known
         ? err("answer_no_longer_available", `"${answer.option}" is no longer an answer to "${title}".`, screenBefore(used))
-        : err("invalid_answer", `"${answer.option}" isn't an answer to "${title}".`);
+        : err("invalid_answer", `"${answer.option}" isn't an answer to "${title}".`, screenBefore(used));
     }
+    if (!chosenOpt.kits) return err("answer_no_longer_available", `No kits are left for "${chosenOpt.label}".`, screenBefore(used));
     used++;
     st = apply(st, q.uses, chosenOpt, ctx);
     items = chosenOpt.items.filter((it) => matches(it, st, ctx));
@@ -894,6 +978,9 @@ type Advanced =
   | { kind: "stop"; qi: number; reason: string; passed: Passed[]; items: Item[]; st: State }
   | { kind: "end"; passed: Passed[]; items: Item[]; st: State };
 
+/** The vehicle questions added to the Device path are asked only after a type such as Laptop. */
+const applies = (q: FlowQuestion, st: State, ctx: Ctx) => !ctx.added.has(q) || st.vehicleDeviceType !== undefined;
+
 /**
  * From question qi on: pass hidden questions, stop early (rule 5), skip
  * questions nobody has information for or that change nothing (rule 4), and
@@ -906,15 +993,26 @@ function advance(questions: FlowQuestion[], from: number, items: Item[], st: Sta
     const q = questions[qi];
     const title = q.title.en;
 
+    if (!applies(q, st, ctx)) continue;
     if (!q.shown) {
       passed.push({ question: q.id, title, outcome: "hidden", reason: "Hidden on the Question flow screen." });
       continue;
     }
 
     // Rule 5: stop early.
-    if (items.length === 0 || (stopAt > 0 && items.length <= stopAt)) {
-      const reason = items.length === 0 ? "No kits are left." : `Only ${items.length} kit${items.length === 1 ? " is" : "s are"} left (stop at ${stopAt} or fewer).`;
-      return { kind: "stop", qi, reason, passed, items, st };
+    // Not before drilling, while it matters; and not halfway through the
+    // vehicle or the device, where the kits left could be for another make or model.
+    // Nor on a question that comes before the vehicle ones added after Laptop.
+    const vehicleToCome = questions.slice(qi).some((x) => ctx.added.has(x) && applies(x, st, ctx));
+    const asksDrilling = (x: FlowQuestion) => x.shown && x.uses === "drilling";
+    if (items.length === 0 || (stopAt > 0 && items.length <= stopAt && !vehicleToCome && ![...VEHICLE_FACTS, "device.make", "device.model"].includes(q.uses))) {
+      const left = `Only ${items.length} kit${items.length === 1 ? " is" : "s are"} left (stop at ${stopAt} or fewer)`;
+      const drilling = drillingMatters(items) && questions.slice(qi).some(asksDrilling);
+      if (!drilling) return { kind: "stop", qi, reason: items.length === 0 ? "No kits are left." : `${left}.`, passed, items, st };
+      if (!asksDrilling(q)) {
+        passed.push({ question: q.id, title, outcome: "skipped", reason: `${left}, so only drilling is still asked.`, kitsBefore: items.length });
+        continue;
+      }
     }
 
     const built = buildOptions(q, items, st, ctx);
@@ -938,7 +1036,7 @@ function advance(questions: FlowQuestion[], from: number, items: Item[], st: Sta
     }
 
     // Rule 4: only one answer possible → select it automatically.
-    if (offered.length === 1 && q.autoSelect) {
+    if (offered.length === 1 && q.autoSelect && q.uses !== "vehicle.model") {
       const o = offered[0];
       const reason =
         o.kits === items.length
@@ -998,7 +1096,6 @@ export function walkFlow(flow: QuestionFlow, pathId: string, facts: FactsList, e
   const ctx = makeCtx(flow, path, facts);
   const componentPath = path.questions.some((q) => q.uses.startsWith("component."));
   const stopAt = flow.settings.stopAtKits;
-  const questions = path.questions;
   const trail: string[] = [];
   const sum: WalkSummary = { screens: 0, results: 0, truncated: false };
 
@@ -1007,7 +1104,7 @@ export function walkFlow(flow: QuestionFlow, pathId: string, facts: FactsList, e
       sum.truncated = true;
       return;
     }
-    const a = advance(questions, qi, items, st, ctx, stopAt);
+    const a = advance(ctx.questions, qi, items, st, ctx, stopAt);
     let pushed = 0;
     for (const ev of a.passed) {
       if (ev.outcome === "skipped" && ev.reason === ALL_HIDDEN) events.allHidden?.({ question: ev.question, title: ev.title, kits: ev.kitsBefore ?? 0, trail: [...trail] });
@@ -1018,8 +1115,8 @@ export function walkFlow(flow: QuestionFlow, pathId: string, facts: FactsList, e
     }
     if (a.kind === "ask") {
       sum.screens++;
-      events.screen?.({ question: a.q.id, title: a.q.title.en, options: a.offered.length, kits: a.items.length, trail: [...trail] });
-      for (const o of a.offered) {
+      events.screen?.({ question: a.q.id, title: a.q.title.en, options: a.offered.filter((o) => o.kits > 0).length, kits: a.items.length, trail: [...trail] });
+      for (const o of a.offered.filter((x) => x.kits > 0)) {
         const st2 = apply(a.st, a.q.uses, o, ctx);
         trail.push(`${a.q.title.en}: ${o.label}`);
         go(a.qi + 1, o.items.filter((it) => matches(it, st2, ctx)), st2);

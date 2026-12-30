@@ -172,6 +172,8 @@ export interface Candidate {
   parts: Array<{ sku: string; title: string | null; roles: Role[] }>;
   /** What goes in the cart: the kit itself, or one line per part */
   lines: CartLine[];
+  /** Cart lines that are a smaller RAM kit inside this one, with the loose parts each stands for */
+  assemblies?: Array<{ sku: string; title: string | null; parts: Candidate["parts"] }>;
   /** e.g. "Special order" */
   labels: string[];
   /** Why it fits */

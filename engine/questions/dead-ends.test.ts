@@ -54,8 +54,8 @@ describe("walking every answer (made-up data)", () => {
         if (s.status === "error") throw new Error(s.message);
         const crumbs = s.breadcrumb.map((c) => `${c.questionTitle}: ${c.label}`);
         if (s.status === "results") return shopper.push(`R ${crumbs.join(" | ")} => ${s.kitSkus.join(",")}`);
-        shopper.push(`Q ${crumbs.join(" | ")} ? ${s.question.title} [${s.question.options.length}] ${s.kitsLeft}`);
-        for (const o of s.question.options) go([...chosen, { question: s.question.id, option: o.id }], [...trail, o.label]);
+        shopper.push(`Q ${crumbs.join(" | ")} ? ${s.question.title} [${s.question.options.filter((x) => x.kits > 0).length}] ${s.kitsLeft}`);
+        for (const o of s.question.options.filter((x) => x.kits > 0)) go([...chosen, { question: s.question.id, option: o.id }], [...trail, o.label]);
       };
       go([], []);
       // The walk.
@@ -128,6 +128,26 @@ describe("the dead-end check (made-up data)", () => {
     ]);
   });
 
+  test('"Drilling is OK" hidden: the warning says "Not sure" still leads to those kits', () => {
+    const f = flow0();
+    answersOf(f, "device", "drilling").answers.hidden = ["ok"];
+    const r = checkDeadEnds(f, facts, ON);
+    expect(r.ok).toBe(true);
+    expect(r.findings.find((x) => x.question === "drilling")?.text).toMatch(/Shoppers can still reach (it|them) through "Not sure"\.$/);
+  });
+
+  test("a vehicle question borrowed after Laptop: the finding leads to the question staff can change", () => {
+    const laptop = kit("L1", { deviceTypes: ["Laptop"], vehicles: [veh("Kia", "Soul", 2022, 2022)], locations: [loc("Car & Truck", "Floor")] });
+    const list = buildFactsList(buildCatalog([...products, laptop]), new Map([...products, laptop].map((p) => [p.sku, sale(p.sku)])), DEFAULT_SETTINGS, [], "US");
+    const f = flow0();
+    const model = f.paths.find((p) => p.id === "vehicle")!.questions.find((q) => q.uses === "vehicle.model")!;
+    model.answers.hidden = ["Soul"];
+    const mine = checkDeadEnds(f, list, ON).findings.filter((x) => x.text.includes("on the Device path: after"));
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ level: "blocker", path: "vehicle", question: model.id });
+    expect(mine[0].text).toContain("This question's answers are set on the Vehicle path.");
+  });
+
   test("a walk that hits its limit blocks: not every answer was tried", () => {
     const r = checkDeadEnds(flow0(), facts, ON, { maxScreens: 1, now: () => 0 });
     expect(r.ok).toBe(false);
@@ -141,5 +161,25 @@ describe("the dead-end check (made-up data)", () => {
     expect(r.ok).toBe(false);
     expect(r.walks).toEqual([]);
     expect(r.findings[0].level).toBe("blocker");
+  });
+});
+
+describe("Vehicle path: kits without a spot for the shopper's own kind of vehicle", () => {
+  test("a warning says how many, only while Not sure / show all is off", () => {
+    const more = [...products, kit("V3", { deviceTypes: ["Phone"], vehicles: [veh("Ford", "F-150", 2021, 2022)], locations: [loc("Boat", "Rail")] })];
+    const facts3 = buildFactsList(buildCatalog(more), new Map(more.map((p) => [p.sku, sale(p.sku)])), DEFAULT_SETTINGS, [], "US");
+    const texts = (notSure: boolean) => {
+      const f = flow0();
+      const q = answersOf(f, "vehicle", "spot");
+      q.notSure = notSure;
+      if (notSure) q.notSureLabel = { en: "Not sure / show all" };
+      const report = checkDeadEnds(f, facts3, ON);
+      expect(report.ok).toBe(true);
+      return report.findings.filter((x) => x.path === "vehicle" && x.question === "spot").map((x) => `${x.level}: ${x.text}`);
+    };
+    expect(texts(true)).toEqual([]);
+    expect(texts(false)).toEqual([
+      'warning: "Select Exact Spot" on the Vehicle path doesn\'t offer "Not sure / show all". RAM gives 1 kit no spot for the shopper\'s kind of vehicle, so shoppers may not reach it.',
+    ]);
   });
 });

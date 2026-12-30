@@ -1,0 +1,2282 @@
+/*
+ * RAM Mount Builder: storefront styles.
+ *
+ * Every class starts with "gcrb" and every rule starts at .gcrb (or its
+ * wrapper, .gcrb-block), so nothing here can change the theme.
+ *
+ * DESIGN VALUES: every colour, size and space is set once in the list below
+ * (measured in Figma Dev Mode, 29 Dec 2026). Change a value here and it
+ * changes everywhere. Phone sizes come first; the desktop sizes follow.
+ */
+.gcrb {
+  /* Colours */
+  --gcrb-text: #272727;
+  --gcrb-text-subdued: #666365;
+  --gcrb-link: #234f97;
+  --gcrb-yellow: #f9c83e;
+  --gcrb-cream: #fffcf3;
+  --gcrb-black: #0c0c0c;
+  --gcrb-white: #fff;
+  --gcrb-success: #008033;
+  --gcrb-bar: #ebebeb;
+  --gcrb-grey: #f5f5f5;
+  --gcrb-card-border: #eaeaea;
+  --gcrb-line: #d8d8d8;
+  /* Not Figma's #d8d8d8 (about 1.4:1): input edges need 3:1 (WCAG 2.2, 1.4.11). */
+  --gcrb-input-border: #767676;
+  --gcrb-overlay: rgb(39 39 39 / 40%);
+  --gcrb-hairline: rgb(0 0 0 / 10%);
+  --gcrb-dash: rgb(0 0 0 / 20%);
+  /* Keyboard focus: dark, because yellow on white is only about 1.6:1. */
+  --gcrb-focus: #272727;
+
+  /* Fonts: the theme's own copies. We never load a font file. */
+  --gcrb-font-heading: "Fira Sans Condensed", "Arial Narrow", sans-serif;
+  --gcrb-font-body: Inter, Arial, sans-serif;
+
+  /* Text: size/line height */
+  --gcrb-start-title: 500 40px/44px var(--gcrb-font-heading);
+  --gcrb-title: 500 32px/35px var(--gcrb-font-heading);
+  --gcrb-subtitle: 500 20px/25px var(--gcrb-font-heading);
+  --gcrb-shortcuts-title: 500 25px/32px var(--gcrb-font-heading);
+  --gcrb-body: 400 14px/22px var(--gcrb-font-body);
+  --gcrb-small: 400 12px/19px var(--gcrb-font-body);
+  --gcrb-card-title: 500 14px/22px var(--gcrb-font-body);
+  --gcrb-button: 700 14px/22px var(--gcrb-font-body);
+  --gcrb-field: 400 12px/19px var(--gcrb-font-body);
+  --gcrb-popup-title: 500 32px/42px var(--gcrb-font-heading);
+  --gcrb-popup-text: 400 16px/24px var(--gcrb-font-body);
+  --gcrb-popup-button: 700 16px/24px var(--gcrb-font-body);
+  --gcrb-help-link: 500 14px/22px var(--gcrb-font-body);
+  --gcrb-tip-text: 400 12px/19px var(--gcrb-font-body);
+  --gcrb-step-label: 500 12px/14px var(--gcrb-font-body);
+  --gcrb-step-value: 700 12px/14px var(--gcrb-font-body);
+  --gcrb-step-name: 500 14px/16px var(--gcrb-font-body);
+  --gcrb-step-number: 700 14px/16px var(--gcrb-font-body);
+  --gcrb-bar-button: 400 12px/16px var(--gcrb-font-body);
+  --gcrb-section-title: 700 18px/26px var(--gcrb-font-body);
+  --gcrb-item-name: 400 14px/22px var(--gcrb-font-body);
+  --gcrb-option: 400 14px/22px var(--gcrb-font-body);
+  --gcrb-action: 700 12px/19px var(--gcrb-font-body);
+  --gcrb-sum-line: 700 14px/22px var(--gcrb-font-heading);
+
+  /* Corners and shadows */
+  --gcrb-radius-card: 20px;
+  --gcrb-radius-box: 10px;
+  --gcrb-radius-pill: 999px;
+  --gcrb-shadow-card: 0 18px 50px 0 rgb(26 26 26 / 10%);
+  --gcrb-shadow-drop: 0 5px 5px rgb(0 0 0 / 10%);
+  --gcrb-shadow-popup: 0 4px 6px rgb(0 0 0 / 8%);
+  --gcrb-shadow-sum: 0 -12px 30px rgb(0 0 0 / 12%), 0 -3px 5px rgb(0 0 0 / 9%);
+
+  /* Spacing */
+  --gcrb-content-width: 1260px;
+  --gcrb-side: 20px;
+  --gcrb-top: 50px;
+  --gcrb-bottom: 80px;
+  --gcrb-gap: 32px;
+  --gcrb-start-gap: 24px;
+  --gcrb-start-heading-gap: 16px;
+  --gcrb-start-card: 229px;
+  --gcrb-panel-pad: 20px;
+  --gcrb-card-row-gap: 10px;
+  --gcrb-bar-height: 68px;
+  --gcrb-bar-square: 52px;
+
+  /* Set by the script: the height of the store's header while it stays on screen. */
+  --gcrb-header: 0px;
+
+  display: block;
+  /* One layer for all of ours: above the sections after it (an open list hangs over
+     them), below the store's header and menus. */
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  background: var(--gcrb-white);
+  color: var(--gcrb-text);
+  font: var(--gcrb-body);
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
+}
+
+@media (min-width: 990px) {
+  .gcrb {
+    --gcrb-start-title: 500 60px/66px var(--gcrb-font-heading);
+    --gcrb-title: 500 48px/53px var(--gcrb-font-heading);
+    --gcrb-subtitle: 500 24px/34px var(--gcrb-font-heading);
+    --gcrb-shortcuts-title: 500 32px/42px var(--gcrb-font-heading);
+    --gcrb-body: 400 16px/24px var(--gcrb-font-body);
+    --gcrb-small: 400 14px/22px var(--gcrb-font-body);
+    --gcrb-card-title: 500 16px/24px var(--gcrb-font-body);
+    --gcrb-button: 700 16px/24px var(--gcrb-font-body);
+    --gcrb-help-link: 500 16px/24px var(--gcrb-font-body);
+    --gcrb-field: 400 14px/22px var(--gcrb-font-body);
+    --gcrb-step-value: 700 14px/14px var(--gcrb-font-body);
+    --gcrb-bar-button: 700 14px/18px var(--gcrb-font-body);
+    --gcrb-section-title: 700 20px/28px var(--gcrb-font-body);
+    --gcrb-item-name: 400 16px/24px var(--gcrb-font-body);
+    --gcrb-action: 700 14px/22px var(--gcrb-font-body);
+    --gcrb-sum-line: 700 16px/24px var(--gcrb-font-heading);
+    --gcrb-top: 72px;
+    --gcrb-bottom: 144px;
+    --gcrb-gap: 48px;
+    --gcrb-start-gap: 32px;
+    --gcrb-start-heading-gap: 20px;
+    --gcrb-start-card: 220px;
+    --gcrb-panel-pad: 40px;
+    --gcrb-card-row-gap: 15px;
+    --gcrb-bar-height: 85px;
+    --gcrb-bar-square: 65px;
+  }
+}
+
+/* The wrapper Shopify puts around our block. Themes such as Horizon lay blocks
+   out side by side, which would shrink it to its text. */
+.gcrb-block {
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+}
+
+.gcrb,
+.gcrb *,
+.gcrb *::before,
+.gcrb *::after {
+  box-sizing: border-box;
+}
+
+.gcrb .gcrb__content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gcrb-gap);
+  max-width: calc(var(--gcrb-content-width) + 2 * var(--gcrb-side));
+  margin: 0 auto;
+  padding: var(--gcrb-top) var(--gcrb-side) var(--gcrb-bottom);
+}
+
+.gcrb .gcrb__title {
+  margin: 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-title);
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+  text-transform: none;
+}
+
+.gcrb .gcrb__title--start {
+  font: var(--gcrb-start-title);
+}
+
+.gcrb .gcrb__text {
+  margin: 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-body);
+  text-align: center;
+}
+
+.gcrb .gcrb__text:empty {
+  display: none;
+}
+
+/* Screen readers only announce a message in a place they already know. */
+.gcrb .gcrb__text[role="status"]:empty {
+  display: block;
+  position: absolute;
+}
+
+.gcrb .gcrb__subtitle {
+  margin: 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-subtitle);
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+  text-transform: none;
+}
+
+/* "Not sure where to start?": the same size on phones, only the link is smaller. */
+.gcrb .gcrb__help {
+  margin: 0;
+  color: var(--gcrb-text);
+  font: 500 16px/24px var(--gcrb-font-body);
+  text-align: center;
+}
+
+.gcrb .gcrb__link {
+  color: var(--gcrb-link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.gcrb .gcrb__help .gcrb__link {
+  font: var(--gcrb-help-link);
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .gcrb .gcrb__link:hover {
+    text-decoration-thickness: 2px;
+  }
+}
+
+/* ---------- Shared bits ---------- */
+
+.gcrb[hidden],
+.gcrb [hidden] {
+  display: none !important; /* Also over our own display rules, whatever the theme does. */
+}
+
+/* For screen readers only. */
+.gcrb .gcrb__hidden {
+  display: block; /* Also when empty: some themes hide empty lines, and then nothing is read out. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.gcrb .gcrb__icon {
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Start every button from nothing, whatever the theme gives its own. */
+.gcrb :is(.gcrb__button, .gcrb__card-button, .gcrb__tip-button, .gcrb__panel-link, .gcrb__drop-button, .gcrb__popup-close, .gcrb__bar-button, .gcrb__step-edit, .gcrb__part-button, .gcrb__tab, .gcrb__action, .gcrb__said-button, .gcrb__sum-again) {
+  appearance: none;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--gcrb-text);
+  cursor: pointer;
+  letter-spacing: normal;
+  opacity: 1;
+  text-decoration: none;
+  text-transform: none;
+}
+
+.gcrb :is(button, a, summary):focus-visible {
+  outline: 3px solid var(--gcrb-focus);
+  outline-offset: 2px;
+}
+
+/* Moving through the page with the keyboard never lands behind the sticky bar. */
+.gcrb .gcrb__content :is(button, a, input, select, summary, textarea) {
+  scroll-margin: calc(var(--gcrb-header) + var(--gcrb-bar-height) + 12px) 0 12px;
+}
+
+/* ---------- Buttons ---------- */
+
+.gcrb .gcrb__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  max-width: 100%;
+  padding: 11px 39px;
+  border: 1px solid var(--gcrb-black);
+  border-radius: var(--gcrb-radius-pill);
+  background: var(--gcrb-black);
+  color: var(--gcrb-white);
+  font: var(--gcrb-button);
+  text-align: center;
+}
+
+.gcrb .gcrb__button--second {
+  background: var(--gcrb-white);
+  color: var(--gcrb-black);
+}
+
+.gcrb .gcrb__button:is(:disabled, [aria-disabled="true"]) {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+@media (hover: hover) {
+  .gcrb .gcrb__button--main:hover:enabled {
+    background: var(--gcrb-text);
+  }
+
+  .gcrb .gcrb__button--second:hover:enabled {
+    background: var(--gcrb-grey);
+  }
+}
+
+/* ---------- Choice cards ---------- */
+
+.gcrb .gcrb__cards {
+  --gcrb-per-row: 2;
+
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gcrb-card-row-gap) 10px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gcrb .gcrb__cards--centred {
+  justify-content: center;
+}
+
+.gcrb .gcrb__card {
+  position: relative;
+  display: flex;
+  /* The 0.01px keeps rounding from pushing the last card to the next row. */
+  flex: 0 0 calc((100% - (var(--gcrb-per-row) - 1) * 10px) / var(--gcrb-per-row) - 0.01px);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.gcrb .gcrb__card::before {
+  content: none;
+}
+
+.gcrb .gcrb__card-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--gcrb-card-border);
+  border-radius: var(--gcrb-radius-card);
+  background: var(--gcrb-white);
+  text-align: center;
+}
+
+.gcrb .gcrb__card-title {
+  display: block;
+  max-width: 100%;
+  padding: 0 20px;
+  font: var(--gcrb-card-title);
+  overflow-wrap: anywhere;
+}
+
+.gcrb .gcrb__card-text {
+  display: block;
+  margin-top: -6px; /* 4px below the title; the picture keeps its 10px. */
+  color: var(--gcrb-text);
+  font: var(--gcrb-small);
+}
+
+.gcrb .gcrb__card-picture {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: 102px;
+  margin: auto 0 0;
+  border-radius: 0;
+  object-fit: contain;
+}
+
+.gcrb .gcrb__card-picture--none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gcrb-line);
+}
+
+.gcrb .gcrb__card-picture--none .gcrb__icon {
+  width: 56px;
+  height: 56px;
+  stroke-width: 1.2;
+}
+
+/* Photos fill their box; drawings and product pictures show whole. */
+.gcrb .gcrb__cards--photos .gcrb__card-picture {
+  border-radius: var(--gcrb-radius-box);
+  object-fit: cover;
+}
+
+.gcrb .gcrb__cards--photos .gcrb__card-picture--none {
+  background: var(--gcrb-grey);
+}
+
+.gcrb .gcrb__cards--photos .gcrb__card-button {
+  min-height: var(--gcrb-start-card);
+}
+
+.gcrb .gcrb__card--plain .gcrb__card-button {
+  justify-content: center;
+  min-height: 146px;
+  text-wrap: balance;
+}
+
+/* Room for the "?" in the corner, evenly on both sides so the title stays centred. */
+.gcrb .gcrb__card--tip .gcrb__card-title {
+  padding: 0 22px;
+}
+
+.gcrb .gcrb__card > .gcrb__tip {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+}
+
+.gcrb .gcrb__card-button:is(:focus-visible, [aria-pressed="true"]) {
+  border-color: var(--gcrb-yellow);
+  background: var(--gcrb-cream);
+  box-shadow: inset 0 0 0 2px var(--gcrb-yellow), var(--gcrb-shadow-card);
+}
+
+@media (hover: hover) {
+  .gcrb .gcrb__card-button:hover {
+    border-color: var(--gcrb-yellow);
+    background: var(--gcrb-cream);
+    box-shadow: inset 0 0 0 2px var(--gcrb-yellow), var(--gcrb-shadow-card);
+  }
+}
+
+/* Not in Figma: yellow on white is too faint alone to show which answer is chosen. */
+.gcrb .gcrb__card-button[aria-pressed="true"] {
+  border-color: var(--gcrb-text);
+}
+
+@media (min-width: 600px) {
+  .gcrb .gcrb__cards {
+    --gcrb-per-row: 3;
+  }
+}
+
+@media (min-width: 750px) {
+  .gcrb .gcrb__cards {
+    --gcrb-per-row: 4;
+  }
+}
+
+@media (min-width: 990px) {
+  .gcrb .gcrb__cards {
+    --gcrb-per-row: var(--gcrb-columns, 6);
+  }
+}
+
+/* ---------- Homepage shortcuts (not in Figma; Nil's choice, 29 Dec 2026) ---------- */
+
+/* The theme's "Apps" section gives the margins and the space around it, as for its
+   own homepage sections (its "Make section full width" has to stay off). */
+.gcrb .gcrb__content--shortcuts {
+  align-items: stretch;
+  gap: 16px;
+  max-width: none;
+  padding: 0;
+}
+
+.gcrb .gcrb__subtitle--shortcuts {
+  font: var(--gcrb-shortcuts-title);
+  text-align: left;
+}
+
+.gcrb a.gcrb__card-button {
+  color: var(--gcrb-text);
+  text-decoration: none;
+}
+
+.gcrb .gcrb__cards--shortcuts {
+  --gcrb-per-row: 1;
+}
+
+@media (min-width: 360px) {
+  .gcrb .gcrb__cards--shortcuts {
+    --gcrb-per-row: 2;
+  }
+}
+
+@media (min-width: 750px) {
+  .gcrb .gcrb__cards--shortcuts {
+    --gcrb-per-row: 4;
+  }
+}
+
+.gcrb .gcrb__cards--shortcuts .gcrb__card-title {
+  overflow-wrap: break-word;
+}
+
+/* Up to small laptops: the picture beside the name. 8 in a row would break the names there. */
+@media (max-width: 1199px) {
+  .gcrb .gcrb__cards--shortcuts .gcrb__card-button {
+    flex-direction: row;
+    gap: 12px;
+    padding: 12px 14px;
+    text-align: left;
+  }
+
+  .gcrb .gcrb__cards--shortcuts .gcrb__card-picture {
+    order: -1;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    margin: 0;
+  }
+
+  .gcrb .gcrb__cards--shortcuts .gcrb__card-picture .gcrb__icon {
+    width: 36px;
+    height: 36px;
+    stroke-width: 1.6;
+  }
+
+  .gcrb .gcrb__cards--shortcuts .gcrb__card-title {
+    min-width: 0;
+    padding: 0;
+  }
+}
+
+@media (min-width: 1200px) {
+  .gcrb .gcrb__content--shortcuts {
+    gap: 24px;
+  }
+
+  .gcrb .gcrb__cards--shortcuts {
+    --gcrb-per-row: 8;
+  }
+
+  .gcrb .gcrb__cards--shortcuts .gcrb__card-title {
+    padding: 0;
+  }
+}
+
+/* ---------- Tooltip ---------- */
+
+.gcrb .gcrb__tip {
+  position: relative;
+  display: inline-flex;
+}
+
+.gcrb .gcrb__tip-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  cursor: help;
+}
+
+.gcrb .gcrb__tip-button .gcrb__icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--gcrb-bar);
+  stroke-width: 2.4;
+}
+
+.gcrb .gcrb__tip-note {
+  position: absolute;
+  z-index: 30;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  width: 284px;
+  max-width: calc(100vw - 16px);
+  padding: 10px;
+  border-radius: var(--gcrb-radius-box);
+  background: var(--gcrb-white);
+  box-shadow: var(--gcrb-shadow-card), var(--gcrb-shadow-popup);
+  color: var(--gcrb-text);
+  font: var(--gcrb-tip-text);
+  text-align: left;
+  transform: translateX(calc(-50% + var(--gcrb-shift, 0px)));
+  /* Not visibility: a hidden note would still make a phone page scroll sideways. */
+  display: none;
+}
+
+/* Fills the gap, so the mouse can move from the "?" onto the note. */
+.gcrb .gcrb__tip-note::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 8px;
+}
+
+.gcrb .gcrb__tip--below .gcrb__tip-note {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+
+.gcrb .gcrb__tip--below .gcrb__tip-note::after {
+  inset: auto 0 100%;
+}
+
+.gcrb .gcrb__tip--open .gcrb__tip-note {
+  display: block;
+}
+
+/* ---------- Yellow panel and dropdowns ---------- */
+
+.gcrb .gcrb__panel,
+.gcrb .gcrb__panel-drops {
+  display: grid;
+  gap: 16px;
+}
+
+.gcrb .gcrb__panel {
+  width: 100%;
+  padding: var(--gcrb-panel-pad);
+  border-radius: var(--gcrb-radius-card);
+  background: var(--gcrb-yellow);
+}
+
+@media (min-width: 750px) {
+  .gcrb .gcrb__panel-drops {
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+  }
+}
+
+/* Under the dropdowns: at the right, on a phone in the middle. */
+.gcrb .gcrb__panel-link {
+  justify-self: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gcrb-text);
+  font: var(--gcrb-body);
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (min-width: 750px) {
+  .gcrb .gcrb__panel-link {
+    justify-self: end;
+  }
+}
+
+.gcrb .gcrb__drop {
+  position: relative;
+  min-width: 0;
+}
+
+.gcrb .gcrb__drop--open {
+  z-index: 5;
+}
+
+.gcrb .gcrb__drop-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 52px;
+  padding: 0 23px;
+  border: 1px solid var(--gcrb-text);
+  border-radius: var(--gcrb-radius-pill);
+  background: var(--gcrb-white);
+  color: var(--gcrb-text-subdued);
+  font: var(--gcrb-field);
+  text-align: left;
+}
+
+.gcrb .gcrb__drop--chosen .gcrb__drop-button {
+  color: var(--gcrb-text);
+}
+
+.gcrb .gcrb__drop--locked .gcrb__drop-button {
+  border-color: transparent;
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.gcrb .gcrb__drop-value {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gcrb .gcrb__drop-button .gcrb__icon {
+  width: 20px;
+  height: 20px;
+  color: var(--gcrb-text);
+}
+
+.gcrb .gcrb__drop--open .gcrb__drop-button .gcrb__icon {
+  transform: rotate(180deg);
+}
+
+.gcrb .gcrb__drop-panel {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-height: 317px;
+  padding: 16px 8px 8px 16px;
+  border: 1px solid var(--gcrb-text);
+  border-radius: var(--gcrb-radius-card);
+  background: var(--gcrb-white);
+  box-shadow: var(--gcrb-shadow-drop);
+  scroll-margin: calc(var(--gcrb-header) + var(--gcrb-bar-height) + 12px) 0 16px;
+}
+
+.gcrb .gcrb__drop-search {
+  position: relative;
+  flex: none;
+  margin-right: 8px;
+}
+
+.gcrb .gcrb__drop-search .gcrb__icon {
+  position: absolute;
+  top: 12px;
+  right: 19px;
+  pointer-events: none;
+}
+
+.gcrb .gcrb__drop-filter {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 48px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 52px 0 23px;
+  border: 1px solid var(--gcrb-input-border);
+  border-radius: var(--gcrb-radius-pill);
+  background: var(--gcrb-grey);
+  box-shadow: none;
+  color: var(--gcrb-text);
+  /* 16px on phones: with anything smaller an iPhone zooms the whole page in. */
+  font: 400 16px/24px var(--gcrb-font-body);
+  letter-spacing: normal;
+}
+
+.gcrb .gcrb__drop-filter::placeholder {
+  color: var(--gcrb-text-subdued);
+  opacity: 1;
+}
+
+.gcrb .gcrb__drop-filter:focus {
+  border-color: var(--gcrb-focus);
+  outline: 1px solid var(--gcrb-focus);
+  outline-offset: 0;
+}
+
+.gcrb .gcrb__drop-list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  outline: none;
+  scrollbar-color: var(--gcrb-text-subdued) transparent;
+  scrollbar-width: thin;
+}
+
+.gcrb .gcrb__drop-option {
+  margin: 0;
+  padding: 11px 23px;
+  border-radius: var(--gcrb-radius-box);
+  color: var(--gcrb-text);
+  cursor: pointer;
+  font: var(--gcrb-field);
+  overflow-wrap: anywhere;
+}
+
+.gcrb .gcrb__drop-option::before {
+  content: none;
+}
+
+.gcrb .gcrb__drop-option[aria-selected="true"] {
+  font-weight: 700;
+}
+
+/* The bar at the left marks the row for people who can't see the light grey. */
+.gcrb .gcrb__drop-option--active {
+  background: var(--gcrb-grey);
+  box-shadow: inset 3px 0 0 var(--gcrb-focus);
+}
+
+@media (hover: hover) {
+  .gcrb .gcrb__drop-option:hover {
+    background: var(--gcrb-grey);
+  }
+}
+
+.gcrb .gcrb__drop-none {
+  /* Some themes hide empty paragraphs; screen readers need this one to stay. */
+  display: block;
+  margin: 0;
+  padding: 11px 23px;
+  color: var(--gcrb-text);
+  font: var(--gcrb-field);
+}
+
+.gcrb .gcrb__drop-none:empty {
+  margin-top: -8px;
+  padding: 0;
+}
+
+@media (min-width: 990px) {
+  .gcrb .gcrb__drop-filter {
+    font: var(--gcrb-field);
+  }
+}
+
+/* ---------- Pop-up ---------- */
+
+.gcrb .gcrb__popup {
+  width: 450px;
+  max-width: calc(100vw - 2 * var(--gcrb-side));
+  max-height: calc(100dvh - 2 * var(--gcrb-side));
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: var(--gcrb-radius-box);
+  background: var(--gcrb-white);
+  box-shadow: var(--gcrb-shadow-popup);
+  color: var(--gcrb-text);
+}
+
+.gcrb .gcrb__popup::backdrop {
+  background: rgb(39 39 39 / 40%);
+}
+
+.gcrb .gcrb__popup-inner {
+  position: relative;
+  padding: 64px 20px 72px;
+  text-align: center;
+}
+
+.gcrb .gcrb__popup-title {
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-popup-title);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.gcrb .gcrb__popup-text {
+  margin: 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-popup-text);
+}
+
+.gcrb .gcrb__popup-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.gcrb .gcrb__popup-buttons .gcrb__button {
+  min-width: 138px;
+  padding: 11px 25px;
+  font: var(--gcrb-popup-button);
+}
+
+.gcrb .gcrb__popup-close {
+  position: absolute;
+  top: 19px;
+  right: 19px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+}
+
+.gcrb .gcrb__popup-close .gcrb__icon {
+  width: 32px;
+  height: 32px;
+  stroke-width: 1.2;
+}
+
+/* ---------- Progress bar ---------- */
+
+.gcrb .gcrb__bar {
+  position: sticky;
+  z-index: 10;
+  top: var(--gcrb-header);
+  background: var(--gcrb-bar);
+  box-shadow: inset 0 1px 0 var(--gcrb-hairline), inset 0 -1px 0 var(--gcrb-hairline);
+}
+
+.gcrb .gcrb__bar-inner {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  max-width: calc(var(--gcrb-content-width) + 2 * var(--gcrb-side));
+  height: var(--gcrb-bar-height);
+  margin: 0 auto;
+  padding: 0 var(--gcrb-side);
+}
+
+.gcrb .gcrb__bar-button {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: var(--gcrb-bar-square);
+  height: var(--gcrb-bar-square);
+  border: 1px solid var(--gcrb-black);
+  border-radius: var(--gcrb-radius-box);
+  font: var(--gcrb-bar-button);
+}
+
+.gcrb .gcrb__bar-button .gcrb__icon {
+  width: 20px;
+  height: 20px;
+}
+
+@media (hover: hover) {
+  .gcrb .gcrb__bar-button:hover {
+    background: var(--gcrb-white);
+  }
+}
+
+.gcrb .gcrb__bar-steps {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Phone and tablet: one step at a time, swipe for the others. */
+.gcrb .gcrb__steps {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  list-style: none;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.gcrb .gcrb__steps::-webkit-scrollbar {
+  display: none;
+}
+
+.gcrb .gcrb__step {
+  position: relative;
+  display: flex;
+  flex: 0 0 100%;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 42px;
+  margin: 0;
+  padding: 0 2px;
+  color: var(--gcrb-text);
+  scroll-snap-align: start;
+}
+
+.gcrb .gcrb__step::before {
+  content: none;
+}
+
+.gcrb .gcrb__step-circle {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  font: var(--gcrb-step-number);
+}
+
+.gcrb .gcrb__step--done .gcrb__step-circle {
+  background: var(--gcrb-yellow);
+}
+
+.gcrb .gcrb__step--done .gcrb__step-circle .gcrb__icon {
+  stroke-width: 3.2;
+}
+
+.gcrb .gcrb__step--current .gcrb__step-circle {
+  background: linear-gradient(180deg, #000 0%, #666 100%);
+  color: var(--gcrb-white);
+}
+
+.gcrb .gcrb__step--later .gcrb__step-circle {
+  border: 3px solid var(--gcrb-text-subdued);
+  color: var(--gcrb-text-subdued);
+}
+
+.gcrb .gcrb__step-words {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gcrb .gcrb__step-label {
+  max-width: 100%;
+  overflow: hidden;
+  font: var(--gcrb-step-name);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gcrb .gcrb__step--done .gcrb__step-label {
+  color: var(--gcrb-text-subdued);
+  font: var(--gcrb-step-label);
+}
+
+.gcrb .gcrb__step--later .gcrb__step-label {
+  color: var(--gcrb-text-subdued);
+}
+
+.gcrb .gcrb__step-next {
+  color: var(--gcrb-text-subdued);
+  font: var(--gcrb-step-label);
+}
+
+.gcrb .gcrb__step-edit {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  font: var(--gcrb-step-value);
+}
+
+/* A bigger place to tap than the 14px line of text. */
+.gcrb .gcrb__step-edit::after {
+  content: "";
+  position: absolute;
+  inset: -5px -6px;
+}
+
+.gcrb .gcrb__step-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gcrb .gcrb__step-edit .gcrb__icon {
+  width: 12px;
+  height: 12px;
+  color: var(--gcrb-link);
+  stroke-width: 2;
+}
+
+.gcrb .gcrb__dashes {
+  display: flex;
+  gap: 3px;
+  margin-top: 6px;
+}
+
+.gcrb .gcrb__dash {
+  position: relative;
+  flex: 1;
+  height: 2px;
+  border-radius: 28px;
+  background: var(--gcrb-dash);
+  cursor: pointer;
+}
+
+/* Easier to press: 24 px high, without covering the pencil above it. */
+.gcrb .gcrb__dash::before {
+  position: absolute;
+  inset: -6px 0 -16px;
+  content: "";
+}
+
+.gcrb .gcrb__dash--here {
+  background: var(--gcrb-black);
+}
+
+/* A narrow phone: "Next step: Mounting Style" on one line. */
+@media (max-width: 389px) {
+  .gcrb .gcrb__bar-inner {
+    gap: 10px;
+  }
+
+  .gcrb .gcrb__step {
+    gap: 8px;
+    padding: 0;
+  }
+}
+
+/* Desktop: all steps in a row, joined by a line. */
+@media (min-width: 990px) {
+  .gcrb .gcrb__bar-inner {
+    gap: clamp(16px, 2.6vw, 40px);
+  }
+
+  .gcrb .gcrb__steps {
+    overflow: visible;
+    justify-content: center;
+    scroll-snap-type: none;
+  }
+
+  .gcrb .gcrb__step {
+    flex: 0 1 150px;
+    flex-direction: column;
+    gap: 3px;
+    height: auto;
+    min-height: 65px;
+    padding: 0 4px;
+  }
+
+  .gcrb .gcrb__step + .gcrb__step::before {
+    content: "";
+    position: absolute;
+    top: 15px;
+    right: calc(50% + 16px);
+    width: calc(100% - 32px);
+    height: 2px;
+    background: var(--gcrb-text-subdued);
+  }
+
+  .gcrb .gcrb__step--done + .gcrb__step::before {
+    background: linear-gradient(90deg, #272727, #666, #272727);
+  }
+
+  .gcrb .gcrb__step--current + .gcrb__step::before {
+    background: linear-gradient(90deg, #272727, #666 50%);
+  }
+
+  .gcrb .gcrb__step-circle {
+    width: 32px;
+    height: 32px;
+  }
+
+  .gcrb .gcrb__step-words {
+    align-items: center;
+    width: max-content;
+    max-width: calc(100% + 12px);
+  }
+
+  /* Long answers take a second line, as in Figma. */
+  .gcrb .gcrb__step-value {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .gcrb .gcrb__step:not(.gcrb__step--done) .gcrb__step-words {
+    padding-top: 1px;
+  }
+
+  .gcrb .gcrb__step-next,
+  .gcrb .gcrb__dashes {
+    display: none;
+  }
+}
+
+.gcrb .gcrb__step:focus {
+  outline: none;
+}
+
+.gcrb .gcrb__step:focus-visible .gcrb__step-circle {
+  outline: 3px solid var(--gcrb-focus);
+  outline-offset: 2px;
+}
+
+/* ---------- Start screen ---------- */
+
+.gcrb .gcrb__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+
+.gcrb .gcrb__start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gcrb-start-gap);
+  width: 100%;
+}
+
+/* Without JavaScript nothing here works: only the message below it shows. */
+@media (scripting: none) {
+  .gcrb .gcrb__start {
+    display: none;
+  }
+}
+
+.gcrb .gcrb__start-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gcrb-start-heading-gap);
+  width: 100%;
+}
+
+/* Keeps the cards' place for the moment before the script has drawn them. */
+.gcrb .gcrb__start-cards {
+  min-height: var(--gcrb-start-card);
+}
+
+.gcrb .gcrb__part {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 16px 10px 10px;
+  border: 1px solid var(--gcrb-card-border);
+  border-radius: var(--gcrb-radius-card);
+  background: var(--gcrb-white);
+}
+
+.gcrb .gcrb__part-words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 5px;
+}
+
+.gcrb .gcrb__part-title {
+  display: block;
+  margin: 0;
+  padding: 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-card-title);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.gcrb .gcrb__part-text {
+  margin: 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-small);
+}
+
+.gcrb .gcrb__part-field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.gcrb .gcrb__part-input {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 48px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 56px 0 19px;
+  border: 1px solid var(--gcrb-input-border);
+  border-radius: var(--gcrb-radius-pill);
+  background: var(--gcrb-grey);
+  box-shadow: none;
+  color: var(--gcrb-text);
+  font: 400 16px/24px var(--gcrb-font-body);
+  letter-spacing: normal;
+}
+
+.gcrb .gcrb__part-input::placeholder {
+  color: var(--gcrb-text-subdued);
+  opacity: 1;
+}
+
+.gcrb .gcrb__part-input:focus {
+  border-color: var(--gcrb-focus);
+  outline: 1px solid var(--gcrb-focus);
+  outline-offset: 0;
+}
+
+.gcrb .gcrb__part-button {
+  position: absolute;
+  top: 2px;
+  right: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+.gcrb :is(.gcrb__error, .gcrb__empty) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  width: 100%;
+  padding: 40px 20px;
+  border: 1px solid var(--gcrb-card-border);
+  border-radius: var(--gcrb-radius-card);
+  background: var(--gcrb-white);
+}
+
+.gcrb .gcrb__error .gcrb__subtitle {
+  margin-bottom: 8px;
+}
+
+@media (min-width: 750px) {
+  .gcrb .gcrb__part {
+    flex-direction: row;
+    align-items: center;
+    gap: 26px;
+    min-height: 84px;
+    padding: 10px;
+  }
+
+  .gcrb .gcrb__part-field {
+    min-width: 240px;
+  }
+}
+
+/* ---------- Windows high contrast: colours and shadows are taken away there ---------- */
+
+@media (forced-colors: active) {
+  .gcrb .gcrb__card-button[aria-pressed="true"] {
+    border: 3px solid Highlight;
+  }
+
+  .gcrb .gcrb__tab[aria-selected="true"] {
+    border: 3px solid Highlight;
+  }
+
+  .gcrb .gcrb__drop-option--active {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .gcrb :is(.gcrb__popup, .gcrb__tip-note) {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* ---------- Question screens ---------- */
+
+/* A slow answer: a line runs along the bar, which stays in view. The text isn't dimmed, so it can still be read. */
+.gcrb .gcrb__bar:has(~ .gcrb__screen[aria-busy="true"]):not(:has(~ .gcrb__screen .gcrb__skeleton))::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--gcrb-black), transparent) no-repeat -67% 0 / 40% 100%;
+  content: "";
+  animation: gcrb-wait 1.2s linear 0.4s infinite;
+}
+
+@keyframes gcrb-wait {
+  to {
+    background-position-x: 167%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gcrb .gcrb__bar:has(~ .gcrb__screen[aria-busy="true"]):not(:has(~ .gcrb__screen .gcrb__skeleton))::after {
+    animation-duration: 0.01s;
+    animation-iteration-count: 1;
+    animation-name: gcrb-wait-still;
+    animation-fill-mode: forwards;
+  }
+}
+
+@keyframes gcrb-wait-still {
+  to {
+    background-position-x: 50%;
+  }
+}
+
+.gcrb :is(.gcrb__title, .gcrb__title--start):focus {
+  outline: none;
+}
+
+.gcrb .gcrb__card-picture--drawing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gcrb .gcrb__card-picture--drawing .gcrb__icon {
+  width: 84px;
+  height: 84px;
+  stroke-width: 1.4;
+}
+
+.gcrb .gcrb__notice {
+  width: 100%;
+  margin: 0;
+  padding: 11px 20px;
+  border: 1px solid var(--gcrb-yellow);
+  border-radius: var(--gcrb-radius-box);
+  background: var(--gcrb-cream);
+  color: var(--gcrb-text);
+  font: var(--gcrb-body);
+  text-align: center;
+}
+
+.gcrb .gcrb__panel-part {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 32px;
+  width: 100%;
+}
+
+.gcrb .gcrb__panel-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+}
+
+.gcrb .gcrb__panel-buttons:empty {
+  display: none;
+}
+
+.gcrb .gcrb__step-fixed {
+  cursor: default;
+}
+
+.gcrb .gcrb__skeleton-title {
+  display: block;
+  width: min(480px, 80%);
+  height: 53px;
+  border-radius: var(--gcrb-radius-box);
+  background: var(--gcrb-grey);
+}
+
+.gcrb .gcrb__skeleton-card {
+  height: 146px;
+  border-radius: var(--gcrb-radius-card);
+  background: var(--gcrb-grey);
+}
+
+/* Theme editor only (staff). */
+.gcrb .gcrb__editor-note {
+  margin: 0;
+  padding: 10px 20px;
+  border: 1px solid var(--gcrb-input-border);
+  border-radius: var(--gcrb-radius-box);
+  background: var(--gcrb-grey);
+  color: var(--gcrb-text);
+  font: var(--gcrb-small);
+  text-align: center;
+}
+
+/* ---------- Results ---------- */
+
+.gcrb .gcrb__empty .gcrb__subtitle + .gcrb__text {
+  margin-top: -16px;
+}
+
+.gcrb .gcrb__empty .gcrb__link {
+  white-space: nowrap;
+}
+
+.gcrb .gcrb__empty-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+}
+
+.gcrb .gcrb__results {
+  align-items: stretch;
+  gap: 16px;
+  padding-bottom: 0;
+}
+
+.gcrb :is(.gcrb__results-top, .gcrb__results-main) {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.gcrb .gcrb__title--results {
+  margin-bottom: 24px;
+  text-align: left;
+}
+
+/* Options: a dropdown on a phone, tabs from there. */
+.gcrb .gcrb__tabs {
+  display: none;
+}
+
+.gcrb .gcrb__pick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 19px;
+  border: 1px solid var(--gcrb-input-border);
+  border-radius: var(--gcrb-radius-pill);
+  background: var(--gcrb-white);
+  font: var(--gcrb-option);
+}
+
+.gcrb .gcrb__pick-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gcrb .gcrb__pick-price {
+  margin-right: auto;
+}
+
+.gcrb .gcrb__pick-list {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0 19px;
+  border: 0;
+  cursor: pointer;
+  font: 400 16px/24px var(--gcrb-font-body);
+  opacity: 0;
+}
+
+.gcrb .gcrb__pick:focus-within {
+  outline: 3px solid var(--gcrb-focus);
+  outline-offset: 2px;
+}
+
+@media (min-width: 750px) {
+  .gcrb .gcrb__pick {
+    display: none;
+  }
+
+  .gcrb .gcrb__tabs {
+    display: flex;
+    align-self: flex-start;
+    max-width: 100%;
+    padding: 10px;
+    border-radius: 90px;
+    background: var(--gcrb-grey);
+  }
+
+  .gcrb .gcrb__tab {
+    padding: 10px 30px;
+    border-radius: var(--gcrb-radius-pill);
+    font: var(--gcrb-option);
+    text-align: center;
+  }
+
+  .gcrb .gcrb__tab-price {
+    display: block;
+    margin-top: -3px;
+  }
+
+  .gcrb .gcrb__tab[aria-selected="true"] {
+    background: var(--gcrb-text);
+    color: var(--gcrb-white);
+  }
+}
+
+@media (min-width: 750px) and (hover: hover) {
+  .gcrb .gcrb__tab[aria-selected="false"]:hover {
+    background: var(--gcrb-bar);
+  }
+}
+
+.gcrb .gcrb__price {
+  white-space: nowrap;
+}
+
+/* Prices. While one is on its way: a grey bar of the same height, so nothing jumps. */
+.gcrb :is(.gcrb__tab-price, .gcrb__pick-price, .gcrb__item-price) {
+  font: 700 14px/22px var(--gcrb-font-body);
+}
+
+.gcrb :is(.gcrb__tab-price, .gcrb__item-price) {
+  min-height: 22px;
+}
+
+.gcrb .gcrb__price--waiting::before {
+  content: "";
+  display: inline-block;
+  width: 52px;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--gcrb-line);
+  vertical-align: middle;
+}
+
+.gcrb .gcrb__kit {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.gcrb .gcrb__reference {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+}
+
+.gcrb .gcrb__reference-number {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-body);
+  overflow-wrap: anywhere;
+}
+
+.gcrb .gcrb__reference-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+
+.gcrb .gcrb__action {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--gcrb-link);
+  font: var(--gcrb-action);
+}
+
+.gcrb .gcrb__action span {
+  border-bottom: 1px solid currentcolor;
+}
+
+.gcrb .gcrb__action .gcrb__icon {
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.5;
+}
+
+.gcrb .gcrb__action:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* What came of sharing or emailing: takes no room until it says something. */
+.gcrb .gcrb__said {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.gcrb .gcrb__said:has(> .gcrb__said-line:only-child:empty) {
+  position: absolute;
+}
+
+.gcrb .gcrb__said-line {
+  display: block; /* Also when empty, or it isn't read out later. */
+  margin: 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-small);
+}
+
+.gcrb .gcrb__said-button {
+  color: var(--gcrb-link);
+  font: var(--gcrb-small);
+  text-decoration: underline;
+}
+
+/* 16px: an iPhone zooms in on smaller letters. */
+.gcrb .gcrb__said-box {
+  width: 100%;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--gcrb-input-border);
+  border-radius: var(--gcrb-radius-box);
+  background: var(--gcrb-white);
+  color: var(--gcrb-text);
+  font: 400 16px/24px var(--gcrb-font-body);
+  resize: vertical;
+  appearance: none;
+  display: block;
+  height: auto;
+  min-height: 0;
+  max-width: none;
+  box-shadow: none;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.gcrb .gcrb__said-box:focus {
+  border-color: var(--gcrb-focus);
+  outline: 1px solid var(--gcrb-focus);
+  outline-offset: 0;
+}
+
+.gcrb .gcrb__why {
+  padding: 0 15px;
+  border-radius: var(--gcrb-radius-box);
+  background: var(--gcrb-grey);
+}
+
+.gcrb .gcrb__why-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 0;
+  color: var(--gcrb-text);
+  cursor: pointer;
+  font: var(--gcrb-button);
+  list-style: none;
+}
+
+.gcrb .gcrb__why-title::-webkit-details-marker {
+  display: none;
+}
+
+.gcrb .gcrb__why-title::before,
+.gcrb .gcrb__why-title::after {
+  content: none;
+}
+
+.gcrb .gcrb__why[open] .gcrb__why-title .gcrb__icon {
+  transform: rotate(180deg);
+}
+
+.gcrb .gcrb__why-list {
+  margin: 0;
+  padding: 0 0 15px;
+  color: var(--gcrb-text);
+  font: var(--gcrb-small);
+  list-style: none;
+}
+
+.gcrb .gcrb__why-list li {
+  position: relative;
+  margin: 0;
+  padding: 0 0 0 24px;
+}
+
+.gcrb .gcrb__why-list li::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  width: 6px;
+  height: 11px;
+  border: solid var(--gcrb-success);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.gcrb .gcrb__section {
+  margin: 0;
+  padding: 0 15px 15px;
+  border-radius: var(--gcrb-radius-box);
+  background: var(--gcrb-grey);
+}
+
+.gcrb .gcrb__section-title {
+  display: flex;
+  margin: 0;
+  padding: 15px 0 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-section-title);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.gcrb .gcrb__section-number {
+  flex: none;
+  min-width: 26px;
+  padding-left: 5px;
+}
+
+.gcrb .gcrb__section-text {
+  margin: 0;
+  padding: 0 0 0 30px;
+  color: var(--gcrb-text-subdued);
+  font: var(--gcrb-small);
+}
+
+.gcrb .gcrb__items {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 15px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gcrb .gcrb__item {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--gcrb-radius-box);
+  background: var(--gcrb-white);
+}
+
+.gcrb .gcrb__item::before {
+  content: none;
+}
+
+.gcrb .gcrb__tick {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 1px solid var(--gcrb-black);
+  border-radius: 4px;
+  background: var(--gcrb-white);
+  box-shadow: none;
+  opacity: 1;
+}
+
+/* Can't be changed: this kit is only sold whole. */
+.gcrb .gcrb__tick:disabled {
+  opacity: 0.4;
+}
+
+.gcrb .gcrb__tick:not(:disabled) {
+  cursor: pointer;
+}
+
+.gcrb .gcrb__tick:focus-visible {
+  outline: 3px solid var(--gcrb-focus);
+  outline-offset: 2px;
+}
+
+.gcrb .gcrb__tick::before {
+  content: none;
+}
+
+.gcrb .gcrb__tick:checked {
+  background: var(--gcrb-black);
+}
+
+.gcrb .gcrb__tick:checked::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 5px;
+  width: 5px;
+  height: 9px;
+  border: solid var(--gcrb-white);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.gcrb .gcrb__photo {
+  display: block;
+  flex: none;
+  width: 48px;
+  max-width: none;
+  height: 48px;
+  margin: 0;
+  border-radius: 0;
+  object-fit: contain;
+}
+
+.gcrb .gcrb__photo--none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: var(--gcrb-grey);
+  color: var(--gcrb-text-subdued);
+}
+
+.gcrb .gcrb__item--out .gcrb__photo {
+  opacity: 0.5;
+}
+
+.gcrb .gcrb__item-count {
+  flex: none;
+  margin-right: -4px;
+  color: var(--gcrb-text);
+  font: 400 16px/24px var(--gcrb-font-body);
+}
+
+.gcrb .gcrb__item-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.gcrb .gcrb__item-words p {
+  margin: 0;
+}
+
+.gcrb .gcrb__item-model {
+  color: var(--gcrb-text-subdued);
+  font: 400 12px/19px var(--gcrb-font-body);
+  overflow-wrap: anywhere;
+}
+
+.gcrb .gcrb__item-name {
+  color: var(--gcrb-text);
+  font: var(--gcrb-item-name);
+  overflow-wrap: anywhere;
+}
+
+.gcrb .gcrb__item-price {
+  color: var(--gcrb-text);
+}
+
+.gcrb .gcrb__labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.gcrb .gcrb__label {
+  padding: 0 9px;
+  border: 1px solid var(--gcrb-text);
+  border-radius: var(--gcrb-radius-pill);
+  background: var(--gcrb-cream);
+  color: var(--gcrb-text);
+  font: 500 12px/19px var(--gcrb-font-body);
+}
+
+/* On a phone: a bar at the bottom of the screen, until the page has scrolled past it. */
+.gcrb .gcrb__results-side {
+  position: sticky;
+  z-index: 5;
+  bottom: 0;
+  margin: 16px calc(-1 * var(--gcrb-side)) 0;
+}
+
+.gcrb .gcrb__sum {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px var(--gcrb-side) calc(20px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--gcrb-line);
+  background: var(--gcrb-white);
+  box-shadow: var(--gcrb-shadow-sum);
+}
+
+.gcrb .gcrb__sum .gcrb__button {
+  width: 100%;
+  min-height: 46px;
+  padding: 11px 16px;
+}
+
+.gcrb .gcrb__sum-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  justify-content: space-between;
+}
+
+.gcrb .gcrb__sum-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-sum-line);
+}
+
+.gcrb .gcrb__sum-total {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 16px;
+  margin: 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-subtitle);
+}
+
+.gcrb .gcrb__sum-note {
+  margin: 4px 0 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-small);
+}
+
+.gcrb .gcrb__sum-news {
+  margin: 12px 0 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-small);
+  font-weight: 700;
+}
+
+.gcrb .gcrb__sum [role="status"]:focus {
+  outline: none;
+}
+
+.gcrb .gcrb__sum .gcrb__sum-again {
+  align-self: flex-start;
+  margin-top: -12px;
+}
+
+.gcrb .gcrb__sum-again {
+  color: var(--gcrb-link);
+  font: var(--gcrb-help-link);
+  text-decoration: underline;
+}
+
+.gcrb .gcrb__sum-help {
+  margin: 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-help-link);
+  text-align: center;
+}
+
+/* A phone on its side: the bar would cover most of the screen, so it scrolls along. */
+@media (max-width: 989px) and (max-height: 560px) {
+  .gcrb .gcrb__results-side {
+    position: static;
+  }
+}
+
+@media (max-width: 989px) {
+  /* The keyboard never lands behind that bar. */
+  .gcrb .gcrb__results-main :is(button, input, summary, select, textarea) {
+    scroll-margin-bottom: 360px;
+  }
+}
+
+@media (min-width: 990px) {
+  .gcrb .gcrb__results {
+    display: grid;
+    grid-template-columns: minmax(0, 739fr) minmax(0, 441fr);
+    gap: 20px clamp(32px, 5vw, 80px);
+    padding-bottom: var(--gcrb-bottom);
+  }
+
+  .gcrb .gcrb__results-top {
+    grid-column: 1 / -1;
+  }
+
+  .gcrb :is(.gcrb__results-top, .gcrb__results-main, .gcrb__kit) {
+    gap: 20px;
+  }
+
+  .gcrb .gcrb__title--results {
+    margin-bottom: 20px;
+  }
+
+  .gcrb .gcrb__section-number {
+    min-width: 30px;
+  }
+
+  .gcrb .gcrb__section + .gcrb__section {
+    margin-top: -4px;
+  }
+
+  .gcrb .gcrb__reference-actions .gcrb__action {
+    gap: 8px;
+  }
+
+  /* Below the tabs, as in Figma (163px under the top of the title); it then stays in view. */
+  .gcrb .gcrb__results-side {
+    position: static;
+    margin: 0;
+    padding-top: 70px;
+  }
+
+  .gcrb .gcrb__results--one .gcrb__results-side {
+    padding-top: 0;
+  }
+
+  .gcrb .gcrb__sum {
+    position: sticky;
+    top: calc(var(--gcrb-header) + var(--gcrb-bar-height) + 20px);
+    gap: 24px;
+    padding: 32px;
+    border: 1px solid var(--gcrb-line);
+    border-radius: var(--gcrb-radius-box);
+    box-shadow: none;
+  }
+
+  .gcrb .gcrb__sum .gcrb__button {
+    min-height: 48px;
+  }
+}
+
+/* ---------- Part-number results (not in Figma; drawn in its style, approved by Nil) ---------- */
+
+.gcrb .gcrb__search {
+  gap: 20px;
+}
+
+.gcrb .gcrb__find {
+  flex: none;
+  width: min(480px, 100%);
+}
+
+.gcrb .gcrb__find-about {
+  color: var(--gcrb-text-subdued);
+  font: var(--gcrb-small);
+}
+
+.gcrb .gcrb__hits-part {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 900px;
+}
+
+.gcrb .gcrb__hits {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gcrb .gcrb__hits:empty {
+  display: none;
+}
+
+.gcrb .gcrb__hit {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+  padding: 15px;
+  border-radius: var(--gcrb-radius-box);
+  background: var(--gcrb-grey);
+}
+
+.gcrb .gcrb__hit::before {
+  content: none;
+}
+
+.gcrb .gcrb__skeleton-hit {
+  min-height: 112px;
+}
+
+.gcrb .gcrb__hit .gcrb__photo {
+  border-radius: 6px;
+  background: var(--gcrb-white);
+}
+
+.gcrb .gcrb__hit-text {
+  color: var(--gcrb-text-subdued);
+  font: var(--gcrb-small);
+}
+
+/* A phone: price and button in a row of their own below the words. */
+.gcrb .gcrb__hit-side {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.gcrb .gcrb__hit-side p {
+  margin: 0;
+}
+
+.gcrb .gcrb__hit-side .gcrb__button {
+  min-height: 44px;
+  margin-left: auto;
+  padding: 9px 24px;
+  text-decoration: none;
+}
+
+.gcrb .gcrb__hit-news {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--gcrb-text);
+  font: var(--gcrb-small);
+  font-weight: 700;
+}
+
+.gcrb .gcrb__hit-news:empty {
+  display: block;
+  position: absolute;
+}
+
+.gcrb .gcrb__more-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  color: var(--gcrb-text);
+  cursor: pointer;
+  font: var(--gcrb-small);
+  font-weight: 700;
+  list-style: none;
+}
+
+.gcrb .gcrb__more-title::-webkit-details-marker {
+  display: none;
+}
+
+.gcrb .gcrb__more-title::before,
+.gcrb .gcrb__more-title::after {
+  content: none;
+}
+
+.gcrb .gcrb__more-title .gcrb__icon {
+  width: 18px;
+  height: 18px;
+}
+
+.gcrb .gcrb__more[open] .gcrb__more-title .gcrb__icon {
+  transform: rotate(180deg);
+}
+
+.gcrb .gcrb__more-list {
+  margin: 0;
+  padding: 0;
+  color: var(--gcrb-text-subdued);
+  font: var(--gcrb-small);
+  list-style: none;
+}
+
+.gcrb .gcrb__more-list li {
+  margin: 0;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+
+.gcrb .gcrb__more-list li::before {
+  content: none;
+}
+
+@media (min-width: 750px) {
+  .gcrb .gcrb__hit {
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    gap: 12px 16px;
+  }
+
+  .gcrb .gcrb__hit-side {
+    grid-column: auto;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: flex-start;
+  }
+
+  .gcrb .gcrb__hit-side .gcrb__button {
+    min-width: 150px;
+  }
+}

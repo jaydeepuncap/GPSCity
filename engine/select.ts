@@ -278,6 +278,8 @@ export function selectCandidates(
       continue;
     }
 
+    const loose = (s: string) => ({ sku: s, title: catalog.parts.get(s)?.title ?? null, roles: catalog.parts.get(s)?.roles ?? [] });
+    const inner = source === "sold_as_parts" ? lineSkus.filter((s) => !kit.leaves.includes(s)) : [];
     const lines: CartLine[] = lineSkus.map((sku) => ({ sku, variantId: sales.get(sku)!.variantIds[0] }));
     const stock = lineSkus.map((sku) => sales.get(sku)!.availableForSale);
     const prices = lineSkus.map((sku) => sales.get(sku)!.price?.[answers.market] ?? null);
@@ -290,8 +292,9 @@ export function selectCandidates(
       sku: kit.sku,
       title: kit.title,
       source,
-      parts: kit.leaves.map((s) => ({ sku: s, title: catalog.parts.get(s)?.title ?? null, roles: catalog.parts.get(s)?.roles ?? [] })),
+      parts: kit.leaves.map(loose),
       lines,
+      ...(inner.length && { assemblies: inner.map((s) => ({ sku: s, title: catalog.kits.get(s)?.title ?? null, parts: (catalog.kits.get(s)?.leaves ?? []).map(loose) })) }),
       labels,
       reasons: fits,
       facts: {

@@ -152,7 +152,7 @@ function PathView({
             {path.questions.map((q, i) => {
               const lock = locks.get(q.id);
               const notes = [
-                q.autoSelect ? "Selected automatically when only one answer is possible." : null,
+                q.uses === "vehicle.model" ? "Always asked." : q.autoSelect ? "Selected automatically when only one answer is possible." : null,
                 q.notSure ? `Offers "${q.notSureLabel?.en ?? "Not sure / show all"}".` : null,
                 FACTS[q.uses].list === "long" ? "Long list (sorted, searchable)." : null,
               ].filter(Boolean) as string[];

@@ -1,0 +1,90 @@
+# RAM Mount Builder on the store: notes for staff
+
+For GPS City staff who look after the store. No code needed. The Builder is two
+app blocks you add in the theme editor, like any other section:
+
+- **Mount Builder**: the Builder itself. Shoppers answer a few questions, or type a
+  part number, and get up to three kits.
+- **Builder shortcuts**: 8 device buttons for the homepage. Each opens the Builder
+  with that device already chosen.
+
+Always try a change on an **unpublished copy** of the theme first.
+
+## Where to change what
+
+| To change | Go to |
+|---|---|
+| Start screen: headings, the two cards' text and pictures, part-number box | Theme editor → **Mount Builder** block → Start screen, Part-number box |
+| Phone number and help lines | The same block → **Help**. `[phone]` in a line becomes the phone link |
+| The line under each part of a kit; the Contact us page | The same block → **Results screen** |
+| Words in the pop-ups (Restart, unticking a part, no drilling) | The same block → **Pop-ups and notes** |
+| The questions: wording, order, answer names, which answers are hidden | RAM Builder app → **Question flow** (then publish the changes) |
+| Which paths shoppers see (Device, Vehicle), special orders | RAM Builder app → **Settings** |
+| Which kits come first, or never | RAM Builder app → **Ranking**, pins and hides |
+| Product names, pictures, prices, stock | The Shopify product, as always |
+| Homepage heading and the 8 buttons | Theme editor → **Builder shortcuts** block |
+| Small fixed words ("Add to cart", "Out of stock", "Filter…") | They come with the app: ask the developer |
+
+Good to know:
+- Pictures for the two start cards: 480 x 220 pixels or larger. Without one, shoppers
+  see a grey placeholder.
+- A device button is hidden from shoppers while no kit fits that device. In the
+  theme editor a note tells you which.
+- Question flow doesn't offer "Not sure / show all" for make, model and year: shoppers
+  answer those in dropdowns, which don't have it.
+- Don't change **App address** in either block, unless the app proxy address was
+  changed in Shopify.
+
+## Adding the blocks to a theme
+
+1. Online Store → Themes → the unpublished copy → **Customize**.
+2. Open the page with the Builder (on the test store: "Build a mount", template
+   `mount-builder`).
+3. **Add section** → **Apps** → **Mount Builder**. Turn **Make section full width** off
+   and save.
+4. Open the homepage. **Add section** → **Apps** → **Builder shortcuts**. If its page
+   isn't at the address `build-a-mount`, choose it at **Mount Builder page**. Save.
+5. In the preview, press a device button. The Builder should open with that device
+   chosen.
+
+To take a block off, remove its section. Nothing is left behind in the theme.
+
+## When a shopper reports a problem
+
+| They see | It means | Do this |
+|---|---|---|
+| "Out of stock" and the button is off | At least one ticked part is sold out in Shopify | Check that part's stock. The Builder names it |
+| "… Please call us" | GPS City doesn't sell the part online, or it is hidden or discontinued | Sell or link the product in the app (Products), if it should be sold |
+| A message with the phone number and **Try again** | The app or Shopify didn't answer | Try it yourself. If it stays, tell the developer |
+| "The kit in that link isn't one of the best options now" | An old link; the best kits have changed | Nothing: the current kits are shown below it |
+| "We couldn't use the choice in that link" | The link names a device or answer that no longer exists | Correct the link, if it is ours |
+| A kit that shouldn't be there | RAM's data says it fits | App → **Kit tester**: give the same answers, see why it is offered, then hide or correct it |
+
+## Before launch
+
+To do:
+- [ ] Pictures for the two start cards.
+- [ ] The homepage tile "Build your own mount kit" now links to nothing (`#`). Link it to
+      the Builder's page.
+- [ ] The cart shows the placeholder text "[chosen model]". It comes from the theme, not
+      from the Builder.
+- [ ] The theme's cart must not show the kit's hidden notes (names that start with `_`).
+      Check with a kit that is sold as parts; if they show, a theme developer hides them.
+- [ ] Try it on real phones (iPhone and Android) and with a screen reader. This hasn't
+      been done.
+- [ ] Try prices and stock for Canada and for a B2B customer. The test store has neither.
+- [ ] Try it with GPS City's real stock. Most products on the test store have none.
+
+To decide (Nil / GPS City):
+- [ ] Some kits sold as separate parts may be missing a part. Hide them until
+      staff have checked them?
+- [ ] Buying the parts one by one often costs more than the kit as one product. Is that OK?
+- [ ] **Question flow: Stop asking when this many kits or fewer are left** is 3. The device's make
+      and model, and the vehicle, are always asked. With 0, every question that still makes
+      a difference is asked.
+- [ ] A laptop shopper who skips the vehicle can still be shown kits made for one vehicle.
+      Hide those?
+- [ ] A "Hardware" part of the kit (bolts and so on) needs more of RAM's data. Import it?
+
+Left out of this version: saving a kit, Add-ons, "See other options", quantities other
+than 1, and a "See all devices" button.

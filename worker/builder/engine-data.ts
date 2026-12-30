@@ -242,6 +242,8 @@ export interface BuilderOverrides {
   rules?: ConnectionRules;
   ranking?: RankCriterion[];
   pins?: PinHide[];
+  /** Leave out kits the Builder puts together itself, for a screen that only shows RAM's own kits. */
+  ramKitsOnly?: boolean;
 }
 
 /**
@@ -265,7 +267,8 @@ export async function runBuilder(db: D1Database, answers: Answers, audience: Aud
     };
   }
 
-  const { catalog, sales, settings, rules, ranking, pins } = await loadEngineInputs(db, importId, answers, overrides);
+  const { catalog, sales, settings: stored, rules, ranking, pins } = await loadEngineInputs(db, importId, answers, overrides);
+  const settings: EngineSettings = overrides.ramKitsOnly ? { ...stored, assembledKits: "off" } : stored;
   const out = runEngine({ catalog, sales, answers, settings, rules, ranking, pins, audience });
   return { ...out, liveImportId: importId, ignoredCorrections: catalog.ignoredCorrections };
 }

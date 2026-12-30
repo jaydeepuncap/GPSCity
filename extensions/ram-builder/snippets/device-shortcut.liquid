@@ -1,0 +1,50 @@
+{%- comment -%}
+  One homepage shortcut: a link to the Builder with the device already chosen.
+  device: its name in the page address (?device=phone). page: the Builder page.
+  The names and drawings are the Builder's own (assets/ram-builder-pictures.js).
+{%- endcomment -%}
+{%- case device -%}
+  {%- when 'phone' -%}
+    {%- assign name = 'devices.phone' | t -%}
+    {%- assign drawing = 'M16 5h16a2 2 0 0 1 2 2v34a2 2 0 0 1-2 2H16a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM21 38h6' -%}
+  {%- when 'tablet' -%}
+    {%- assign name = 'devices.tablet' | t -%}
+    {%- assign drawing = 'M11 5h26a2 2 0 0 1 2 2v34a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM14 10h20v26H14zM24 39.5v.01' -%}
+  {%- when 'laptop' -%}
+    {%- assign name = 'devices.laptop' | t -%}
+    {%- assign drawing = 'M10 10h28a2 2 0 0 1 2 2v20H8V12a2 2 0 0 1 2-2zM3 36h42l-2 3H5zM13 15h22v12H13z' -%}
+  {%- when 'camera' -%}
+    {%- assign name = 'devices.camera' | t -%}
+    {%- assign drawing = 'M6 14h9l3-5h12l3 5h9v24H6zM24 33a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM37 19v.01' -%}
+  {%- when 'gps' -%}
+    {%- assign name = 'devices.gps' | t -%}
+    {%- assign drawing = 'M8 10h32a2 2 0 0 1 2 2v22a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V12a2 2 0 0 1 2-2zM24 31s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11zM24 21v.01M18 40h12' -%}
+  {%- when 'fish-finder' -%}
+    {%- assign name = 'devices.fish_finder' | t -%}
+    {%- assign drawing = 'M7 9h34v24H7zM19 33v6M29 33v6M14 39h20M13 21c4-6 11-6 16 0-5 6-12 6-16 0zM29 21l6-4v8zM18 20v.01' -%}
+  {%- when 'printer' -%}
+    {%- assign name = 'devices.printer' | t -%}
+    {%- assign drawing = 'M14 17V6h20v11M8 17h32a2 2 0 0 1 2 2v14h-8v-6H14v6H6V19a2 2 0 0 1 2-2zM14 27h20v15H14zM19 33h10M19 37h10M36 22v.01' -%}
+  {%- when 'radio-handheld' -%}
+    {%- assign name = 'devices.radio_handheld' | t -%}
+    {%- assign drawing = 'M16 16h16v27H16zM19 16V4M20 20h8v6h-8zM21 31h6M21 35h6M21 39h6M28 16v-3h3v3' -%}
+  {%- when 'scanner' -%}
+    {%- assign name = 'devices.scanner' | t -%}
+    {%- assign drawing = 'M8 10h24l6 5-6 6H20l4 18h-8l-5-18H8zM42 11l3-2M43 15h3M42 19l3 2M22 26h4' -%}
+  {%- when 'handheld-pc' -%}
+    {%- assign name = 'devices.handheld_pc' | t -%}
+    {%- assign drawing = 'M15 4h18a2 2 0 0 1 2 2v36a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM17 8h14v15H17zM18 28h2M23 28h2M28 28h2M18 33h2M23 33h2M28 33h2M18 38h2M23 38h2M28 38h2' -%}
+  {%- when 'vehicle-mount-computer' -%}
+    {%- assign name = 'devices.vehicle_mount_computer' | t -%}
+    {%- assign drawing = 'M7 8h34v24H7zM12 13h24v14H12zM24 32v6M16 42h16l-3-4H19z' -%}
+{%- endcase -%}
+{%- if name != blank -%}
+  <li class="gcrb__card" data-gcrb-device="{{ device }}">
+    <a class="gcrb__card-button" href="{{ page }}device={{ device }}">
+      <span class="gcrb__card-title">{{ name | escape_once }}</span>
+      <span class="gcrb__card-picture gcrb__card-picture--drawing">
+        <svg class="gcrb__icon" viewBox="0 0 48 48" aria-hidden="true"><path d="{{ drawing }}"></path></svg>
+      </span>
+    </a>
+  </li>
+{%- endif -%}

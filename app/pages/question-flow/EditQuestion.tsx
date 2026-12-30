@@ -6,6 +6,8 @@ import { FieldBox } from "../product/ChipField";
 import { Answers } from "./Answers";
 
 const DEFAULT_NOT_SURE = "Not sure / show all";
+/** Shoppers answer these in dropdowns, which don't offer "Not sure / show all". */
+const DROPDOWNS: Array<FlowQuestion["uses"]> = ["device.make", "device.model", "vehicle.year", "vehicle.make", "vehicle.model"];
 
 /** The edit panel for one question: wording and its two switches. Changes stay on the page until Save draft. */
 /** Inside the Edit pop-up (QuestionFlow.tsx gives it its heading and Done). */
@@ -37,13 +39,28 @@ export function EditQuestion({ q, pathId, revision, onChange }: { q: FlowQuestio
           <TextField label="Help line (optional)" value={q.help?.en ?? ""} onChange={onHelp} details="A short hint under the question. Leave empty for none." />
         </FieldBox>
         <FieldBox name="autoSelect">
-          <Switch label="Select automatically when only one answer is possible" checked={q.autoSelect} onChange={onAuto} />
-          <s-text color="subdued">The answer still shows in the shopper's breadcrumb.</s-text>
+          {q.uses === "vehicle.model" ? (
+            <s-text>Always asked, even when only one model is left, so shoppers confirm their own model.</s-text>
+          ) : (
+            <>
+              <Switch label="Select automatically when only one answer is possible" checked={q.autoSelect} onChange={onAuto} />
+              <s-text color="subdued">The answer still shows in the shopper's breadcrumb.</s-text>
+            </>
+          )}
         </FieldBox>
         <FieldBox name="notSure">
-          <Switch label='Offer "Not sure / show all"' checked={q.notSure} onChange={onNotSure} />
-          <s-text color="subdued">Lets shoppers skip this question and keep every kit, including kits RAM gives no value for.</s-text>
-          {q.notSure && <TextField label='Wording for "Not sure / show all"' value={q.notSureLabel?.en ?? ""} onChange={onNotSureLabel} />}
+          {DROPDOWNS.includes(q.uses) ? (
+            <>
+              {q.notSure && <Switch label='Offer "Not sure / show all"' checked onChange={onNotSure} />}
+              <s-text>Shoppers answer this question in a dropdown, which doesn't offer "Not sure / show all".</s-text>
+            </>
+          ) : (
+            <>
+              <Switch label='Offer "Not sure / show all"' checked={q.notSure} onChange={onNotSure} />
+              <s-text color="subdued">Lets shoppers skip this question and keep every kit, including kits RAM gives no value for.</s-text>
+            </>
+          )}
+          {q.notSure && !DROPDOWNS.includes(q.uses) && <TextField label='Wording for "Not sure / show all"' value={q.notSureLabel?.en ?? ""} onChange={onNotSureLabel} />}
         </FieldBox>
         <Answers pathId={pathId} q={q} onChange={onChange} revision={revision} />
         <s-text color="subdued">Changes stay on this page until you click Save draft. Shoppers only see them after they're published.</s-text>

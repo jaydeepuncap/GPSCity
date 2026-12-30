@@ -6,7 +6,7 @@
 import { adminAnswers } from "./answers";
 import type { FactsList } from "./facts";
 import { FACTS, checkFlow, type QuestionFlow } from "./flow";
-import { walkFlow } from "./next-step";
+import { allAnswers, walkFlow } from "./next-step";
 
 export interface DeadEndFinding {
   level: "blocker" | "warning";
@@ -60,6 +60,17 @@ export function checkDeadEnds(
     const off = on ? "" : " (This path is off, so shoppers don't see it yet.)";
     const where = `the ${path.label.en} path`;
 
+    // After Laptop the Device path borrows the vehicle questions of another path:
+    // point staff to the question they can change.
+    const placeOf = (question: string) => {
+      const from = path.questions.some((q) => q.id === question)
+        ? undefined
+        : flow.paths.map((p) => ({ p, q: p.questions.find((q) => q.uses === question.replace("_", ".")) })).find((x) => x.q);
+      return from
+        ? { path: from.p.id, question: from.q!.id, note: ` This question's answers are set on the ${from.p.label.en} path.` }
+        : { path: path.id, question, note: "" };
+    };
+
     // Questions shoppers would skip with kits left, because every answer with kits is hidden.
     const allHidden = new Map<string, { title: string; times: number; trail: string[]; kits: number }>();
     let emptyScreen: { title: string; trail: string[]; question: string } | null = null;
@@ -85,16 +96,18 @@ export function checkDeadEnds(
     for (const [question, h] of allHidden) {
       const after = h.trail.length ? `after ${h.trail.map((t) => `"${t}"`).join(", ")}` : "at the start";
       const more = h.times > 1 ? ` This happens in ${fmt(h.times)} places; this is the first.` : "";
+      const at = placeOf(question);
       findings.push({
         level,
-        path: path.id,
-        question,
-        text: `"${h.title}" on ${where}: ${after}, every answer with kits is hidden and there's no "Not sure / show all", so shoppers would skip it with ${kitsText(h.kits)} left.${more}${off}`,
+        path: at.path,
+        question: at.question,
+        text: `"${h.title}" on ${where}: ${after}, every answer with kits is hidden and there's no "Not sure / show all", so shoppers would skip it with ${kitsText(h.kits)} left.${more}${at.note}${off}`,
       });
     }
     const empty = emptyScreen as { title: string; trail: string[]; question: string } | null;
     if (empty) {
-      findings.push({ level, path: path.id, question: empty.question, text: `"${empty.title}" on ${where} would show no answers while kits are left (${empty.trail.join(", ") || "at the start"}).${off}` });
+      const at = placeOf(empty.question);
+      findings.push({ level, path: at.path, question: at.question, text: `"${empty.title}" on ${where} would show no answers while kits are left (${empty.trail.join(", ") || "at the start"}).${at.note}${off}` });
     }
     if (sum.truncated) {
       findings.push({ level, path: path.id, question: null, text: `The check stopped after ${fmt(sum.screens)} screens on ${where}, so not every answer was tried.${off}` });
@@ -102,6 +115,12 @@ export function checkDeadEnds(
 
     // Warnings: kits reached only through a hidden answer, and settings for values with no kits.
     for (const q of path.questions) {
+      // The Vehicle path offers only spots of the shopper's own kind of vehicle: kits without one need "Not sure".
+      if (q.uses === "location.spot" && q.shown && !q.notSure && path.questions.some((x) => x.uses === "vehicle.year")) {
+        const spots = allAnswers(flow, path.id, q.id, facts)?.keysBySku;
+        const out = facts.kits.filter((k) => k.vehicles.some((v) => v.yearFrom !== null) && !spots?.get(k.sku)?.length).length;
+        if (out) findings.push({ level: "warning", path: path.id, question: q.id, text: `"${q.title.en}" on ${where} doesn't offer "Not sure / show all". RAM gives ${kitsText(out)} no spot for the shopper's kind of vehicle, so shoppers may not reach ${out === 1 ? "it" : "them"}.` });
+      }
       const s = q.answers;
       if (!s.hidden.length && !s.pinned.length && !Object.keys(s.labels).length) continue;
       const list = adminAnswers(flow, path.id, q.id, facts);
@@ -109,7 +128,9 @@ export function checkDeadEnds(
       const name = `"${q.title.en}" (${FACTS[q.uses].name}) on ${where}`;
       for (const a of list.answers) {
         if (a.hidden && a.onlyHere > 0) {
-          const reach = q.notSure ? `Shoppers can still reach ${a.onlyHere === 1 ? "it" : "them"} through "Not sure / show all".` : `Shoppers can't reach ${a.onlyHere === 1 ? "it" : "them"} through this question.`;
+          // Drilling always has a "Not sure" answer, unless both its answers are hidden.
+          const notSure = q.uses === "drilling" ? s.hidden.length < 2 && "Not sure" : q.notSure && "Not sure / show all";
+          const reach = notSure ? `Shoppers can still reach ${a.onlyHere === 1 ? "it" : "them"} through "${notSure}".` : `Shoppers can't reach ${a.onlyHere === 1 ? "it" : "them"} through this question.`;
           findings.push({ level: "warning", path: path.id, question: q.id, text: `Hidden answer "${a.label}" in ${name}: ${kitsText(a.onlyHere)} ${a.onlyHere === 1 ? "is" : "are"} listed only under it. ${reach}` });
         }
         if (a.noKits && (a.renamed || a.pinned || a.hidden)) {

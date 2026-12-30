@@ -3,6 +3,11 @@
 // checked LIVE with Shopify. Any problem → no lines at all (never a partial
 // kit), each problem named. Approved: plain cart lines, each with a hidden
 // "_kit" property (Shopify hides properties starting with "_" at checkout).
+// Several lines also share a "_kit_id", new for every kit added: two of the same
+// kit stay apart, and the page can tell whether all of it got in the cart.
+//
+// `without`: the parts the shopper left out. Only for a kit that can be sold as
+// its separate parts (separate-parts.ts); the rest then go in one by one.
 
 import type { FactsList } from "../../engine/questions/facts";
 import { nextStep, type ChosenAnswer } from "../../engine/questions/next-step";
@@ -11,19 +16,20 @@ import type { AdminGql } from "../matching/bulk";
 import { searchPartForCart } from "./part-search-data";
 import { getFactsData } from "./question-facts-data";
 import { getPublishedFlow } from "./question-flow-store";
-import { otherOptionsFor, SHOPPER_MAX_KITS, stepResults } from "./shopper-view";
+import { otherOptionsFor, SHOPPER_MAX_KITS, stepResults, toShopperKit } from "./shopper-view";
+import { storeProducts } from "./store-products";
 
 export const MAX_QUANTITY = 10;
 const MARKETS: Market[] = ["US", "CA"];
 const SHOPPER_PATHS = new Set<string>(["device", "vehicle"]);
 
 export type CartRequest =
-  | { kind: "kit"; path: string; market: Market; chosen: ChosenAnswer[]; kit: string; quantity: number }
+  | { kind: "kit"; path: string; market: Market; chosen: ChosenAnswer[]; kit: string; without: string[]; quantity: number }
   | { kind: "swap"; path: string; market: Market; chosen: ChosenAnswer[]; kit: string; part: string; replacement: string; quantity: number }
   | { kind: "part"; sku: string; quantity: number };
 
 const KEYS: Record<CartRequest["kind"], string[]> = {
-  kit: ["kind", "path", "market", "chosen", "kit", "quantity"],
+  kit: ["kind", "path", "market", "chosen", "kit", "without", "quantity"],
   swap: ["kind", "path", "market", "chosen", "kit", "part", "replacement", "quantity"],
   part: ["kind", "sku", "quantity"],
 };
@@ -55,7 +61,17 @@ export function parseCartRequest(body: unknown): CartRequest | { error: string }
   }
   const kit = text(b.kit, 200);
   if (!kit) return { error: "Say which kit (kit)." };
-  if (kind === "kit") return { kind, path, market: b.market as Market, chosen, kit, quantity };
+  if (kind === "kit") {
+    const left = b.without ?? [];
+    if (!Array.isArray(left) || left.length > 30) return { error: "without must be a list of part numbers." };
+    const without = new Set<string>();
+    for (const x of left) {
+      const sku = text(x, 100);
+      if (!sku) return { error: "without must be a list of part numbers." };
+      without.add(sku);
+    }
+    return { kind, path, market: b.market as Market, chosen, kit, without: [...without], quantity };
+  }
   const part = text(b.part, 100);
   const replacement = text(b.replacement, 100);
   if (!part || !replacement) return { error: "Say which part is swapped (part) and for what (replacement)." };
@@ -93,7 +109,7 @@ export interface CartLineOut {
   sku: string;
   quantity: number;
   /** Hidden at checkout (starts with "_"); absent for a part, or a kit sold as one product, added from search */
-  properties?: { _kit: string };
+  properties?: { _kit: string; _kit_id?: string };
 }
 export type CartCheck =
   | { ok: true; lines: CartLineOut[] }
@@ -124,6 +140,16 @@ export async function checkCart(db: D1Database, req: CartRequest, live: LiveVari
       if (!kit) return fail(NOT_OFFERED, req.kit);
       lines = kit.lines;
       kitLabel = kit.sku;
+      if (req.without.length) {
+        const store = await storeProducts(db, [...kit.parts, ...kit.lines].map((p) => p.sku));
+        const shown = toShopperKit(kit, 0, store, facts.kits.find((one) => one.sku === kit.sku), data.settings.specialOrder === "hide");
+        const rest = shown.parts.filter((p) => !req.without.includes(p.sku));
+        const known = req.without.every((sku) => shown.parts.some((p) => p.sku === sku));
+        if (!shown.separate || !known || rest.some((p) => !p.variantId)) return fail(NOT_OFFERED, req.kit);
+        if (!rest.length) return fail("Tick at least one part.", req.kit);
+        lines = rest.map((p) => ({ sku: p.sku, variantId: p.variantId! }));
+        kitLabel = `${kit.sku} without ${req.without.join(", ")}`;
+      }
     } else {
       if (data.settings.assembledKits !== "live") return fail("Other options aren't available yet.");
       const out = await otherOptionsFor(db, step, facts, req.kit, req.part, "shopper");
@@ -146,20 +172,25 @@ export async function checkCart(db: D1Database, req: CartRequest, live: LiveVari
   const problems: Array<{ sku: string; reason: string }> = [];
   for (const l of lines) {
     const v = now.get(l.variantId);
+    if (problems.some((x) => x.sku === l.sku)) continue;
     if (!v?.exists || !v.active) problems.push({ sku: l.sku, reason: `${l.sku} is no longer sold.` });
     else if (!v.availableForSale) problems.push({ sku: l.sku, reason: `${l.sku} is sold out.` });
   }
   if (problems.length) {
     return { ok: false, problems, message: `${problems.map((p) => p.reason).join(" ")} Nothing was added to your cart.` };
   }
+  // A part that is in the kit twice is one line with twice the quantity, as Shopify would make of it.
+  const times = new Map<string, number>();
+  for (const l of lines) times.set(l.variantId, (times.get(l.variantId) ?? 0) + 1);
+  const kitId = kitLabel && lines.length > 1 ? { _kit_id: crypto.randomUUID().slice(0, 8) } : {};
   return {
     ok: true,
-    lines: lines.map((l) => ({
+    lines: lines.filter((l, i) => lines.findIndex((x) => x.variantId === l.variantId) === i).map((l) => ({
       id: Number(l.variantId.split("/").pop()),
       variantId: l.variantId,
       sku: l.sku,
-      quantity: req.quantity,
-      ...(kitLabel ? { properties: { _kit: kitLabel } } : {}),
+      quantity: req.quantity * times.get(l.variantId)!,
+      ...(kitLabel ? { properties: { _kit: kitLabel, ...kitId } } : {}),
     })),
   };
 }

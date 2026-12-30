@@ -10,11 +10,14 @@
 // behind a reason, the Builder's internal answers, engine notes.
 
 import { runBuilder, runSwap } from "./engine-data";
+import { withSections, type Section } from "./kit-sections";
+import { canSeparate } from "./separate-parts";
+import { storeProducts, type StoreProduct } from "./store-products";
 import type { Audience } from "../../engine/assemble";
 import type { SwapResult } from "../../engine/swap";
-import type { ComponentFacts, FactsList } from "../../engine/questions/facts";
+import type { ComponentFacts, FactsList, KitFacts } from "../../engine/questions/facts";
 import type { ChosenAnswer, Crumb, QuestionStep, ResultsStep, StepResult } from "../../engine/questions/next-step";
-import type { Answers, Candidate, CandidateSource, NearDuplicate, OptionLabel, Role } from "../../engine/types";
+import type { Answers, Candidate, CandidateSource, NearDuplicate, OptionLabel, Reason, Role } from "../../engine/types";
 
 export interface StepKits {
   ranked: Candidate[];
@@ -41,7 +44,9 @@ export async function stepResults(
   const duplicates = new Map<string, NearDuplicate>();
   const notes = new Set<string>();
   for (const answers of step.builderAnswers) {
-    const r = await runBuilder(db, answers, "shopper");
+    // The questions end with RAM's own kits. One put together from parts could push its
+    // near-copy out of the list, and then not be shown itself.
+    const r = await runBuilder(db, answers, "shopper", { ramKitsOnly: true });
     for (const k of r.ranked) if (left.has(k.sku) && !ranked.has(k.sku)) (ranked.set(k.sku, k), foundWith.set(k.sku, answers));
     for (const d of r.duplicates) if (left.has(d.sku) && !duplicates.has(d.sku)) duplicates.set(d.sku, d);
     for (const n of r.notes) notes.add(n);
@@ -59,15 +64,40 @@ export interface ShopperKit {
   rank: number;
   label: OptionLabel;
   sku: string;
+  /** GPS City's own product name when it sells the kit as one product (and the name says which one), else RAM's */
   title: string;
   /** "kit": sold as one product; "parts": one cart line per part; "assembled": put together from parts */
   soldAs: "kit" | "parts" | "assembled";
-  parts: Array<{ sku: string; title: string | null; roles: Role[] }>;
+  /** The kit's own product on the store, when it is sold as one product */
+  handle: string | null;
+  image: string | null;
+  /**
+   * In the order they are shown: what the shopper buys, so a small kit sold as one
+   * product is one part. For a kit sold as one product: what is in it. Empty when RAM lists no parts.
+   */
+  parts: ShopperPart[];
+  /** The shopper may leave parts out. False: only sold whole (one product, and its parts can't be sold separately). */
+  separate: boolean;
   /** What goes in the cart (prices come from Shopify on the storefront) */
   lines: Array<{ sku: string; variantId: string }>;
   /** e.g. "Special order" */
   labels: string[];
   whyItFits: string[];
+}
+
+export interface ShopperPart {
+  /** RAM's part number */
+  sku: string;
+  /** GPS City's own product name when it sells the part (and the name says which one), else RAM's */
+  title: string | null;
+  roles: Role[];
+  section: Section;
+  /** Its product on the store; null when GPS City doesn't sell it on its own */
+  handle: string | null;
+  image: string | null;
+  /** The variant to buy it on its own; null when that isn't possible */
+  variantId: string | null;
+  labels: string[];
 }
 
 interface ShopperBase {
@@ -78,7 +108,15 @@ interface ShopperBase {
 }
 export interface ShopperQuestion extends ShopperBase {
   status: "question";
-  question: { id: string; title: string; help: string | null; options: Array<{ id: string; label: string; kits?: number }> };
+  question: { id: string; title: string; help: string | null; options: ShopperOption[] };
+}
+export interface ShopperOption {
+  id: string;
+  label: string;
+  /** Only when "show counts" is on */
+  kits?: number;
+  /** false: no kit for this answer ("No drilling", which is always shown); the page explains instead of asking */
+  hasKits?: false;
 }
 export interface ShopperResults extends ShopperBase {
   status: "results";
@@ -98,17 +136,62 @@ export type ShopperStep = ShopperQuestion | ShopperResults | ShopperError;
 
 const SOLD_AS: Record<CandidateSource, ShopperKit["soldAs"]> = { sold_as_kit: "kit", sold_as_parts: "parts", assembled: "assembled" };
 
-export function toShopperKit(c: Candidate, i: number): ShopperKit {
+/** The reasons that say why a kit fits. Others are about how GPS City sells it, or for staff. */
+const ABOUT_FIT = new Set(["device", "vehicle", "location"]);
+/** Where a value came from: for staff only. */
+const FOR_STAFF = / \((?:taken from its (?:holder|parts)|staff correction)\)/g;
+
+/**
+ * "Why this fits", in words for shoppers. Drilling is always said, also when the
+ * shopper wasn't sure: that is the difference between the kits they then see.
+ */
+export function shopperReasons(reasons: Reason[], noDrilling: boolean | undefined): string[] {
+  const fits = reasons.filter((r) => ABOUT_FIT.has(r.rule) && r.text !== "No device chosen.").map((r) => r.text.replace(FOR_STAFF, ""));
+  if (noDrilling === undefined) return fits;
+  return [...fits, noDrilling ? "No drilling needed." : "Drilling may be needed."];
+}
+
+/** The parts as the shopper buys them. */
+function boughtParts(c: Candidate) {
+  if (c.source === "sold_as_kit") return c.parts;
+  return c.lines.map(({ sku }) => {
+    const small = c.assemblies?.find((one) => one.sku === sku);
+    if (small) return { sku, title: small.title, roles: [...new Set(small.parts.flatMap((p) => p.roles))], madeOf: small.parts };
+    return c.parts.find((p) => p.sku === sku) ?? { sku, title: null, roles: [] };
+  });
+}
+
+export function toShopperKit(c: Candidate, i: number, store: Map<string, StoreProduct>, about?: Pick<KitFacts, "noDrilling" | "devices" | "deviceTypes">, hideSpecialOrder = false): ShopperKit {
+  const own = c.source === "sold_as_kit" ? store.get(c.sku) : undefined;
+  const canBuy = (one?: StoreProduct) => Boolean(one?.variantId) && !(hideSpecialOrder && one?.labels.includes("Special order"));
+  const sold = c.parts.map((p) => ({ ...p, sold: canBuy(store.get(p.sku)) }));
+  const forDevice = Boolean(about?.devices.length || about?.deviceTypes.length);
   return {
     rank: i + 1,
     label: OPTION_LABELS[i],
     sku: c.sku,
-    title: c.title,
+    title: own?.title ?? c.title,
     soldAs: SOLD_AS[c.source],
-    parts: c.parts.map((p) => ({ sku: p.sku, title: p.title, roles: [...p.roles] })),
+    handle: own?.handle ?? null,
+    image: own?.image ?? null,
+    // Sections first: they go by RAM's own names.
+    parts: withSections(boughtParts(c), c.facts.isPoleKit).map((p) => {
+      const sold = store.get(p.sku);
+      return {
+        sku: p.sku,
+        title: sold?.title ?? p.title,
+        roles: [...p.roles],
+        section: p.section,
+        handle: sold?.handle ?? null,
+        image: sold?.image ?? null,
+        variantId: sold?.variantId ?? null,
+        labels: [...(sold?.labels ?? [])],
+      };
+    }),
+    separate: c.source !== "sold_as_kit" || canSeparate({ title: c.title, poleKit: c.facts.isPoleKit, forDevice, parts: sold }),
     lines: c.lines.map((l) => ({ sku: l.sku, variantId: l.variantId })),
     labels: [...c.labels],
-    whyItFits: c.reasons.map((r) => r.text),
+    whyItFits: shopperReasons(c.reasons, about?.noDrilling),
   };
 }
 
@@ -116,7 +199,7 @@ const crumbs = (b: Crumb[]): ShopperBase["breadcrumb"] =>
   b.map((c) => ({ question: c.question, questionTitle: c.questionTitle, option: c.option, label: c.label, automatic: c.automatic }));
 const back = (b: ChosenAnswer[] | null) => (b ? b.map((x) => ({ question: x.question, option: x.option })) : null);
 
-function screen(s: QuestionStep | ResultsStep, kits: Candidate[], showCounts: boolean): ShopperQuestion | ShopperResults {
+function screen(s: QuestionStep | ResultsStep, kits: ShopperKit[], showCounts: boolean): ShopperQuestion | ShopperResults {
   const base = { path: s.path, breadcrumb: crumbs(s.breadcrumb), back: back(s.back) };
   if (s.status === "question") {
     return {
@@ -126,18 +209,27 @@ function screen(s: QuestionStep | ResultsStep, kits: Candidate[], showCounts: bo
         id: s.question.id,
         title: s.question.title,
         help: s.question.help,
-        options: s.question.options.map((o) => (showCounts ? { id: o.id, label: o.label, kits: o.kits } : { id: o.id, label: o.label })),
+        options: s.question.options.map((o) => ({
+          id: o.id,
+          label: o.label,
+          ...(showCounts ? { kits: o.kits } : {}),
+          ...(o.kits === 0 ? { hasKits: false as const } : {}),
+        })),
       },
     };
   }
-  const top = kits.slice(0, SHOPPER_MAX_KITS).map(toShopperKit);
-  return { status: "results", ...base, kits: top, noKit: top.length ? null : NO_KIT_MESSAGE };
+  return { status: "results", ...base, kits, noKit: kits.length ? null : NO_KIT_MESSAGE };
 }
 
 /** The shopper's answer for one step of the questions. Results only on the device and vehicle paths. */
-export async function toShopperStep(db: D1Database, step: StepResult, facts: FactsList, showCounts: boolean): Promise<ShopperStep> {
-  const kitsFor = async (s: QuestionStep | ResultsStep) =>
-    s.status === "results" ? ((await stepResults(db, s, s.path, facts)).results?.ranked ?? []) : [];
+export async function toShopperStep(db: D1Database, step: StepResult, facts: FactsList, showCounts: boolean, hideSpecialOrder = false): Promise<ShopperStep> {
+  const kitsFor = async (s: QuestionStep | ResultsStep): Promise<ShopperKit[]> => {
+    if (s.status !== "results") return [];
+    const top = ((await stepResults(db, s, s.path, facts)).results?.ranked ?? []).slice(0, SHOPPER_MAX_KITS);
+    if (!top.length) return [];
+    const store = await storeProducts(db, top.flatMap((k) => [k.sku, ...k.parts.map((p) => p.sku), ...k.lines.map((l) => l.sku)]));
+    return top.map((k, i) => toShopperKit(k, i, store, facts.kits.find((one) => one.sku === k.sku), hideSpecialOrder));
+  };
   if (step.status === "error") {
     const s = step.screen;
     return { status: "error", code: step.code, message: step.message, screen: s ? screen(s, await kitsFor(s), showCounts) : null };

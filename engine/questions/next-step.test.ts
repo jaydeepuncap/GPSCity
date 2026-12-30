@@ -5,7 +5,7 @@ import { runEngine } from "../run";
 import { DEFAULT_SETTINGS, type PinHide, type SaleInfo } from "../types";
 import { buildFactsList } from "./facts";
 import { defaultFlow, type QuestionFlow } from "./flow";
-import { MAX_ANSWERS, nextStep, slug, type ChosenAnswer, type QuestionStep, type ResultsStep, type StepResult } from "./next-step";
+import { allAnswers, MAX_ANSWERS, nextStep, slug, type ChosenAnswer, type QuestionStep, type ResultsStep, type StepResult } from "./next-step";
 
 // MADE-UP data only. Real-data acceptance tests come in step 3a.
 
@@ -74,6 +74,7 @@ const r = (s: StepResult) => {
   if (s.status !== "results") throw new Error(`Expected results, got ${JSON.stringify(s).slice(0, 300)}`);
   return s;
 };
+const NOT_SURE_DRILLING = "Not sure: show both, and explain the difference";
 const opts = (s: StepResult) => q(s).question.options.map((o) => `${o.label} (${o.kits})`);
 const crumbs = (s: StepResult) => (s.status === "error" ? [] : s.breadcrumb.map((c) => `${c.label}${c.automatic ? " [auto]" : ""}`));
 
@@ -81,8 +82,8 @@ describe("Device path", () => {
   test("Device type: only types with kits, merged spellings, 'Other devices' last; Radio (Console) never shown", () => {
     const s = q(step("device", []));
     expect(s.question.id).toBe("device_type");
-    expect(opts(s)).toEqual(["Phone (6)", "Fish Finder (1)", "Tablet (1)", "Other devices (type not given by RAM) (1)"]);
-    expect(s.question.options.map((o) => o.id)).toEqual(["phone", "fish-finder", "tablet", "no-type"]);
+    expect(opts(s)).toEqual(["Phone (6)", "Laptop (4)", "Fish Finder (1)", "Tablet (1)", "Other devices (type not given by RAM) (1)"]);
+    expect(s.question.options.map((o) => o.id)).toEqual(["phone", "laptop", "fish-finder", "tablet", "no-type"]);
     expect(s.back).toBeNull();
   });
 
@@ -106,7 +107,7 @@ describe("Device path", () => {
   test("Exact spot, Not sure, then 'No drilling' leaves the kit that can go up without drilling", () => {
     const a: Array<[string, string]> = [["device_type", "phone"], ["make", "acme"], ["case", "without"], ["where", "car-and-truck"]];
     expect(opts(step("device", a))).toEqual(["Dashboard (1)", "Windshield (1)", "Not sure / show all (2)"]);
-    expect(opts(step("device", [...a, ["spot", "not-sure"]]))).toEqual(["Drilling is OK (2)", "No drilling (1)"]);
+    expect(opts(step("device", [...a, ["spot", "not-sure"]]))).toEqual(["No drilling (1)", "Drilling is OK (2)", `${NOT_SURE_DRILLING} (2)`]);
     const done = r(step("device", [...a, ["spot", "not-sure"], ["drilling", "no"]]));
     expect(done.kitSkus).toEqual(["K1"]);
     expect(done.builderAnswers).toEqual([
@@ -154,7 +155,7 @@ describe("Go Back, and same answers in → same screen out", () => {
 
   test("answer ids stay the same whatever came before", () => {
     const viaPhone = q(step("device", [["device_type", "phone"], ["make", "acme"], ["case", "without"]]));
-    const viaTablet = r(step("device", [["device_type", "tablet"]]));
+    const viaTablet = q(step("device", [["device_type", "tablet"]]));
     expect(viaPhone.question.options.find((o) => o.label === "Car & Truck")!.id).toBe("car-and-truck");
     expect(viaTablet.breadcrumb.find((c) => c.question === "where")!.option).toBe("car-and-truck");
   });
@@ -203,7 +204,21 @@ describe("staff choices", () => {
     const flow = flowWith((f) => (f.settings.stopAtKits = 3));
     const s = r(step("device", [["device_type", "phone"], ["make", "bolt"]], flow));
     expect(s.reason).toBe("Only 1 kit is left (stop at 3 or fewer).");
-    expect(s.trail.filter((t) => t.outcome === "not_reached").map((t) => t.question)).toEqual(["model", "case", "where", "spot", "drilling"]);
+    // The model isn't passed over (approved 29 Dec 2026); here it has one answer, so nobody is asked.
+    expect(crumbs(s)).toEqual(["Phone", "Bolt", "B1 [auto]"]);
+    expect(s.trail.filter((t) => t.outcome === "not_reached").map((t) => t.question)).toEqual(["case", "where", "spot", "drilling"]);
+  });
+
+  test("stop early: not before the device's model, as the kits left can be for another one (approved 29 Dec 2026)", () => {
+    const made = [["Bolt", "CK75"], ["Bolt", "CK70"], ["Acme", "S1"], ["Acme", "S2"]].map(([make, model]) =>
+      kit(`K-${model}`, { devices: [dev(make, model, ["Scanner"])], locations: [loc("Car & Truck", "Dashboard")] }),
+    );
+    const few = buildFactsList(buildCatalog(made), new Map(made.map((p) => [p.sku, sale(p.sku)])), DEFAULT_SETTINGS, [], "US");
+    const ask = (answers: Array<[string, string]>) =>
+      nextStep({ flow: flowWith((f) => void (f.settings.stopAtKits = 3)), path: "device", facts: few, chosen: answers.map(([question, option]) => ({ question, option })), enabledPaths: ALL_PATHS });
+    const s = ask([["make", "bolt"]]);
+    expect([q(s).question.id, opts(s)]).toEqual(["model", ["CK70 (1)", "CK75 (1)"]]);
+    expect(r(ask([["make", "bolt"], ["model", "ck75"]])).kitSkus).toEqual(["K-CK75"]);
   });
 });
 
@@ -216,22 +231,70 @@ describe("Vehicle path", () => {
 
   test("'All Kenworth Trucks' counts under every Kenworth model, and isn't offered as a model itself", () => {
     expect(opts(step("vehicle", [["year", "2021"]]))).toEqual(["Ford (2)", "Kenworth (2)"]);
-    const s = r(step("vehicle", [["year", "2021"], ["make", "kenworth"]]));
-    expect(s.trail.find((t) => t.question === "model")).toMatchObject({ outcome: "automatic", options: [{ id: "t680", label: "T680", kits: 2 }] });
+    expect(q(step("vehicle", [["year", "2021"], ["make", "kenworth"]])).question.options).toEqual([{ id: "t680", label: "T680", kits: 2 }]);
   });
 
-  test("a single model is selected automatically, then device type", () => {
-    const s = r(step("vehicle", [["year", "2021"], ["make", "kenworth"]]));
-    expect(crumbs(s)).toEqual(["2021", "Kenworth", "T680 [auto]", "Laptop [auto]", "Dashboard [auto]"]);
+  test("the model is always asked, also when RAM has only one or few kits are left (approved 29 Dec 2026)", () => {
+    for (const stopAtKits of [0, 3]) {
+      const flow = flowWith((f) => void (f.settings.stopAtKits = stopAtKits));
+      const s = q(step("vehicle", [["year", "2021"], ["make", "kenworth"]], flow));
+      expect([s.question.id, opts(s), crumbs(s)]).toEqual(["model", ["T680 (2)"], ["2021", "Kenworth"]]);
+    }
+    const few = flowWith((f) => void (f.settings.stopAtKits = 3));
+    expect(r(step("vehicle", [["year", "2021"], ["make", "kenworth"], ["model", "t680"]], few)).reason).toBe("Only 2 kits are left (stop at 3 or fewer).");
+  });
+
+  test("after the model, a single device type and spot are selected automatically", () => {
+    const s = r(step("vehicle", [["year", "2021"], ["make", "kenworth"], ["model", "t680"]]));
+    expect(crumbs(s)).toEqual(["2021", "Kenworth", "T680", "Laptop [auto]", "Dashboard [auto]"]);
     expect(s.kitSkus).toEqual(["V3", "V4"]);
     expect(s.builderAnswers[0]).toMatchObject({ vehicle: { year: 2021, make: "Kenworth", model: "T680" }, deviceType: "Laptop" });
   });
 
   test("device type: kits with no type come under 'Other devices'", () => {
     expect(opts(step("vehicle", [["year", "2019"]]))).toEqual(["Ford (1)", "Kenworth (1)"]); // "All Kenworth Trucks" covers 2015–2025
-    const s = r(step("vehicle", [["year", "2019"], ["make", "ford"]]));
-    expect(crumbs(s)).toEqual(["2019", "Ford", "Ranger [auto]", "Other devices (type not given by RAM) [auto]", "Floor [auto]"]);
+    const s = r(step("vehicle", [["year", "2019"], ["make", "ford"], ["model", "ranger"]]));
+    expect(crumbs(s)).toEqual(["2019", "Ford", "Ranger", "Other devices (type not given by RAM) [auto]", "Floor [auto]"]);
     expect(s.builderAnswers[0].deviceType).toBeUndefined();
+  });
+});
+
+describe("Vehicle path: only spots of the shopper's own kind of vehicle (approved 29 Dec 2026)", () => {
+  // Made-up kits. Honda sells both: the Civic is a car, the Shadow a motorcycle.
+  const bike = (make: string, model: string) => ({ ...veh(make, model, 2020, 2022), kind: "motorcycle" as const });
+  const items = [
+    kit("C1", { deviceTypes: ["Phone"], vehicles: [veh("Honda", "Civic", 2020, 2022)], locations: [loc("Car & Truck", "Windshield"), loc("Boat", "Flat Surface"), loc("Aircraft", "Windshield")] }),
+    kit("C2", { deviceTypes: ["Phone"], vehicles: [veh("Honda", "Civic", 2020, 2022)], locations: [loc("Car & Truck", "Seat"), loc("Boat", "Flat Surface")] }),
+    kit("C3", { deviceTypes: ["Phone"], vehicles: [veh("Honda", "Civic", 2020, 2022)], locations: [loc("Boat", "Rail")] }),
+    kit("M1", { deviceTypes: ["Phone"], vehicles: [bike("Honda", "Shadow")], locations: [loc("Motorcycle", "Handlebar"), loc("Car & Truck", "Tough-Bar"), loc("Boat", "Rail")] }),
+    kit("M2", { deviceTypes: ["Phone"], vehicles: [bike("Honda", "Shadow")], locations: [loc("Motorcycle", "Mirror"), loc("Bicycle", "Handlebar")] }),
+    kit("X1", { deviceTypes: ["Phone"], vehicles: [veh("Honda", "Jazz", 2020, 2022)], locations: [loc("Boat", "Rail"), loc("Boat", "Console")] }),
+    kit("Z1", { deviceTypes: ["Phone"], vehicles: [veh("Acme", "Van", 2020, 2022)], locations: [loc("Car & Truck", "Seat")] }), // a second make, so Make is asked
+  ];
+  const own = buildFactsList(buildCatalog(items), new Map(items.map((p, i) => [p.sku, sale(`h${i}`)])), DEFAULT_SETTINGS, [], "US");
+  const go = (model: string, ...more: Array<[string, string]>) =>
+    nextStep({ flow: flowWith(), path: "vehicle", facts: own, enabledPaths: ALL_PATHS, chosen: [["year", "2021"], ["make", "honda"], ["model", model], ...more].map(([question, option]) => ({ question, option })) });
+
+  test("a car sees Car & Truck spots, a motorcycle Motorcycle spots, without the place's name behind them", () => {
+    expect(opts(go("civic"))).toEqual(["Seat (1)", "Windshield (1)", "Not sure / show all (3)"]);
+    expect(opts(go("shadow"))).toEqual(["Handlebar (1)", "Mirror (1)", "Not sure / show all (2)"]);
+  });
+
+  test("a kit RAM only lists for other places stays within reach through Not sure, or when no spot can be asked", () => {
+    expect(r(go("civic", ["spot", "not-sure"])).kitSkus).toEqual(["C1", "C2", "C3"]);
+    expect(r(go("jazz")).kitSkus).toEqual(["X1"]);
+  });
+
+  test("staff see the same spots on the Vehicle path's answers screen, and every spot on the Device path's", () => {
+    const spots = (path: string) => allAnswers(flowWith(), path, "spot", own)!.answers.map((x) => x.id).sort();
+    expect(spots("vehicle")).toEqual(["car-and-truck--seat", "car-and-truck--windshield", "motorcycle--handlebar", "motorcycle--mirror"]);
+    expect(spots("device")).toContain("boat--rail");
+  });
+
+  test("a spot keeps its name in links, and an old link to a spot of another kind asks again", () => {
+    expect(r(go("civic", ["spot", "car-and-truck--windshield"])).kitSkus).toEqual(["C1"]);
+    const old = go("civic", ["spot", "boat--flat-surface"]);
+    expect(old).toMatchObject({ status: "error", code: "answer_no_longer_available", screen: { status: "question", question: { id: "spot" } } });
   });
 });
 
@@ -257,12 +320,13 @@ describe("refusals, with a clear error instead of a crash", () => {
     expect(step("device", [["colour", "red"]])).toMatchObject({ status: "error", code: "unknown_question", message: '"colour" isn\'t a question on the Device path.' });
   });
   test("an answer that was never an answer", () => {
-    expect(step("device", [["device_type", "banana"]])).toMatchObject({ status: "error", code: "invalid_answer", message: '"banana" isn\'t an answer to "Select Device Type".' });
+    expect(step("device", [["device_type", "banana"]])).toMatchObject({ status: "error", code: "invalid_answer", message: '"banana" isn\'t an answer to "Select Device Type".', screen: { question: { id: "device_type" } } });
   });
   test("an answer that exists elsewhere but not here gives the last screen that works", () => {
+    // Tablet has one kit, and RAM doesn't say how it mounts: drilling is still asked.
     const s = step("device", [["device_type", "tablet"], ["make", "bolt"]]);
     expect(s).toMatchObject({ status: "error", code: "answer_no_longer_available" });
-    expect(s.status === "error" && s.screen?.status).toBe("results");
+    expect(s.status === "error" && s.screen?.status === "question" && s.screen.question.id).toBe("drilling");
   });
   test("answers out of order", () => {
     const s = step("device", [["make", "acme"]]);
@@ -307,8 +371,13 @@ describe("the golden rule: walking every answer on every screen", () => {
           }
           expect(s.question.options.length).toBeGreaterThan(0);
           for (const o of s.question.options) {
-            expect(o.kits).toBeGreaterThan(0);
             const next = nextStep({ flow, path, facts, chosen: [...chosen, { question: s.question.id, option: o.id }], enabledPaths: ALL_PATHS });
+            // The one answer shown without kits (approved 29 Dec 2026): refused, back on the same screen.
+            if (o.kits === 0) {
+              expect([s.question.id, o.id]).toEqual(["drilling", "no"]);
+              expect(next).toMatchObject({ status: "error", code: "answer_no_longer_available", screen: { question: { id: "drilling" } } });
+              continue;
+            }
             if (next.status !== "error") expect(next.kitsLeft, `${o.id} after ${JSON.stringify(chosen)}`).toBe(o.kits);
             walk([...chosen, { question: s.question.id, option: o.id }]);
           }
@@ -318,6 +387,103 @@ describe("the golden rule: walking every answer on every screen", () => {
       });
     }
   }
+});
+
+describe("drilling is always asked while it matters (approved 29 Dec 2026)", () => {
+  const early = flowWith((f) => (f.settings.stopAtKits = 3));
+  const windshield: Array<[string, string]> = [["device_type", "phone"], ["make", "acme"], ["case", "without"], ["where", "car-and-truck"]];
+
+  test("few kits left and one needs drilling: the questions between are passed, drilling is asked", () => {
+    const s = q(step("device", windshield, early));
+    expect(s.question.id).toBe("drilling");
+    expect(opts(s)).toEqual(["No drilling (1)", "Drilling is OK (2)", `${NOT_SURE_DRILLING} (2)`]);
+    expect(s.trail.find((t) => t.question === "spot")).toMatchObject({ outcome: "skipped", reason: "Only 2 kits are left (stop at 3 or fewer), so only drilling is still asked." });
+    expect(r(step("device", [...windshield, ["drilling", "no"]], early)).kitSkus).toEqual(["K1"]);
+  });
+  test("few kits left and none needs drilling: the questions stop as before", () => {
+    const s = r(step("device", [["device_type", "phone"], ["make", "bolt"]], early));
+    expect(s.reason).toBe("Only 1 kit is left (stop at 3 or fewer).");
+  });
+  test('every kit needs drilling: "No drilling" is still shown, with 0 kits, and refused', () => {
+    const a: Array<[string, string]> = [...windshield, ["spot", "car-and-truck--windshield"]];
+    expect(opts(step("device", a))).toEqual(["No drilling (0)", "Drilling is OK (1)", `${NOT_SURE_DRILLING} (1)`]);
+    expect(step("device", [...a, ["drilling", "no"]])).toMatchObject({ status: "error", code: "answer_no_longer_available", message: 'No kits are left for "No drilling".', screen: { question: { id: "drilling" } } });
+  });
+  test("staff's pinned order holds for \"No drilling\" with 0 kits too", () => {
+    const a: Array<[string, string]> = [...windshield, ["spot", "car-and-truck--windshield"]];
+    const pinned = (order: string[]) =>
+      flowWith((f) => (f.paths.find((p) => p.id === "device")!.questions.find((x) => x.id === "drilling")!.answers.pinned = order));
+    expect(opts(step("device", a, pinned(["no", "ok"])))).toEqual(["No drilling (0)", "Drilling is OK (1)", `${NOT_SURE_DRILLING} (1)`]);
+    expect(opts(step("device", a, pinned(["ok", "no"])))).toEqual(["Drilling is OK (1)", "No drilling (0)", `${NOT_SURE_DRILLING} (1)`]);
+  });
+  test('"Not sure" keeps every kit and isn\'t reported as "Drilling is OK"', () => {
+    const s = r(step("device", [...windshield, ["drilling", "not-sure"]], early));
+    expect(s.kitSkus).toEqual(["K1", "K2"]);
+    expect(s.builderAnswers[0].drillingOk).toBeNull();
+    expect(crumbs(s).at(-1)).toBe(NOT_SURE_DRILLING);
+  });
+  test("a kit RAM gives no mounting method for counts as one that may need drilling", () => {
+    expect(q(step("device", [["device_type", "tablet"]], early)).question.id).toBe("drilling");
+  });
+  test("hidden by staff: not asked", () => {
+    const flow = flowWith((f) => {
+      f.settings.stopAtKits = 3;
+      f.paths.find((p) => p.id === "device")!.questions.find((x) => x.id === "drilling")!.shown = false;
+    });
+    expect(step("device", windshield, flow).status).toBe("results");
+  });
+});
+
+describe("Laptop on the Device path leads to the vehicle (approved 29 Dec 2026)", () => {
+  // Made-up kits: V1 Ford F-150 2020-2022, V3 every Kenworth 2015-2025, V4 Kenworth T680, V6 no years; U1 no vehicle.
+  const cat = buildCatalog([...products, kit("U1", { deviceTypes: ["Laptop"], locations: [loc("Car & Truck", "Seat")] })]);
+  const f = buildFactsList(cat, new Map([...sales, ["U1", sale("u1")]]), DEFAULT_SETTINGS, pins, "US");
+  const go = (answers: Array<[string, string]>, stopAt = 0, fl = f) =>
+    nextStep({ flow: flowWith((x) => (x.settings.stopAtKits = stopAt)), path: "device", facts: fl, chosen: answers.map(([question, option]) => ({ question, option })), enabledPaths: ALL_PATHS });
+
+  test("no make or model is asked; the year is, with Skip selection", () => {
+    const s = q(go([["device_type", "laptop"]]));
+    expect(s.question.id).toBe("vehicle_year");
+    expect(s.question.options.at(-1)).toEqual({ id: "not-sure", label: "Skip selection", kits: 1 });
+    expect(crumbs(s)).toEqual(["Laptop"]);
+  });
+  test("year, make and model lead to the vehicle's own kit, and the Builder agrees", () => {
+    const s = r(go([["device_type", "laptop"], ["vehicle_year", "2022"], ["vehicle_make", "ford"], ["vehicle_model", "f-150"], ["drilling", "ok"]]));
+    expect(s.kitSkus).toEqual(["V1"]);
+    expect(s.builderAnswers).toEqual([{ path: "device", market: "US", deviceType: "Laptop", vehicle: { year: 2022, make: "Ford", model: "F-150" }, location: { area: "Car & Truck", spot: "Floor" }, drillingOk: null }]);
+    const out = runEngine({ catalog: cat, sales: new Map([...sales, ["U1", sale("u1")]]), answers: s.builderAnswers[0], pins, audience: "shopper" });
+    expect(out.ranked.map((c) => c.sku)).toEqual(["V1"]);
+  });
+  test("never stops, or answers by itself, before the model is known: a kit for another model must not show", () => {
+    const s = q(go([["device_type", "laptop"], ["vehicle_year", "2022"]], 3));
+    expect(s.question.id).toBe("vehicle_make");
+    const m = q(go([["device_type", "laptop"], ["vehicle_year", "2022"], ["vehicle_make", "ford"]], 3));
+    expect([m.question.id, opts(m)]).toEqual(["vehicle_model", ["F-150 (1)"]]);
+  });
+  test("nor before the vehicle is asked at all: two laptop kits left, for two trucks", () => {
+    const made = [["Ford", "F-150"], ["Ram", "1500"]].map(([make, model]) =>
+      kit(`T-${make}`, { deviceTypes: ["Laptop"], locations: [loc("Car & Truck", "Floor")], vehicles: [veh(make, model, 2020, 2024)] }),
+    );
+    for (const n of [1, 2, 3]) made.push(kit(`PH-${n}`, { devices: [dev("Acme", `Phone ${n}`, ["Phone"])], locations: [loc("Car & Truck", "Seat")] }));
+    const two = buildFactsList(buildCatalog(made), new Map(made.map((p) => [p.sku, sale(p.sku)])), DEFAULT_SETTINGS, [], "US");
+    expect(q(go([["device_type", "laptop"]], 3, two)).question.id).toBe("vehicle_year");
+  });
+  test("Skip selection shows only kits RAM ties to no vehicle, and never one made for a certain vehicle", () => {
+    expect(r(go([["device_type", "laptop"], ["vehicle_year", "not-sure"]])).kitSkus).toEqual(["U1"]);
+  });
+  test("no universal kit: Skip selection isn't offered, so it can't lead nowhere", () => {
+    expect(q(go([["device_type", "laptop"]], 0, facts)).question.options.map((o) => o.id)).not.toContain("not-sure");
+  });
+  test("other devices are never asked for a vehicle, and it isn't in their list of steps", () => {
+    const s = q(go([["device_type", "phone"], ["make", "acme"]]));
+    expect(s.trail.map((t) => t.question)).toEqual(["device_type", "make", "model", "case", "where", "spot", "drilling"]);
+    expect(go([["device_type", "phone"], ["vehicle_year", "2022"]])).toMatchObject({ status: "error", code: "answer_no_longer_available" });
+  });
+  test("if RAM starts listing laptop models, Laptop asks make and model like any device", () => {
+    const listed = buildCatalog([...products, kit("L1", { devices: [dev("Acme", "Book 1", ["Laptop"])] }), kit("L2", { devices: [dev("Bolt", "Book 2", ["Laptop"])] })]);
+    const lf = buildFactsList(listed, new Map([...sales, ["L1", sale("l1")], ["L2", sale("l2")]]), DEFAULT_SETTINGS, pins, "US");
+    expect(q(go([["device_type", "laptop"]], 0, lf)).question.id).toBe("make");
+  });
 });
 
 describe("answer ids", () => {

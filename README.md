@@ -422,7 +422,11 @@ question_flow_checks   (one row: the last dead-end check, reused if nothing chan
   show a question, and "select automatically when only one answer is possible".
   Questions that depend on each other (device type → make → model; vehicle
   year → make → model) keep their order and can't be hidden; they carry a
-  **Locked** badge whose tooltip says why. Each row has ↑ / ↓ / hide-or-show
+  **Locked** badge whose tooltip says why. The vehicle's model is **always
+  asked**, also with one model or few kits left, so it has no such switch. On
+  the Vehicle path **Exact spot** offers only spots of the shopper's own kind of
+  vehicle (Car & Truck or Motorcycle, as RAM's data gives it); a kit RAM lists
+  only for other places is reached through "Not sure". Each row has ↑ / ↓ / hide-or-show
   icon buttons (greyed out when the change isn't allowed) and **Edit**; a
   question's notes (selected automatically, "Not sure", long list) are in its
   ⓘ tooltip (with the lock's reason). **Edit** opens a large pop-up with one
@@ -503,7 +507,7 @@ customer ID comes only from Shopify's signed `logged_in_customer_id`.
 | `GET /v1/ping` | Is the door working (and is a customer logged in: yes/no) |
 | `GET /v1/builder/paths` | The paths a shopper can start (Device, Vehicle) |
 | `POST /v1/builder/step` | `{ path, market: "US" \| "CA", chosen: [{ question, option }] }` → the next question, or up to 3 kits |
-| `GET /v1/parts/search?q=…` | Part-number search: up to 10 results (exact first, then "starts with"), each with kit or part, sold or not, its cart lines, labels and a "Call us" flag; a kit's parts; the kits a part is used in (P10) |
+| `GET /v1/parts/search?q=…` | Part-number search: up to 10 results (exact first, then "starts with"), each with kit or part, sold or not, its picture, its cart lines (with each product's store address, for prices and stock), labels and a "Call us" flag; a kit's parts; the kits a part is used in (P10) |
 | `POST /v1/cart/check` | Just before add to cart: `{ kind: "kit" \| "swap" \| "part", … , quantity }` → the exact cart lines, or no lines and each problem named (P11) |
 | `POST /v1/builder/options` | The step's fields plus `kit` and `part` → "See other options": up to 10 parts that can replace that part (P9) |
 
@@ -519,20 +523,27 @@ bought exactly when the Builder could offer it (`searchKits` asks the Builder's
 own selection): `soldAs` is `"kit"` (one product, `variantId` set) or `"parts"`
 (`variantId` null, one entry in `lines` per part). A kit also returns `parts`;
 a part returns `usedIn`: up to 5 kits GPS City sells that contain it (sold as
-one product first, then in stock) and how many `more`. To add any result, send
+one product first, then in stock) and how many `more`. Pictures and store
+addresses come from GPS City's own linked products (`storeProducts`); the names are
+RAM's. The storefront shows all this at `?part=…` on the Builder page
+(`ram-builder-search.js`). The homepage block **Builder shortcuts** (`blocks/builder-shortcuts.liquid`) links to
+that page with `?device=…`, and asks `/v1/builder/step` once, when it is near the
+screen, which devices have kits. To add any result, send
 `{ kind: "part", sku }` to `/v1/cart/check`; a kit sold as parts comes back as
-several lines with one `_kit` label. The search list is
+several lines with one `_kit` label and one `_kit_id`. The search list is
 kept in memory for up to a minute (first search about 2 s, then about 20 ms on
 the full data). The real acceptance examples (tests 8–10) are in the private
 answers file, keys `search.test8`–`search.test10`.
 
 **Check before add to cart** (`worker/builder/cart-check.ts`): the kit, swapped
 kit or part is worked out again on the server from the answers (the browser
-never sends parts or lines), then every variant is checked **live** with
+only names parts to leave out, never lines), then every variant is checked **live** with
 Shopify (Admin API 2026-10, `nodes` query, `read_products`): it must exist, be
 Active and be available for sale. All OK: plain cart lines (one per part, or one
 for a kit sold as one product) with a hidden `_kit` property naming the kit
-(Uncap's choice). Any problem: no lines at all, each problem named, e.g.
+(Uncap's choice). Several lines also share a `_kit_id`, new for every kit
+added. `without: [part numbers]` leaves parts out, only for a kit whose parts can
+be sold separately (`worker/builder/separate-parts.ts`). Any problem: no lines at all, each problem named, e.g.
 "ARM-1 is sold out." If Shopify can't be asked, 503 with "Please try again":
 nothing is ever added unchecked. Notes for the theme developer are in
 `docs/handover-developer.md`, Part 5.

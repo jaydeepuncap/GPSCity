@@ -21,8 +21,8 @@ const SHOP = "made-up-store.myshopify.com";
 const mf = (key: string, value: unknown) => ({ namespace: key.startsWith("@") ? "variant_attrs" : "ss_context", key: key.replace("@", ""), value });
 const p = (sku: string, n: number, metafields: unknown[]) => ({ handle: sku, title: sku, tags: [], variants: [{ sku, barcode: String(800 + n), price: "1", metafields }] });
 const ball = (size: string, length?: string) => mf("@ball_and_arm", length ? { ball_size: size, socket_arm_length: length } : { ball_size: size });
-const kitFor = (sku: string, n: number, parts: string[]) =>
-  p(sku, n, [mf("solution_type", "Complete kits"), mf("device_make_model", "Phone>Acme>Phone 11"), mf("vehicle", "Car & Truck>Windshield"), mf("mount_function", "Suction Cup"), mf("components", Object.fromEntries(parts.map((x, i) => [x, i])))]);
+const kitFor = (sku: string, n: number, parts: string[], device = "Phone>Acme>Phone 11") =>
+  p(sku, n, [mf("solution_type", "Complete kits"), mf("device_make_model", device), mf("vehicle", "Car & Truck>Windshield"), mf("mount_function", "Suction Cup"), mf("components", Object.fromEntries(parts.map((x, i) => [x, i])))]);
 const arm = (sku: string, n: number, size: string, length: string) => p(sku, n, [mf("solution_type", "Components"), mf("part_type", "Socket Arm"), ball(size, length)]);
 const products = [
   kitFor("KIT-1", 1, ["HOLDER-1", "ARM-1", "BASE-1"]),
@@ -35,8 +35,11 @@ const products = [
   kitFor("KIT-2", 8, ["HOLDER-2", "ARM-2", "BASE-1"]), // not sold as one product: sold as its parts
   arm("ARM-NOTSOLD", 9, "B", "Medium"),
   p("HOLDER-2", 10, [mf("solution_type", "Holders"), mf("device_make_model", "Phone>Acme>Phone 11"), ball("B")]),
+  kitFor("KIT-3", 11, ["HOLDER-3", "ARM-3", "BASE-1", "KIT-3B"], "Tablet>Acme>Tab 1"), // holds a kit that isn't sold: BASE-1 twice
+  p("KIT-3B", 12, [mf("solution_type", "Complete kits"), mf("components", { "BASE-1": 0, "ARM-2": 1 })]),
+  p("HOLDER-3", 13, [mf("solution_type", "Holders"), mf("device_make_model", "Tablet>Acme>Tab 1"), ball("B")]),
 ];
-const linked = ["KIT-1", "HOLDER-1", "ARM-1", "BASE-1", "ARM-2", "ARM-3", "ARM-C", "HOLDER-2"];
+const linked = ["KIT-1", "HOLDER-1", "ARM-1", "BASE-1", "ARM-2", "ARM-3", "ARM-C", "HOLDER-2", "HOLDER-3"];
 const gid = (sku: string) => `gid://shopify/ProductVariant/${products.findIndex((x) => x.variants[0].sku === sku) + 1}`;
 const variant = (sku: string) => [gid(sku), gid(sku).replace("ProductVariant", "Product"), `h-${sku}`, sku, "RAM Mount", "ACTIVE", `G-${sku}`, null, sku, null, 1, "30.00", null, null];
 
@@ -127,6 +130,57 @@ describe("check before add to cart (made-up data)", () => {
     expect(r.json.ok).toBe(true);
     expect(r.json.lines.map((l: any) => `${l.sku} ×${l.quantity} ${l.properties._kit}`)).toEqual(["HOLDER-2 ×1 KIT-2", "ARM-2 ×1 KIT-2", "BASE-1 ×1 KIT-2"]);
     expect(liveCalls).toHaveLength(1);
+    // A hidden id shared by its lines, new for every kit added.
+    const ids = (x: any) => [...new Set(x.json.lines.map((l: any) => l.properties._kit_id))];
+    expect(ids(r)).toEqual([expect.stringMatching(/^[0-9a-f]{8}$/)]);
+    expect(ids(await check(kit({ kit: "KIT-2" })))).not.toEqual(ids(r));
+  });
+
+  test("a kit sold as one product, with a part left out: the other parts, one line each", async () => {
+    const r = await check(kit({ without: ["ARM-1"] }));
+    expect(r.json.lines.map((l: any) => [l.sku, l.variantId, l.quantity, l.properties._kit])).toEqual([
+      ["HOLDER-1", gid("HOLDER-1"), 1, "KIT-1 without ARM-1"],
+      ["BASE-1", gid("BASE-1"), 1, "KIT-1 without ARM-1"],
+    ]);
+    expect(liveCalls).toEqual([[gid("HOLDER-1"), gid("BASE-1")]]);
+    // A part the shopper left out may be sold out; the ones they buy may not.
+    liveNow = { [gid("ARM-1")]: { availableForSale: false } };
+    expect((await check(kit({ without: ["ARM-1"] }))).json.ok).toBe(true);
+    expect((await check(kit({ without: ["BASE-1"] }))).json.message).toBe("ARM-1 is sold out. Nothing was added to your cart.");
+  });
+
+  test("a kit sold as its parts, with parts left out", async () => {
+    const r = await check(kit({ kit: "KIT-2", without: ["HOLDER-2", "HOLDER-2", "ARM-2"] }));
+    expect(r.json.lines).toEqual([{ id: 4, variantId: gid("BASE-1"), sku: "BASE-1", quantity: 1, properties: { _kit: "KIT-2 without HOLDER-2, ARM-2" } }]);
+  });
+
+  test("a part that is in the kit twice: one line with quantity 2, and it can be left out", async () => {
+    const other = [{ question: "device_type", option: "tablet" }];
+    const lines = async (over: object) => (await check(kit({ kit: "KIT-3", chosen: other, ...over }))).json.lines?.map((l: any) => `${l.sku} ×${l.quantity}`);
+    expect(await lines({})).toEqual(["HOLDER-3 ×1", "ARM-3 ×1", "BASE-1 ×2", "ARM-2 ×1"]);
+    expect(await lines({ without: ["BASE-1"] })).toEqual(["HOLDER-3 ×1", "ARM-3 ×1", "ARM-2 ×1"]);
+    liveNow = { [gid("BASE-1")]: { availableForSale: false } };
+    expect((await check(kit({ kit: "KIT-3", chosen: other }))).json.message).toBe("BASE-1 is sold out. Nothing was added to your cart.");
+  });
+
+  test("left out: only parts of that kit, and never all of them", async () => {
+    const message = async (without: unknown) => (await check(kit({ without }))).json.message;
+    expect(await message(["ARM-2"])).toContain("no longer offered");
+    expect(await message(["ARM-1", "ARM-2"])).toContain("no longer offered");
+    expect(await message(["HOLDER-1", "ARM-1", "BASE-1"])).toBe("Tick at least one part.");
+    for (const odd of ["ARM-1", [1], [""], Array(31).fill("ARM-1")]) expect(await message(odd)).toBe("without must be a list of part numbers.");
+    expect(liveCalls).toEqual([]);
+  });
+
+  test("a kit whose parts can't be sold separately: nothing may be left out", async () => {
+    await local.db.prepare("UPDATE shopify_products SET availability = 'discontinued' WHERE handle = 'h-ARM-1'").run();
+    clearEngineCache();
+    clearFactsCache();
+    expect((await check(kit())).json.ok).toBe(true);
+    expect((await check(kit({ without: ["BASE-1"] }))).json.message).toContain("no longer offered");
+    await local.db.prepare("UPDATE shopify_products SET availability = NULL WHERE handle = 'h-ARM-1'").run();
+    clearEngineCache();
+    clearFactsCache();
   });
 
   test("acceptance test 12: one part sold out → named, and no partial kit", async () => {
@@ -162,7 +216,7 @@ describe("check before add to cart (made-up data)", () => {
     await setAssembled("live");
     const r = await check(swap);
     expect(r.json.lines.map((l: any) => l.sku)).toEqual(["HOLDER-1", "ARM-3", "BASE-1"]);
-    expect(r.json.lines[0].properties).toEqual({ _kit: "KIT-1 with ARM-3 instead of ARM-1" });
+    expect(r.json.lines[0].properties).toEqual({ _kit: "KIT-1 with ARM-3 instead of ARM-1", _kit_id: expect.stringMatching(/^[0-9a-f]{8}$/) });
     expect((await check({ ...swap, replacement: "ARM-C" })).json.problems[0].sku).toBe("ARM-C"); // doesn't connect: never an option
     await setAssembled("tester_only");
   });

@@ -1,0 +1,546 @@
+{%- comment -%}
+  Builder shortcuts (Block 2), for the homepage: up to 8 devices. Each opens the
+  Mount Builder page on the question after "device". They are plain links, so they
+  work without the script, which only hides a device while no kit fits it.
+
+  Shoppers can read everything in this file: never put a secret in it.
+{%- endcomment -%}
+{%- liquid
+  assign devices = block.settings.device_1 | append: ',' | append: block.settings.device_2 | append: ',' | append: block.settings.device_3 | append: ',' | append: block.settings.device_4 | append: ',' | append: block.settings.device_5 | append: ',' | append: block.settings.device_6 | append: ',' | append: block.settings.device_7 | append: ',' | append: block.settings.device_8 | split: ',' | uniq
+  assign link = block.settings.builder_link | default: pages['build-a-mount'].url | default: '/pages/build-a-mount' | split: '#' | first
+  assign page = link | split: '?' | first | append: '?'
+  # Answers in the link would win over the button. "view" is Shopify's own: which template the page uses.
+  assign query = link | split: '?' | last | split: '&'
+  for one in query
+    assign name = one | split: '=' | first
+    if name == 'view'
+      assign page = page | append: one | append: '&'
+    endif
+  endfor
+-%}
+<div
+  class="gcrb"
+  data-gcrb="shortcuts"
+  data-proxy-path="{{ block.settings.proxy_path | escape }}"
+  data-country="{{ localization.country.iso_code | escape }}"
+  {{ block.shopify_attributes }}
+>
+  <div class="gcrb__content gcrb__content--shortcuts">
+    {%- if block.settings.heading != blank -%}
+      <h2 class="gcrb__subtitle gcrb__subtitle--shortcuts">{{ block.settings.heading | escape }}</h2>
+    {%- endif -%}
+    <ul class="gcrb__cards gcrb__cards--shortcuts" role="list">
+      {%- for device in devices -%}
+        {%- render 'device-shortcut', device: device, page: page -%}
+      {%- endfor -%}
+    </ul>
+
+    {%- comment -%} Staff only: shown in the theme editor, never to shoppers. {%- endcomment -%}
+    {%- if request.design_mode -%}
+      <p
+        class="gcrb__editor-note"
+        role="status"
+        data-gcrb-status
+        data-text-hidden="{{ 'editor.devices_hidden' | t: names: '[names]' | escape_once }}"
+        data-text-fail="{{ 'editor.not_connected' | t | escape_once }}"
+        hidden
+      ></p>
+    {%- endif -%}
+  </div>
+</div>
+
+{% schema %}
+{
+  "name": "Builder shortcuts",
+  "target": "content",
+  "class": "gcrb-block",
+  "stylesheet": "ram-builder.css",
+  "javascript": "ram-builder-shortcuts.js",
+  "enabled_on": {
+    "templates": [
+      "index"
+    ]
+  },
+  "settings": [
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "Heading",
+      "default": "What do you want to mount?"
+    },
+    {
+      "type": "url",
+      "id": "builder_link",
+      "label": "Mount Builder page",
+      "info": "The page with the Mount Builder block. Empty: the page with the address build-a-mount."
+    },
+    {
+      "type": "header",
+      "content": "Devices"
+    },
+    {
+      "type": "paragraph",
+      "content": "Shoppers don't see a device while no kit fits it."
+    },
+    {
+      "type": "select",
+      "id": "device_1",
+      "label": "Button 1",
+      "options": [
+        {
+          "value": "phone",
+          "label": "Phone"
+        },
+        {
+          "value": "tablet",
+          "label": "Tablet"
+        },
+        {
+          "value": "laptop",
+          "label": "Laptop"
+        },
+        {
+          "value": "camera",
+          "label": "Camera"
+        },
+        {
+          "value": "gps",
+          "label": "GPS"
+        },
+        {
+          "value": "fish-finder",
+          "label": "Fish Finder"
+        },
+        {
+          "value": "printer",
+          "label": "Printer"
+        },
+        {
+          "value": "radio-handheld",
+          "label": "Radio (Handheld)"
+        },
+        {
+          "value": "scanner",
+          "label": "Scanner"
+        },
+        {
+          "value": "handheld-pc",
+          "label": "Handheld PC"
+        },
+        {
+          "value": "vehicle-mount-computer",
+          "label": "Vehicle-Mount Computer"
+        },
+        {
+          "value": "none",
+          "label": "No button"
+        }
+      ],
+      "default": "phone"
+    },
+    {
+      "type": "select",
+      "id": "device_2",
+      "label": "Button 2",
+      "options": [
+        {
+          "value": "phone",
+          "label": "Phone"
+        },
+        {
+          "value": "tablet",
+          "label": "Tablet"
+        },
+        {
+          "value": "laptop",
+          "label": "Laptop"
+        },
+        {
+          "value": "camera",
+          "label": "Camera"
+        },
+        {
+          "value": "gps",
+          "label": "GPS"
+        },
+        {
+          "value": "fish-finder",
+          "label": "Fish Finder"
+        },
+        {
+          "value": "printer",
+          "label": "Printer"
+        },
+        {
+          "value": "radio-handheld",
+          "label": "Radio (Handheld)"
+        },
+        {
+          "value": "scanner",
+          "label": "Scanner"
+        },
+        {
+          "value": "handheld-pc",
+          "label": "Handheld PC"
+        },
+        {
+          "value": "vehicle-mount-computer",
+          "label": "Vehicle-Mount Computer"
+        },
+        {
+          "value": "none",
+          "label": "No button"
+        }
+      ],
+      "default": "tablet"
+    },
+    {
+      "type": "select",
+      "id": "device_3",
+      "label": "Button 3",
+      "options": [
+        {
+          "value": "phone",
+          "label": "Phone"
+        },
+        {
+          "value": "tablet",
+          "label": "Tablet"
+        },
+        {
+          "value": "laptop",
+          "label": "Laptop"
+        },
+        {
+          "value": "camera",
+          "label": "Camera"
+        },
+        {
+          "value": "gps",
+          "label": "GPS"
+        },
+        {
+          "value": "fish-finder",
+          "label": "Fish Finder"
+        },
+        {
+          "value": "printer",
+          "label": "Printer"
+        },
+        {
+          "value": "radio-handheld",
+          "label": "Radio (Handheld)"
+        },
+        {
+          "value": "scanner",
+          "label": "Scanner"
+        },
+        {
+          "value": "handheld-pc",
+          "label": "Handheld PC"
+        },
+        {
+          "value": "vehicle-mount-computer",
+          "label": "Vehicle-Mount Computer"
+        },
+        {
+          "value": "none",
+          "label": "No button"
+        }
+      ],
+      "default": "laptop"
+    },
+    {
+      "type": "select",
+      "id": "device_4",
+      "label": "Button 4",
+      "options": [
+        {
+          "value": "phone",
+          "label": "Phone"
+        },
+        {
+          "value": "tablet",
+          "label": "Tablet"
+        },
+        {
+          "value": "laptop",
+          "label": "Laptop"
+        },
+        {
+          "value": "camera",
+          "label": "Camera"
+        },
+        {
+          "value": "gps",
+          "label": "GPS"
+        },
+        {
+          "value": "fish-finder",
+          "label": "Fish Finder"
+        },
+        {
+          "value": "printer",
+          "label": "Printer"
+        },
+        {
+          "value": "radio-handheld",
+          "label": "Radio (Handheld)"
+        },
+        {
+          "value": "scanner",
+          "label": "Scanner"
+        },
+        {
+          "value": "handheld-pc",
+          "label": "Handheld PC"
+        },
+        {
+          "value": "vehicle-mount-computer",
+          "label": "Vehicle-Mount Computer"
+        },
+        {
+          "value": "none",
+          "label": "No button"
+        }
+      ],
+      "default": "camera"
+    },
+    {
+      "type": "select",
+      "id": "device_5",
+      "label": "Button 5",
+      "options": [
+        {
+          "value": "phone",
+          "label": "Phone"
+        },
+        {
+          "value": "tablet",
+          "label": "Tablet"
+        },
+        {
+          "value": "laptop",
+          "label": "Laptop"
+        },
+        {
+          "value": "camera",
+          "label": "Camera"
+        },
+        {
+          "value": "gps",
+          "label": "GPS"
+        },
+        {
+          "value": "fish-finder",
+          "label": "Fish Finder"
+        },
+        {
+          "value": "printer",
+          "label": "Printer"
+        },
+        {
+          "value": "radio-handheld",
+          "label": "Radio (Handheld)"
+        },
+        {
+          "value": "scanner",
+          "label": "Scanner"
+        },
+        {
+          "value": "handheld-pc",
+          "label": "Handheld PC"
+        },
+        {
+          "value": "vehicle-mount-computer",
+          "label": "Vehicle-Mount Computer"
+        },
+        {
+          "value": "none",
+          "label": "No button"
+        }
+      ],
+      "default": "gps"
+    },
+    {
+      "type": "select",
+      "id": "device_6",
+      "label": "Button 6",
+      "options": [
+        {
+          "value": "phone",
+          "label": "Phone"
+        },
+        {
+          "value": "tablet",
+          "label": "Tablet"
+        },
+        {
+          "value": "laptop",
+          "label": "Laptop"
+        },
+        {
+          "value": "camera",
+          "label": "Camera"
+        },
+        {
+          "value": "gps",
+          "label": "GPS"
+        },
+        {
+          "value": "fish-finder",
+          "label": "Fish Finder"
+        },
+        {
+          "value": "printer",
+          "label": "Printer"
+        },
+        {
+          "value": "radio-handheld",
+          "label": "Radio (Handheld)"
+        },
+        {
+          "value": "scanner",
+          "label": "Scanner"
+        },
+        {
+          "value": "handheld-pc",
+          "label": "Handheld PC"
+        },
+        {
+          "value": "vehicle-mount-computer",
+          "label": "Vehicle-Mount Computer"
+        },
+        {
+          "value": "none",
+          "label": "No button"
+        }
+      ],
+      "default": "fish-finder"
+    },
+    {
+      "type": "select",
+      "id": "device_7",
+      "label": "Button 7",
+      "options": [
+        {
+          "value": "phone",
+          "label": "Phone"
+        },
+        {
+          "value": "tablet",
+          "label": "Tablet"
+        },
+        {
+          "value": "laptop",
+          "label": "Laptop"
+        },
+        {
+          "value": "camera",
+          "label": "Camera"
+        },
+        {
+          "value": "gps",
+          "label": "GPS"
+        },
+        {
+          "value": "fish-finder",
+          "label": "Fish Finder"
+        },
+        {
+          "value": "printer",
+          "label": "Printer"
+        },
+        {
+          "value": "radio-handheld",
+          "label": "Radio (Handheld)"
+        },
+        {
+          "value": "scanner",
+          "label": "Scanner"
+        },
+        {
+          "value": "handheld-pc",
+          "label": "Handheld PC"
+        },
+        {
+          "value": "vehicle-mount-computer",
+          "label": "Vehicle-Mount Computer"
+        },
+        {
+          "value": "none",
+          "label": "No button"
+        }
+      ],
+      "default": "printer"
+    },
+    {
+      "type": "select",
+      "id": "device_8",
+      "label": "Button 8",
+      "options": [
+        {
+          "value": "phone",
+          "label": "Phone"
+        },
+        {
+          "value": "tablet",
+          "label": "Tablet"
+        },
+        {
+          "value": "laptop",
+          "label": "Laptop"
+        },
+        {
+          "value": "camera",
+          "label": "Camera"
+        },
+        {
+          "value": "gps",
+          "label": "GPS"
+        },
+        {
+          "value": "fish-finder",
+          "label": "Fish Finder"
+        },
+        {
+          "value": "printer",
+          "label": "Printer"
+        },
+        {
+          "value": "radio-handheld",
+          "label": "Radio (Handheld)"
+        },
+        {
+          "value": "scanner",
+          "label": "Scanner"
+        },
+        {
+          "value": "handheld-pc",
+          "label": "Handheld PC"
+        },
+        {
+          "value": "vehicle-mount-computer",
+          "label": "Vehicle-Mount Computer"
+        },
+        {
+          "value": "none",
+          "label": "No button"
+        }
+      ],
+      "default": "radio-handheld"
+    },
+    {
+      "type": "header",
+      "content": "Connection"
+    },
+    {
+      "type": "text",
+      "id": "proxy_path",
+      "label": "App address",
+      "default": "/apps/ram-builder",
+      "info": "Change this only if the app proxy address was changed in Shopify."
+    }
+  ]
+}
+{% endschema %}

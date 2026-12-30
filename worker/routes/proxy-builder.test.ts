@@ -28,8 +28,9 @@ const DRAFT_TITLE = "MADE-UP DRAFT-ONLY QUESTION TITLE";
 /** Every field name a shopper answer may contain (acceptance test 5: a safe-fields list). */
 const ALLOWED_KEYS = new Set([
   "status", "path", "breadcrumb", "question", "questionTitle", "option", "label", "automatic", "back",
-  "id", "title", "help", "options", "kits", "noKit", "rank", "sku", "soldAs", "parts", "roles", "lines",
+  "id", "title", "help", "options", "kits", "hasKits", "noKit", "rank", "sku", "soldAs", "parts", "roles", "lines",
   "variantId", "labels", "whyItFits", "code", "message", "screen", "paths", "showCounts",
+  "handle", "image", "section", "separate", // Results screen (Nil, 29 Dec 2026)
 ]);
 function keysOf(x: unknown, into = new Set<string>()): Set<string> {
   if (Array.isArray(x)) for (const v of x) keysOf(v, into);
@@ -114,9 +115,17 @@ async function walk(
     expect(s.kits.map((k: any) => k.label), where).toEqual(["Best Option", "Option 2", "Option 3"].slice(0, expected.length));
     s.kits.forEach((k: any, i: number) => {
       expect(k.lines, where).toEqual(expected[i].lines);
-      expect(k.parts, where).toEqual(expected[i].parts);
+      // The same parts, sorted into the sections of the results screen.
+      const bySku = (list: any[]) => list.map((x) => `${x.sku} ${x.roles}`).sort();
+      const small = (expected[i].assemblies ?? []).map((one: any) => ({ sku: one.sku, roles: [...new Set(one.parts.flatMap((x: any) => x.roles))] }));
+      const bought = expected[i].source === "sold_as_kit" ? expected[i].parts : expected[i].lines.map((l: any) => [...small, ...expected[i].parts].find((x: any) => x.sku === l.sku));
+      expect(bySku(k.parts), where).toEqual(bySku(bought));
+      // Sold as parts: the parts on screen are the parts in the cart.
+      if (k.soldAs !== "kit") expect(k.parts.map((x: any) => `${x.sku} ${x.variantId}`).sort(), where).toEqual(k.lines.map((l: any) => `${l.sku} ${l.variantId}`).sort());
       expect(k.labels, where).toEqual(expected[i].labels);
-      expect(k.whyItFits, where).toEqual(expected[i].reasons.map((r: any) => r.text));
+      // Only why it fits: nothing about how GPS City sells it, and no staff wording.
+      expect(k.whyItFits.join(" "), where).not.toMatch(/GPS City|cart lines|staff|taken from/i);
+      expect(k.whyItFits.length, where).toBeGreaterThan(0);
       expect(k.lines.length, `${where}: every kit has cart lines`).toBeGreaterThan(0);
     });
     expect(s.noKit === null, where).toBe(expected.length > 0);
