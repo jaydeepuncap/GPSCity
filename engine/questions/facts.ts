@@ -74,6 +74,8 @@ export interface KitFacts {
   labels: string[];
   devices: KitDevice[];
   devicesFrom: Source;
+  /** RAM labels the kit, or its holder, "Supports Device With Case" */
+  supportsCase: boolean;
   /** Device types for a "device type only" answer (Vehicle path): the kit's own, or its holder's */
   deviceTypes: string[];
   deviceTypesFrom: Source;
@@ -142,6 +144,7 @@ export function buildFactsList(
       labels: c.labels,
       devices: kit.devices.value.map((d) => kitDevice(d, known)),
       devicesFrom: kit.devices.source,
+      supportsCase: kit.supportsCase,
       deviceTypes,
       deviceTypesFrom,
       locations: kit.locations.value.map((l) => ({ ...l })),

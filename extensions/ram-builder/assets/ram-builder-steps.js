@@ -51,6 +51,9 @@
   const addressName = (question) => (question === "device_type" ? "device" : question);
   const ADDRESS_NAMES = ["path", "kit", "part", ...Object.keys(PATHS).flatMap(questionsOf).map(addressName)];
 
+  /** "Without case" that nobody was asked isn't the shopper's choice. "With case" stays: it says what the kit is for. */
+  const shown = (crumbs) => crumbs.filter((one) => !(one.question === "case" && one.option === "without" && one.automatic));
+
   const without = (answers, questions) => answers.filter((one) => !questions.includes(one.question));
 
   /** The answers in the page address, in the path's order: links can arrive with their parts in another. */
@@ -328,7 +331,7 @@
     }
 
     function drawBar() {
-      const crumbs = step.breadcrumb;
+      const crumbs = shown(step.breadcrumb);
       const steps = PATHS[path];
       const now = step.status === "question" ? steps.findIndex((one) => one.questions.includes(step.question.id)) : steps.length;
       bar.update(
@@ -522,7 +525,7 @@
     function drawResults(note, chosen) {
       const title = el("h1", { className: "gcrb__title gcrb__title--results", "aria-describedby": note?.id }, say("results_title"));
       const onChoose = (kit, index) => write("replace", history.state, addressFor(path, answers, index ? kit.sku : null));
-      const choices = step.breadcrumb.filter((one) => !PLAIN.includes(one.option)).map((one) => one.label).join(", ");
+      const choices = shown(step.breadcrumb).filter((one) => !PLAIN.includes(one.option)).map((one) => one.label).join(", ");
       const [mine, given] = [path, answers]; // This screen's own, also when the next one is on its way.
       return {
         title,

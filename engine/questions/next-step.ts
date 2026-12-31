@@ -140,6 +140,11 @@ const canon = (s: string) => s.trim().toLowerCase();
 const CASE_SUFFIX = /\s+with case$/i;
 const baseModel = (model: string) => model.trim().replace(CASE_SUFFIX, "");
 const hasCase = (model: string) => CASE_SUFFIX.test(model.trim());
+/**
+ * Device types RAM never lists as "… with Case": there, its "Supports Device With
+ * Case" label says which kits take the device in a case. Every kit takes it without.
+ */
+const CASE_BY_LABEL = new Set(["phone"]);
 const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
 const byText = (a: string, b: string) => collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
 const WHOLE_BRAND = /^all\b/i;
@@ -251,6 +256,13 @@ function prepDevices(kit: KitFacts, ctx: Ctx): PrepDevice[] {
   return devices;
 }
 
+/** What a kit's device can be answered with on "With case or without". */
+function caseAnswers(kit: KitFacts, p: PrepDevice, type: string | undefined): Array<"with" | "without"> {
+  if (p.withCase) return ["with"];
+  const byLabel = type === undefined ? p.types.some((t) => CASE_BY_LABEL.has(t)) : CASE_BY_LABEL.has(type);
+  return byLabel && kit.supportsCase ? ["without", "with"] : ["without"];
+}
+
 /** The devices of a kit that match the device answers so far (optionally ignoring one of them). */
 function matchingDevices(kit: KitFacts, st: State, ctx: Ctx, ignore?: keyof State["dev"]): PrepDevice[] {
   if (ctx.deviceMode && st.vehicleDeviceType !== undefined) return []; // e.g. Laptop: no makes or models
@@ -259,7 +271,7 @@ function matchingDevices(kit: KitFacts, st: State, ctx: Ctx, ignore?: keyof Stat
     if (type !== undefined && ignore !== "type" && !p.types.includes(type)) return false;
     if (make !== undefined && ignore !== "make" && p.make !== make) return false;
     if (model !== undefined && ignore !== "model" && p.base !== model) return false;
-    if (withCase !== undefined && ignore !== "withCase" && p.withCase !== withCase) return false;
+    if (withCase !== undefined && ignore !== "withCase" && !caseAnswers(kit, p, type).includes(withCase ? "with" : "without")) return false;
     return true;
   });
 }
@@ -402,9 +414,8 @@ function valuesOf(fact: FactId, item: Item, st: State, ctx: Ctx, vehicleKnown = 
       }
       break;
     case "device.withCase":
-      for (const { d } of matchingDevices(k, st, ctx, "withCase")) {
-        const w = hasCase(d.model) ? "with" : "without";
-        out.push({ key: w, staffKey: w, display: FACTS["device.withCase"].fixedValues![w] });
+      for (const p of matchingDevices(k, st, ctx, "withCase")) {
+        for (const w of caseAnswers(k, p, st.dev.type)) out.push({ key: w, staffKey: w, display: FACTS["device.withCase"].fixedValues![w] });
       }
       break;
     case "location.area": {

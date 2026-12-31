@@ -40,6 +40,9 @@ export const ROLE_BY_SOLUTION_TYPE: Record<string, Role[]> = {
 
 export const KIT_SOLUTION_TYPE = "Complete kits";
 
+/** RAM's label for a kit or holder that takes the device in its case. No label means "not stated", never "doesn't fit". */
+export const SUPPORTS_CASE_TAG = "Supports Device With Case";
+
 export function isPolePart(sku: string, partTypes: string[]): boolean {
   return /^RAM-VP-/i.test(sku) || partTypes.some((t) => t === "Lower Pole" || t === "Upper Pole");
 }
@@ -113,6 +116,7 @@ function basePart(p: CatalogInput): EnginePart {
     partVariations: p.partVariations,
     armLength: p.armLength,
     ramBestTag: p.ramBestTag,
+    supportsCase: p.tags.includes(SUPPORTS_CASE_TAG),
     threeMonth: p.threeMonth,
     threeYear: p.threeYear,
   };
@@ -216,6 +220,8 @@ export function buildCatalog(products: CatalogInput[], corrections: CorrectionIn
       leaves,
       subKits,
       expansionProblems: problems,
+      // RAM labels some holders but not the kits they're in: the holder is what grips the device.
+      supportsCase: part.supportsCase || leaves.some((s) => parts.get(s)?.supportsCase && parts.get(s)!.roles.includes("holder")),
       isPoleKit: leaves.some((s) => {
         const lp = parts.get(s);
         return isPolePart(s, lp?.partTypes.value ?? []);

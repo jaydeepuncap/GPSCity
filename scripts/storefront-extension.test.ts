@@ -217,6 +217,19 @@ describe("storefront extension", () => {
     }
   });
 
+  it("'Without case' that nobody was asked isn't shown as the shopper's choice", () => {
+    const js = read("assets/ram-builder-steps.js");
+    const shown = new Script(`${js.match(/const shown = .*;/)![0]} shown`).runInNewContext({}) as (crumbs: unknown[]) => unknown[];
+    const crumb = (question: string, option: string, automatic: boolean) => ({ question, option, automatic });
+    const asked = crumb("case", "without", false);
+    const onlyWith = crumb("case", "with", true); // RAM lists it only with a case: shoppers must see that.
+    const other = crumb("spot", "seat", true);
+    expect([...shown([crumb("case", "without", true), asked, onlyWith, other])]).toEqual([asked, onlyWith, other]);
+    // The progress bar and the parts list both go through it.
+    expect(js.match(/\bstep\.breadcrumb\b/g)).toHaveLength(2);
+    expect(js.match(/shown\(step\.breadcrumb\)/g)).toHaveLength(2);
+  });
+
   it("never puts text on the page as HTML", () => {
     for (const f of files.filter((x) => x.endsWith(".js"))) {
       expect(read(f)).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/);

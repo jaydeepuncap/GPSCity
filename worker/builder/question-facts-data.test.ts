@@ -13,13 +13,13 @@ import { FACTS_CHECK_MS, clearFactsCache, getFactsData } from "./question-facts-
 // Local D1. MADE-UP feed only (real-data size and speed are measured separately, not in CI).
 
 const mf = (key: string, value: unknown) => ({ namespace: key.startsWith("@") ? "variant_attrs" : "ss_context", key: key.replace("@", ""), value });
-const p = (sku: string, barcode: string, metafields: unknown[], title = sku) => ({ handle: sku, title, tags: [], variants: [{ sku, barcode, price: "1", metafields }] });
+const p = (sku: string, barcode: string, metafields: unknown[], title = sku, tags: string[] = []) => ({ handle: sku, title, tags, variants: [{ sku, barcode, price: "1", metafields }] });
 function feed(extraTitle = "") {
   const products = [
     p("KIT-A", "100", [mf("solution_type", "Complete kits"), mf("device_make_model", "Phone>Acme>Phone 11"), mf("vehicle", "Car & Truck>Windshield"), mf("mount_function", "Suction Cup"), mf("@components", { "HOLDER-1": "1", "ARM-1": "2", "BASE-1": "3" })], `Kit A${extraTitle}`),
     p("KIT-NOLIST", "101", [mf("solution_type", "Complete kits"), mf("vehicle", "Car & Truck>Windshield"), mf("mount_function", "Suction Cup"), mf("@components", { "HOLDER-1": "1", "ARM-1": "2", "BASE-1": "3" })]),
     p("KIT-TRUCK", "103", [mf("solution_type", "Complete kits"), mf("device", "Laptop"), mf("make_model_year", "Ford>F-150>2021|Ford>F-150>2022"), mf("mount_function", "Bolt Head Adapter"), mf("@components", { "BASE-1": "1" })]),
-    p("HOLDER-1", "200", [mf("solution_type", "Holders"), mf("device_make_model", "Phone>Acme>Phone 11"), mf("@ball_and_arm", { ball_size: "B" })]),
+    p("HOLDER-1", "200", [mf("solution_type", "Holders"), mf("device_make_model", "Phone>Acme>Phone 11"), mf("@ball_and_arm", { ball_size: "B" })], "HOLDER-1", ["Phone", "Supports Device With Case"]),
     p("ARM-1", "201", [mf("solution_type", "Components"), mf("part_type", "Socket Arm"), mf("@ball_and_arm", { ball_size: "B", socket_arm_length: "Medium" })]),
     p("BASE-1", "202", [mf("solution_type", "Components"), mf("part_type", "Base"), mf("@ball_and_arm", { ball_size: "B" })]),
   ];
@@ -58,6 +58,8 @@ describe("the kit facts list from the database (made-up data)", () => {
     // KIT-NOLIST borrows its holder's device list (decision D1), and KIT-TRUCK keeps its vehicles.
     expect(viaDb.facts.US.kits.find((k) => k.sku === "KIT-NOLIST")).toMatchObject({ devicesFrom: "inherited", devices: [{ make: "Acme", model: "Phone 11" }] });
     expect(viaDb.facts.US.kits.find((k) => k.sku === "KIT-TRUCK")!.vehicles).toMatchObject([{ make: "Ford", model: "F-150", yearFrom: 2021, yearTo: 2022 }]);
+    // RAM's "Supports Device With Case" label reaches the kits through their holder.
+    expect(viaDb.facts.US.kits.map((k) => [k.sku, k.supportsCase])).toEqual([["KIT-A", true], ["KIT-NOLIST", true], ["KIT-TRUCK", false]]);
     expect(viaDb.facts.CA.market).toBe("CA");
   });
 

@@ -594,3 +594,50 @@ describe("pictures staff chose for answers", () => {
     expect(shown(got)).toEqual({ laptop: pic(2).url });
   });
 });
+
+describe('phones: "With case" from RAM\'s "Supports Device With Case" label', () => {
+  const TAG = "Supports Device With Case";
+  const P = (model: string) => dev("Acme", model, ["Phone"]);
+  const at = [loc("Car & Truck", "Dashboard")];
+  const list = [
+    kit("C-YES", { devices: [P("Mixed"), P("All"), dev("Acme", "Both", ["Phone", "Handheld PC"])], locations: at, tags: ["Phone", TAG] }),
+    kit("C-NO", { devices: [P("Mixed"), P("None"), dev("Acme", "Both", ["Phone", "Handheld PC"])], locations: at }),
+    kit("C-HOLDER", { devices: [P("Mixed")], locations: at, components: ["HOLD-YES", "BALL"] }), // only its holder has the label
+    kit("C-OTHER", { devices: [P("Mixed")], locations: at, components: ["BALL-YES"] }), // the label is on a part that doesn't hold the device
+    kit("C-TAB", { devices: [dev("Acme", "Slate", ["Tablet"])], locations: at, tags: [TAG] }),
+    kit("C-TAB2", { devices: [dev("Acme", "Slate", ["Tablet"])], locations: at }),
+    product("HOLD-YES", { solutionType: "Holders", partTypes: ["Holder"], tags: [TAG] }),
+    product("BALL", { partTypes: ["Base"] }),
+    product("BALL-YES", { partTypes: ["Base"], tags: [TAG] }),
+  ];
+  const f = buildFactsList(buildCatalog(list), new Map(list.map((p, i) => [p.sku, sale(`c${i}`)])), DEFAULT_SETTINGS, [], "US");
+  const at2 = (type: string, model: string | null, ...more: Array<[string, string]>) =>
+    nextStep({ flow: flowWith(), path: "device", facts: f, enabledPaths: ALL_PATHS, chosen: ([["device_type", type], ...(model ? [["model", model]] : []), ...more] as Array<[string, string]>).map(([question, option]) => ({ question, option })) });
+  const caseStep = (s: StepResult) => (s.status === "error" ? null : s.trail.find((t) => t.question === "case"));
+
+  test("asked when some kits have the label; without a case, every kit stays", () => {
+    const s = at2("phone", "mixed");
+    expect(q(s).question.id).toBe("case");
+    expect(opts(s)).toEqual(["Without case (4)", "With case (2)"]);
+    expect(r(at2("phone", "mixed", ["case", "without"])).kitSkus).toEqual(["C-HOLDER", "C-NO", "C-OTHER", "C-YES"]);
+  });
+
+  test("with a case: the labelled kits, and kits whose holder is labelled; the device keeps RAM's name", () => {
+    const s = r(at2("phone", "mixed", ["case", "with"]));
+    expect(s.kitSkus).toEqual(["C-HOLDER", "C-YES"]);
+    expect(crumbs(s)).toContain("With case");
+    expect(s.builderAnswers.map((a) => a.device)).toEqual([{ make: "Acme", model: "Mixed" }]);
+  });
+
+  test("not asked when every kit has the label, or none", () => {
+    expect(caseStep(at2("phone", "all"))).toMatchObject({ outcome: "skipped" });
+    expect(caseStep(at2("phone", "none"))).toMatchObject({ outcome: "automatic", answer: "Without case" });
+  });
+
+  test("other devices don't use the label", () => {
+    // One tablet and one handheld PC here: their model is selected automatically.
+    expect(caseStep(at2("tablet", null))).toMatchObject({ outcome: "automatic", answer: "Without case" });
+    expect(caseStep(at2("handheld-pc", null))).toMatchObject({ outcome: "automatic", answer: "Without case" });
+    expect(q(at2("phone", "both")).question.id).toBe("case");
+  });
+});

@@ -68,6 +68,8 @@ export interface EnginePart {
   /** "Short" | "Medium" | "Long" when RAM gives it (field ball_and_arm.socket_arm_length) */
   armLength: string | null;
   ramBestTag: boolean;
+  /** RAM labels it "Supports Device With Case" (a kit: or its holder is) */
+  supportsCase: boolean;
   threeMonth: number | null;
   threeYear: number | null;
 }

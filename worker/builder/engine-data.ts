@@ -14,7 +14,7 @@
 // vehicle lists) is common to all; everything else is read for ONE store. A
 // shopId of null (a store that never installed the app) finds nothing of anybody's.
 
-import { buildCatalog } from "../../engine/catalog";
+import { buildCatalog, SUPPORTS_CASE_TAG } from "../../engine/catalog";
 import { DEFAULT_RULES, type ConnectionRules } from "../../engine/rules";
 import { kitsUsingPart } from "../../engine/rank";
 import { runEngine, type EngineOutput } from "../../engine/run";
@@ -76,7 +76,7 @@ export async function loadCore(db: D1Database, importId: string): Promise<Catalo
         vehicleListSize: p.vehicles.length,
         devices: [],
         vehicles: [],
-        tags: [], // not used by the engine
+        tags: p.tags.filter((t) => t === SUPPORTS_CASE_TAG), // the only one the engine uses
         warnings: [],
       });
     }
