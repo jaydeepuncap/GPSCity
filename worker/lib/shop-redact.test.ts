@@ -25,11 +25,13 @@ beforeAll(async () => {
   const products = [p("KIT-1", [mf("solution_type", "Complete kits")]), p("PART-1", [mf("solution_type", "Components")])];
   const feed = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: products.length }, products });
   await runImport(local.db, new Response(feed).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
-  await upsertVariantRows(local.db, [row(1, "KIT-1"), row(2, "NOPE-1"), row(3, null)], Date.now(), { actor: "schedule" });
-  await local.db.prepare("INSERT INTO manual_links (variant_id, ram_sku, reason, created_by) VALUES (?, 'PART-1', 'same part', 'staff-1')").bind(V(3)).run();
-  await relinkAll(local.db, "staff-1");
-  await local.db.prepare("INSERT INTO pins_hides (id, kit_sku, action, reason, created_by) VALUES ('h1', 'PART-1', 'hide', 'x', 'staff-1')").run();
-  await local.db.prepare("INSERT INTO product_syncs (id, kind, status, started_by, started_at) VALUES ('s1', 'bulk', 'completed', 'staff-1', 1)").run();
+  await upsertVariantRows(local.db, [row(1, "KIT-1"), row(2, "NOPE-1"), row(3, null)], Date.now(), { shopId: "1", actor: "schedule" });
+  await local.db.prepare("INSERT INTO manual_links (shop_id, variant_id, ram_sku, reason, created_by) VALUES ('1', ?, 'PART-1', 'same part', 'staff-1')").bind(V(3)).run();
+  await relinkAll(local.db, "1", "staff-1");
+  await local.db.prepare("INSERT INTO pins_hides (shop_id, id, kit_sku, action, reason, created_by) VALUES ('1', 'h1', 'PART-1', 'hide', 'x', 'staff-1')").run();
+  await local.db.prepare("INSERT INTO product_syncs (shop_id, id, kind, status, started_by, started_at) VALUES ('1', 's1', 'bulk', 'completed', 'staff-1', 1)").run();
+  // A staff member's import that was cut off, from before imports were logged at the start.
+  await local.db.prepare("INSERT INTO feed_imports (id, feed_type, source, status, started_by) VALUES ('cut-off', 'sellable', 'file', 'running', 'staff-9')").run();
   await local.db.prepare("INSERT INTO shops (id, domain, access_token) VALUES ('1', 'gpscity-dev.myshopify.com', 'REVOKED')").run();
 }, 60_000);
 afterAll(async () => {
@@ -53,6 +55,7 @@ describe("shop/redact and the Products data", () => {
     for (const t of ["shops", "shopify_products", "shopify_variants", "product_links", "manual_links", "pins_hides", "product_syncs", "product_history"]) {
       expect([t, await count(t)]).toEqual([t, 0]);
     }
+    expect(await count("feed_imports WHERE started_by LIKE 'staff-%'")).toBe(0);
     // RAM's feed data isn't the shop's data.
     expect(await count("ram_products")).toBe(2);
     expect(await count("ram_product_versions")).toBe(2);

@@ -13,6 +13,7 @@
 
 import { Hono, type Context } from "hono";
 import type { HonoEnv } from "../env";
+import { auditStmt, shopIdOf } from "../lib/store";
 import { getLiveImportId } from "../import/write";
 import type { CleanProduct } from "../import/normalise";
 import { buildCatalog, validCorrectionValue, type Catalog } from "../../engine/catalog";
@@ -27,13 +28,6 @@ const ID = /^[A-Za-z0-9-]{1,64}$/;
 
 const staff = (c: Context<HonoEnv>) => c.get("staffUserId") ?? "staff";
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
-
-async function audit(db: D1Database, actor: string, action: string, target: string, details: unknown) {
-  await db
-    .prepare("INSERT INTO audit_log (id, actor, action, target, details_json, at) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(crypto.randomUUID(), actor, action, target, JSON.stringify(details), Date.now())
-    .run();
-}
 
 /** Clean records of these SKUs from one import (50 per query). */
 export async function loadProducts(db: D1Database, importId: string, skus: string[]): Promise<Map<string, CleanProduct>> {
@@ -70,13 +64,13 @@ export async function loadNested(db: D1Database, importId: string, start: Map<st
 }
 
 /** Staff corrections in use for these SKUs, oldest first (as the Builder applies them). */
-async function activeCorrections(db: D1Database, skus: string[]): Promise<CorrectionInput[]> {
+async function activeCorrections(db: D1Database, shopId: string, skus: string[]): Promise<CorrectionInput[]> {
   const out: CorrectionInput[] = [];
   for (let i = 0; i < skus.length; i += 50) {
     const chunk = skus.slice(i, i + 50);
     const rows = await db
-      .prepare(`SELECT id, sku, field, value_json FROM corrections WHERE undone_at IS NULL AND sku IN (${chunk.map(() => "?").join(",")}) ORDER BY created_at, rowid`)
-      .bind(...chunk)
+      .prepare(`SELECT id, sku, field, value_json FROM corrections WHERE shop_id = ? AND undone_at IS NULL AND sku IN (${chunk.map(() => "?").join(",")}) ORDER BY created_at, rowid`)
+      .bind(shopId, ...chunk)
       .all<{ id: string; sku: string; field: string; value_json: string }>();
     for (const r of rows.results) {
       try {
@@ -116,7 +110,7 @@ interface CorrectionRowDb {
 }
 
 /** Everything the Part data screen shows for one SKU, or null if it isn't in RAM's live data. */
-export async function partDetail(db: D1Database, sku: string) {
+export async function partDetail(db: D1Database, shopId: string, sku: string) {
   const importId = await getLiveImportId(db, "shopify");
   if (!importId) return null;
   const own = await loadProducts(db, importId, [sku]);
@@ -126,8 +120,8 @@ export async function partDetail(db: D1Database, sku: string) {
 
   const history = (
     await db
-      .prepare("SELECT id, field, value_json, reason, created_by, created_at, undone_by, undone_at FROM corrections WHERE sku = ? ORDER BY created_at DESC, rowid DESC")
-      .bind(sku)
+      .prepare("SELECT id, field, value_json, reason, created_by, created_at, undone_by, undone_at FROM corrections WHERE shop_id = ? AND sku = ? ORDER BY created_at DESC, rowid DESC")
+      .bind(shopId, sku)
       .all<CorrectionRowDb>()
   ).results;
   const active: CorrectionInput[] = history
@@ -139,7 +133,7 @@ export async function partDetail(db: D1Database, sku: string) {
   // kits), with staff corrections on all of them, so values a kit takes from its
   // parts (places, devices, device type) match the Builder.
   const tree = ram.components.length ? await loadNested(db, importId, new Map([[ram.sku, ram], ...parts])) : new Map([[ram.sku, ram]]);
-  const catalog = buildCatalog([...tree.values()], ram.components.length ? await activeCorrections(db, [...tree.keys()]) : active);
+  const catalog = buildCatalog([...tree.values()], ram.components.length ? await activeCorrections(db, shopId, [...tree.keys()]) : active);
   const part = (catalog.kits.get(sku) ?? catalog.parts.get(sku)) as EnginePart;
   const field = <K extends CorrectableField>(name: K, ramValue: unknown, inUse: { value: unknown; source: string; from?: unknown }) => ({
     field: name,
@@ -160,8 +154,8 @@ export async function partDetail(db: D1Database, sku: string) {
       .all<{ sku: string; title: string }>()
   ).results;
   const sold = await db
-    .prepare("SELECT count(*) AS n FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0 WHERE l.ram_sku = ?")
-    .bind(sku)
+    .prepare("SELECT count(*) AS n FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0 WHERE l.shop_id = ? AND l.ram_sku = ?")
+    .bind(shopId, sku)
     .first<{ n: number }>();
 
   return {
@@ -214,6 +208,7 @@ export const partRoutes = new Hono<HonoEnv>();
 
 partRoutes.get("/", async (c) => {
   const db = c.env.DB;
+  const shopId = shopIdOf(c);
   const importId = await getLiveImportId(db, "shopify");
   const search = (c.req.query("search") ?? "").trim().slice(0, 100);
   const view = c.req.query("view") === "corrected" ? "corrected" : "all";
@@ -226,17 +221,20 @@ partRoutes.get("/", async (c) => {
     where.push("(v.sku LIKE ? ESCAPE '\\' OR v.title LIKE ? ESCAPE '\\')");
     binds.push(like(search), like(search));
   }
-  if (view === "corrected") where.push("EXISTS (SELECT 1 FROM corrections c WHERE c.sku = v.sku AND c.undone_at IS NULL)");
+  if (view === "corrected") {
+    where.push("EXISTS (SELECT 1 FROM corrections c WHERE c.shop_id = ? AND c.sku = v.sku AND c.undone_at IS NULL)");
+    binds.push(shopId);
+  }
   const from = `FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash WHERE ${where.join(" AND ")}`;
   const total = await db.prepare(`SELECT count(*) AS n ${from}`).bind(...binds).first<{ n: number }>();
   const rows = await db
     .prepare(
       `SELECT v.sku AS sku, v.title AS title, v.solution_type AS solution_type, v.is_legacy AS is_legacy,
-              (SELECT count(*) FROM corrections c WHERE c.sku = v.sku AND c.undone_at IS NULL) AS corrections,
-              (SELECT count(*) FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0 WHERE l.ram_sku = v.sku) AS sold
+              (SELECT count(*) FROM corrections c WHERE c.shop_id = ? AND c.sku = v.sku AND c.undone_at IS NULL) AS corrections,
+              (SELECT count(*) FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0 WHERE l.shop_id = ? AND l.ram_sku = v.sku) AS sold
        ${from} ORDER BY (upper(v.sku) = upper(?)) DESC, v.sku LIMIT ? OFFSET ?`,
     )
-    .bind(...binds, search, PAGE_SIZE, (page - 1) * PAGE_SIZE)
+    .bind(shopId, shopId, ...binds, search, PAGE_SIZE, (page - 1) * PAGE_SIZE)
     .all<{ sku: string; title: string; solution_type: string | null; is_legacy: number; corrections: number; sold: number }>();
   return c.json({
     liveImportId: importId,
@@ -260,7 +258,7 @@ partRoutes.get("/", async (c) => {
 partRoutes.get("/:sku", async (c) => {
   const sku = c.req.param("sku"); // already decoded once by Hono (10.4: decoding twice broke "%")
   if (!SKU.test(sku)) return c.json({ error: "not_found" }, 404);
-  const detail = await partDetail(c.env.DB, sku);
+  const detail = await partDetail(c.env.DB, shopIdOf(c), sku);
   if (!detail) return c.json({ error: "not_found", message: `${sku} isn't in RAM's live data.` }, 404);
   return c.json({ part: detail });
 });
@@ -286,17 +284,18 @@ partRoutes.post("/:sku/corrections", async (c) => {
   const id = crypto.randomUUID();
   const now = Date.now();
   const who = staff(c);
-  const before = await valueInUse(db, importId!, sku, field);
+  const shopId = shopIdOf(c);
+  const before = await valueInUse(db, shopId, importId!, sku, field);
   await db.batch([
     // The previous correction of this field is replaced (kept in the history).
-    db.prepare("UPDATE corrections SET undone_at = ?, undone_by = ? WHERE sku = ? AND field = ? AND undone_at IS NULL").bind(now, who, sku, field),
-    db.prepare("INSERT INTO corrections (id, sku, field, value_json, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, sku, field, JSON.stringify(value), reason, who, now),
-    ...historyStatements(db, [
+    db.prepare("UPDATE corrections SET undone_at = ?, undone_by = ? WHERE shop_id = ? AND sku = ? AND field = ? AND undone_at IS NULL").bind(now, who, shopId, sku, field),
+    db.prepare("INSERT INTO corrections (id, shop_id, sku, field, value_json, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, shopId, sku, field, JSON.stringify(value), reason, who, now),
+    ...historyStatements(db, shopId, [
       { at: now, kind: "correction_added", ramSku: sku, actor: who, summary: correctionSummary(field, before, value), details: { correctionId: id, field, from: before, to: value, reason } },
     ]),
   ]);
-  await audit(db, who, "correction.add", sku, { id, field, value, reason });
-  return c.json({ correctionId: id, part: await partDetail(db, sku) });
+  await auditStmt(db, shopId, who, "correction.add", sku, { id, field, value, reason }).run();
+  return c.json({ correctionId: id, part: await partDetail(db, shopId, sku) });
 });
 
 partRoutes.delete("/:sku/corrections/:id", async (c) => {
@@ -304,18 +303,19 @@ partRoutes.delete("/:sku/corrections/:id", async (c) => {
   const id = c.req.param("id");
   if (!SKU.test(sku) || !ID.test(id)) return c.json({ error: "not_found" }, 404);
   const db = c.env.DB;
-  const row = await db.prepare("SELECT field, undone_at FROM corrections WHERE id = ? AND sku = ?").bind(id, sku).first<{ field: string; undone_at: number | null }>();
+  const shopId = shopIdOf(c);
+  const row = await db.prepare("SELECT field, undone_at FROM corrections WHERE id = ? AND shop_id = ? AND sku = ?").bind(id, shopId, sku).first<{ field: string; undone_at: number | null }>();
   if (!row) return c.json({ error: "not_found", message: "That correction doesn't exist." }, 404);
   if (row.undone_at !== null) return c.json({ error: "bad_request", message: "That correction was already undone or replaced." }, 400);
   const who = staff(c);
   const now = Date.now();
   const label = FIELD_LABELS[row.field] ?? row.field;
   await db.batch([
-    db.prepare("UPDATE corrections SET undone_at = ?, undone_by = ? WHERE id = ?").bind(now, who, id),
-    ...historyStatements(db, [
+    db.prepare("UPDATE corrections SET undone_at = ?, undone_by = ? WHERE id = ? AND shop_id = ?").bind(now, who, id, shopId),
+    ...historyStatements(db, shopId, [
       { at: now, kind: "correction_undone", ramSku: sku, actor: who, summary: `Staff undid the edit to ${label}`, details: { correctionId: id, field: row.field } },
     ]),
   ]);
-  await audit(db, who, "correction.undo", sku, { id, field: row.field });
-  return c.json({ undone: true, part: await partDetail(db, sku) });
+  await auditStmt(db, shopId, who, "correction.undo", sku, { id, field: row.field }).run();
+  return c.json({ undone: true, part: await partDetail(db, shopId, sku) });
 });

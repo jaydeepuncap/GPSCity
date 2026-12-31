@@ -3,7 +3,7 @@
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { HonoEnv } from "../env";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { upsertVariantRows } from "../matching/bulk";
 import { relinkAll } from "../matching/relink";
@@ -34,7 +34,9 @@ const skus = (j: any) => j.rows.map((r: any) => r.sku ?? r.variantId);
 
 beforeAll(async () => {
   local = await openLocalDb();
+  await addStore(local.db);
   app = new Hono<HonoEnv>();
+  app.use("*", (c, next) => (c.set("shopId", "1"), next())); // the store signed in
   app.route("/api/products", productRoutes);
   const feed = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: products.length }, products });
   expect((await runImport(local.db, new Response(feed).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "schedule" })).status).toBe("live");
@@ -48,17 +50,17 @@ beforeAll(async () => {
       row(5, "RAM plate", "GC-500", null, "PLATE-1", null),
     ],
     Date.now(),
-    { actor: "schedule" },
+    { shopId: "1", actor: "schedule" },
   );
   await local.db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE variant_id = ?").bind(V(5)).run();
-  await relinkAll(local.db, "system");
+  await relinkAll(local.db, "1", "system");
 }, 60_000);
 afterAll(async () => {
   await local?.close();
 });
 
 describe("Products list", () => {
-  test("RAM rows + GPS City-only rows, counts per filter, totals, sorted by SKU with GPS City-only last", async () => {
+  test("RAM rows + store-only rows, counts per filter, totals, sorted by SKU with store-only last", async () => {
     const r = await get("/api/products");
     expect(r.status).toBe(200);
     // P.6 (approved by Nil): the "Link problems" count was added; 0 in this made-up data.
@@ -76,7 +78,7 @@ describe("Products list", () => {
     expect((await get("/api/products?page=8")).json.rows).toEqual([]);
   });
 
-  test("each row shows the values in use and the GPS City product, with the right badge", async () => {
+  test("each row shows the values in use and the store product, with the right badge", async () => {
     const rows = [...(await get("/api/products?filter=kits")).json.rows, ...(await get("/api/products?search=-1")).json.rows];
     const by = (sku: string) => rows.find((r: any) => r.sku === sku);
     expect(by("KIT-1")).toMatchObject({
@@ -95,7 +97,7 @@ describe("Products list", () => {
     expect(by("PLATE-1")).toMatchObject({ typeLabel: "Plate / Base", drilling: "required", availability: "not_sold", linked: [] });
     expect(by("HOLDER-1")).toMatchObject({ typeLabel: "Holder", availability: "not_sold" });
     const gps = (await get("/api/products?filter=gps_only")).json.rows;
-    expect(gps).toEqual([expect.objectContaining({ kind: "gps", sku: null, variantId: V(3), typeLabel: "GPS City only", availability: "no_ram_match", linked: [expect.objectContaining({ gpsSku: "GC-300", mpn: "NOPE-1", method: null })] })]);
+    expect(gps).toEqual([expect.objectContaining({ kind: "gps", sku: null, variantId: V(3), typeLabel: "Your store only", availability: "no_ram_match", linked: [expect.objectContaining({ gpsSku: "GC-300", mpn: "NOPE-1", method: null })] })]);
   });
 
   test("filters", async () => {
@@ -106,7 +108,7 @@ describe("Products list", () => {
     expect((await get("/api/products?filter=nope")).status).toBe(400);
   });
 
-  test("one search box: RAM SKU, title, RAM barcode, GPS City SKU, MPN, GPS barcode, device; % and _ are plain text", async () => {
+  test("one search box: RAM SKU, title, RAM barcode, store SKU, MPN, GPS barcode, device; % and _ are plain text", async () => {
     const s = async (q: string, filter = "all") => skus((await get(`/api/products?filter=${filter}&search=${encodeURIComponent(q)}`)).json);
     expect(await s("kit-1")).toEqual(["KIT-1"]); // RAM SKU (any case)
     expect(await s("suction")).toEqual(["BASE-1", "KIT-1"]); // RAM title
@@ -129,9 +131,9 @@ describe("Products list", () => {
   });
 
   test("corrected and hidden: staff fixes show as in use; hides say where", async () => {
-    await local.db.prepare("INSERT INTO corrections (id, sku, field, value_json, reason, created_by) VALUES ('c1', 'ARM-1', 'ballSize', '\"C\"', 'test', 'staff-1')").run();
-    await local.db.prepare("INSERT INTO pins_hides (id, kit_sku, action, reason, created_by) VALUES ('h1', 'KIT-2', 'hide', 'x', 'staff-1')").run();
-    await local.db.prepare("INSERT INTO pins_hides (id, kit_sku, action, device_make, device_model, reason, created_by) VALUES ('h2', 'KIT-1', 'hide', 'Acme', 'Phone 11', 'x', 'staff-1')").run();
+    await local.db.prepare("INSERT INTO corrections (shop_id, id, sku, field, value_json, reason, created_by) VALUES ('1', 'c1', 'ARM-1', 'ballSize', '\"C\"', 'test', 'staff-1')").run();
+    await local.db.prepare("INSERT INTO pins_hides (shop_id, id, kit_sku, action, reason, created_by) VALUES ('1', 'h1', 'KIT-2', 'hide', 'x', 'staff-1')").run();
+    await local.db.prepare("INSERT INTO pins_hides (shop_id, id, kit_sku, action, device_make, device_model, reason, created_by) VALUES ('1', 'h2', 'KIT-1', 'hide', 'Acme', 'Phone 11', 'x', 'staff-1')").run();
     const r = await get("/api/products");
     expect(r.json.counts).toMatchObject({ corrected: 1, hidden: 2 });
     expect((await get("/api/products?filter=corrected")).json.rows).toEqual([expect.objectContaining({ sku: "ARM-1", ballSize: "C", corrected: true })]);
@@ -144,7 +146,7 @@ describe("Products list", () => {
 });
 
 describe("Pictures in the Products list (made-up links)", () => {
-  test("each linked GPS City product carries its picture: the variant's own, else the product's main picture, else none", async () => {
+  test("each linked store product carries its picture: the variant's own, else the product's main picture, else none", async () => {
     const pic = async () => ((await get("/api/products?search=KIT-1")).json.rows as Array<{ sku: string; linked: Array<{ imageUrl: string | null }> }>).find((r) => r.sku === "KIT-1")!.linked[0].imageUrl;
     expect(await pic()).toBeNull();
     await local.db.prepare("UPDATE shopify_products SET image_url = 'https://cdn.example.test/main.jpg' WHERE id = 'gid://shopify/Product/1'").run();
@@ -159,7 +161,7 @@ describe("Pictures in the Products list (made-up links)", () => {
 describe("RAM's own pictures (made-up links), for products GPS City doesn't have", () => {
   const live = async () => (await local.db.prepare("SELECT value_json AS v FROM settings WHERE key = 'live_import:shopify'").first<{ v: string }>())!.v;
   const setPic = async (sku: string, url: string | null) => local.db.prepare("UPDATE import_products SET image_url = ? WHERE import_id = ? AND sku = ?").bind(url, JSON.parse(await live()), sku).run();
-  test("list: a Not sold row carries RAM's picture; a row GPS City sells doesn't (its GPS City picture is shown instead)", async () => {
+  test("list: a Not sold row carries RAM's picture; a row your store sells doesn't (its GPS City picture is shown instead)", async () => {
     await setPic("KIT-2", "https://images.example.test/kit-2.jpg");
     await setPic("KIT-1", "https://images.example.test/kit-1.jpg");
     const rows = (await get("/api/products?filter=kits")).json.rows as Array<{ sku: string; linked: unknown[]; ramImageUrl: string | null }>;
@@ -184,7 +186,7 @@ describe("RAM's own pictures (made-up links), for products GPS City doesn't have
 });
 
 describe("Product details and history", () => {
-  test("the GPS City product carries its image link (null when it has none)", async () => {
+  test("the store product carries its image link (null when it has none)", async () => {
     expect((await get("/api/products/ram/KIT-1")).json.product.gpsCity[0].imageUrl).toBeNull();
     await local.db.prepare("UPDATE shopify_products SET image_url = ? WHERE id = 'gid://shopify/Product/1'").bind("https://cdn.example.test/made-up.jpg").run();
     expect((await get("/api/products/ram/KIT-1")).json.product.gpsCity[0].imageUrl).toBe("https://cdn.example.test/made-up.jpg");
@@ -201,7 +203,7 @@ describe("Product details and history", () => {
     await local.db.prepare("UPDATE shopify_products SET image_url = NULL WHERE id = 'gid://shopify/Product/1'").run();
   });
 
-  test("a RAM product: Part data detail + kits using it + GPS City product + history incl. the linked product's lines", async () => {
+  test("a RAM product: Part data detail + kits using it + store product + history incl. the linked product's lines", async () => {
     const kit = (await get("/api/products/ram/KIT-1")).json.product;
     expect(kit).toMatchObject({ sku: "KIT-1", isKit: true, usedInCount: 0, gpsCity: [{ variantId: V(1), numericId: "1", gpsSku: "GC-100", method: "mpn", manual: null }] });
     // R.4: Basic information shows RAM's barcode, since when the SKU is in RAM's data, and the last RAM update.
@@ -219,7 +221,7 @@ describe("Product details and history", () => {
     expect(arm.corrections).toEqual([expect.objectContaining({ id: "c1", reason: "test", active: true })]);
   });
 
-  test("a GPS City-only product; a linked one isn't served as GPS City-only", async () => {
+  test("a store-only product; a linked one isn't served as store-only", async () => {
     const g = await get(`/api/products/gps/${encodeURIComponent(V(3))}`);
     expect(g.json.product).toMatchObject({ variantId: V(3), gpsSku: "GC-300", mpn: "NOPE-1", method: null });
     expect(g.json.history.lines.map((l: any) => l.summary)).toEqual(["No RAM match found", "First read from Shopify"]);
@@ -227,7 +229,7 @@ describe("Product details and history", () => {
   });
 
   test("history comes 50 at a time, newest first, with no line twice", async () => {
-    const stmt = local.db.prepare("INSERT INTO product_history (id, at, kind, ram_sku, actor, summary) VALUES (?, ?, 'pinned', 'KIT-2', 'staff-1', ?)");
+    const stmt = local.db.prepare("INSERT INTO product_history (shop_id, id, at, kind, ram_sku, actor, summary) VALUES ('1', ?, ?, 'pinned', 'KIT-2', 'staff-1', ?)");
     await local.db.batch(Array.from({ length: 55 }, (_, i) => stmt.bind(`x${i}`, 1_000 + i, `line ${i}`)));
     const first = (await get("/api/products/ram/KIT-2")).json.product.history;
     expect(first.lines).toHaveLength(50);

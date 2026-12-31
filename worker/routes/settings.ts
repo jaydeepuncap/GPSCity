@@ -9,11 +9,12 @@
 
 import { Hono } from "hono";
 import type { HonoEnv } from "../env";
-import { ENGINE_SETTINGS_KEY, mergeSettings, setting } from "../builder/engine-data";
+import { APP_WIDE, auditStmt, saveSettingStmt, shopIdOf, storeSetting } from "../lib/store";
+import { ENGINE_SETTINGS_KEY, mergeSettings } from "../builder/engine-data";
 import { DEFAULT_IMPORT_LIMITS, IMPORT_LIMITS_KEY, mergeLimits, type ImportLimits } from "../import/validate";
 import { getLiveImportId } from "../import/write";
 import { DEFAULT_RAM_VENDORS } from "../matching/bulk";
-import { RAM_VENDORS_KEY } from "../matching/relink";
+import { ramVendors, RAM_VENDORS_KEY } from "../matching/relink";
 import { createRamClient, d1RamLimiter, RamApiError, type RamLimiter } from "../ram/client";
 import type { EngineSettings, PathName } from "../../engine/types";
 
@@ -27,22 +28,12 @@ const ALL_PATHS: Array<{ id: PathName; label: string }> = [
   { id: "other", label: "Other" },
 ];
 
-async function save(db: D1Database, key: string, value: unknown, actor: string) {
-  await db
-    .prepare(
-      `INSERT INTO settings (key, value_json, updated_by, updated_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
-    )
-    .bind(key, JSON.stringify(value), actor, Date.now())
-    .run();
-}
-
-async function current(db: D1Database) {
-  const vendors = await setting<unknown>(db, RAM_VENDORS_KEY);
+/** One store's settings. The import limits are for RAM's data, so they are the same for every store. */
+async function current(db: D1Database, shopId: string) {
   return {
-    builder: mergeSettings(await setting<Partial<EngineSettings>>(db, ENGINE_SETTINGS_KEY)),
-    importLimits: mergeLimits(await setting<unknown>(db, IMPORT_LIMITS_KEY)),
-    ramVendors: Array.isArray(vendors) && vendors.length && vendors.every((v) => typeof v === "string") ? (vendors as string[]) : DEFAULT_RAM_VENDORS,
+    builder: mergeSettings(await storeSetting<Partial<EngineSettings>>(db, shopId, ENGINE_SETTINGS_KEY)),
+    importLimits: mergeLimits(await storeSetting<unknown>(db, APP_WIDE, IMPORT_LIMITS_KEY)),
+    ramVendors: await ramVendors(db, shopId),
   };
 }
 
@@ -139,7 +130,7 @@ settingsRoutes.get("/", async (c) => {
       ).results
     : [];
   return c.json({
-    ...(await current(db)),
+    ...(await current(db, shopIdOf(c))),
     defaults: { importLimits: DEFAULT_IMPORT_LIMITS, ramVendors: DEFAULT_RAM_VENDORS },
     paths: ALL_PATHS.map((p) => ({ ...p, inScope: IN_SCOPE_PATHS.includes(p.id) })),
     mountMethods: methods,
@@ -150,18 +141,20 @@ settingsRoutes.get("/", async (c) => {
 
 settingsRoutes.put("/", async (c) => {
   const db = c.env.DB;
-  const before = await current(db);
+  const before = await current(db, shopIdOf(c));
   const r = applyUpdate(before, await c.req.json().catch(() => null));
   if ("error" in r) return c.json({ error: "bad_request", message: r.error }, 400);
   const who = c.get("staffUserId") ?? "staff";
   const next = r.next;
-  if (JSON.stringify(next.builder) !== JSON.stringify(before.builder)) await save(db, ENGINE_SETTINGS_KEY, next.builder, who);
-  if (JSON.stringify(next.importLimits) !== JSON.stringify(before.importLimits)) await save(db, IMPORT_LIMITS_KEY, next.importLimits, who);
-  if (JSON.stringify(next.ramVendors) !== JSON.stringify(before.ramVendors)) await save(db, RAM_VENDORS_KEY, next.ramVendors, who);
-  await db
-    .prepare("INSERT INTO audit_log (id, actor, action, target, details_json, at) VALUES (?, ?, 'settings.save', NULL, ?, ?)")
-    .bind(crypto.randomUUID(), who, JSON.stringify({ before, after: next }), Date.now())
-    .run();
+  const shopId = shopIdOf(c);
+  const changed = (k: keyof Current) => JSON.stringify(next[k]) !== JSON.stringify(before[k]);
+  // Together with the log line: all or nothing.
+  await db.batch([
+    ...(changed("builder") ? [saveSettingStmt(db, shopId, ENGINE_SETTINGS_KEY, next.builder, who)] : []),
+    ...(changed("importLimits") ? [saveSettingStmt(db, APP_WIDE, IMPORT_LIMITS_KEY, next.importLimits, who)] : []),
+    ...(changed("ramVendors") ? [saveSettingStmt(db, shopId, RAM_VENDORS_KEY, next.ramVendors, who)] : []),
+    auditStmt(db, shopId, who, "settings.save", null, { before, after: next }),
+  ]);
   return c.json(next);
 });
 
@@ -214,8 +207,6 @@ export async function testRamKey(
 settingsRoutes.post("/ram-key-test", async (c) => {
   const r = await testRamKey(c.env.RAM_API_KEY, d1RamLimiter(c.env.DB));
   // The outcome only (never the key), for the activity log.
-  await c.env.DB.prepare("INSERT INTO audit_log (id, actor, action, target, details_json, at) VALUES (?, ?, 'settings.ram_key_test', NULL, ?, ?)")
-    .bind(crypto.randomUUID(), c.get("staffUserId") ?? "staff", JSON.stringify({ result: r.result }), Date.now())
-    .run();
+  await auditStmt(c.env.DB, shopIdOf(c), c.get("staffUserId") ?? "staff", "settings.ram_key_test", null, { result: r.result }).run();
   return c.json(r);
 });

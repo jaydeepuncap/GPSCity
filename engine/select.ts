@@ -177,8 +177,8 @@ export function saleChecks(skus: string[], sales: Map<string, SaleInfo>, a: Answ
   const labels = new Set<string>();
   for (const sku of skus) {
     const info = sales.get(sku)!;
-    if (info.variantIds.length > 1) reasons.push({ rule: "duplicate_link", text: `${sku} is linked to ${info.variantIds.length} GPS City products; staff must choose one.` });
-    if (info.availability === "discontinued") reasons.push({ rule: "discontinued", text: `${sku} is discontinued at GPS City.` });
+    if (info.variantIds.length > 1) reasons.push({ rule: "duplicate_link", text: `${sku} is linked to ${info.variantIds.length} store products; staff must choose one.` });
+    if (info.availability === "discontinued") reasons.push({ rule: "discontinued", text: `${sku} is discontinued in your store.` });
     if (info.availability === "special_order") {
       if (s.specialOrder === "hide") reasons.push({ rule: "special_order", text: `${sku} is special order, and special-order products are hidden.` });
       else labels.add("Special order");
@@ -250,8 +250,8 @@ export function selectCandidates(
           rule: "not_sold",
           text:
             (kit.components.length
-              ? `GPS City doesn't sell this kit, nor these parts: ${pl.missing.join(", ")}.`
-              : "GPS City doesn't sell this kit, and RAM lists no parts for it.") + (inactive.length ? ` ${inactive.join(" ")}` : ""),
+              ? `Your store doesn't sell this kit, nor these parts: ${pl.missing.join(", ")}.`
+              : "Your store doesn't sell this kit, and RAM lists no parts for it.") + (inactive.length ? ` ${inactive.join(" ")}` : ""),
         });
       }
     }
@@ -286,7 +286,7 @@ export function selectCandidates(
     fits.push(...explainKitJoins(kit, catalog, rules));
     fits.push({
       rule: source,
-      text: source === "sold_as_kit" ? "GPS City sells this RAM kit as one product." : `GPS City sells every part of this RAM kit (${lineSkus.length} cart lines).`,
+      text: source === "sold_as_kit" ? "Your store sells this RAM kit as one product." : `Your store sells every part of this RAM kit (${lineSkus.length} cart lines).`,
     });
     eligible.push({
       sku: kit.sku,

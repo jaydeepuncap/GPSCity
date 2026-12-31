@@ -13,8 +13,8 @@
 // (https://shopify.dev/docs/apps/build/webhooks/delivery-structure), so the
 // payload only tells us WHICH product changed.
 
-import { DEFAULT_RAM_VENDORS, IMAGE_FIELD, imageUrl, UPSERT_COLUMNS, VARIANT_MEDIA_NODES, checkProductExport, deletedHistoryStmt, refreshProductDeleted, upsertVariantRows, type AdminGql, type SaveContext } from "./bulk";
-import { relinkSafely, RAM_VENDORS_KEY } from "./relink";
+import { IMAGE_FIELD, imageUrl, UPSERT_COLUMNS, VARIANT_MEDIA_NODES, checkProductExport, deletedHistoryStmt, refreshProductDeleted, upsertVariantRows, type AdminGql, type SaveContext } from "./bulk";
+import { ramVendors, relinkSafely } from "./relink";
 
 // 10.4 (review N1): variants are read 100 at a time (pageInfo/endCursor) until
 // all are read; removals are marked only after a COMPLETE read.
@@ -79,7 +79,7 @@ export type ProductWebhookResult =
   | { action: "saved" | "deleted"; productId: string; relinkNeeded: boolean };
 
 /** Product history lines from webhooks are credited to "webhook" (an instant Shopify update). */
-const WEBHOOK: SaveContext = { actor: "webhook" };
+const webhook = (shopId: string): SaveContext => ({ shopId, actor: "webhook" });
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
 
@@ -93,46 +93,36 @@ export function productGid(id: unknown): string | null {
   return null;
 }
 
-async function ramVendors(db: D1Database): Promise<string[]> {
-  const row = await db.prepare("SELECT value_json FROM settings WHERE key = ?").bind(RAM_VENDORS_KEY).first<{ value_json: string }>();
-  try {
-    const v = row ? JSON.parse(row.value_json) : null;
-    if (Array.isArray(v) && v.length && v.every((x) => typeof x === "string")) return v;
-  } catch {
-    /* default below */
-  }
-  return DEFAULT_RAM_VENDORS;
-}
-
 /** Fields that matter for matching, per variant, as one comparable string. */
-async function matchingSnapshot(db: D1Database, productId: string): Promise<string> {
+async function matchingSnapshot(db: D1Database, shopId: string, productId: string): Promise<string> {
   const rows = await db
     .prepare(
       `SELECT v.variant_id, p.vendor, p.status, p.mpn, v.barcode, v.deleted
-       FROM shopify_variants v JOIN shopify_products p ON p.id = v.product_id WHERE v.product_id = ? ORDER BY v.variant_id`,
+       FROM shopify_variants v JOIN shopify_products p ON p.id = v.product_id WHERE +v.shop_id = ? AND v.product_id = ? ORDER BY v.variant_id`,
     )
-    .bind(productId)
+    .bind(shopId, productId)
     .all<Record<string, unknown>>();
   return JSON.stringify(rows.results);
 }
 
-async function markProductDeleted(db: D1Database, productId: string): Promise<number> {
+async function markProductDeleted(db: D1Database, shopId: string, productId: string): Promise<number> {
   const now = Date.now();
   const [, r] = await db.batch([
-    deletedHistoryStmt(db, "product_id = ? AND deleted = 0", [productId], now, WEBHOOK, "Deleted in Shopify"),
-    db.prepare("UPDATE shopify_variants SET deleted = 1, synced_at = ? WHERE product_id = ? AND deleted = 0").bind(now, productId),
-    db.prepare("UPDATE shopify_products SET deleted = 1, synced_at = ? WHERE id = ? AND deleted = 0").bind(now, productId),
+    deletedHistoryStmt(db, "product_id = ? AND deleted = 0", [productId], now, webhook(shopId), "Deleted in Shopify"),
+    db.prepare("UPDATE shopify_variants SET deleted = 1, synced_at = ? WHERE +shop_id = ? AND product_id = ? AND deleted = 0").bind(now, shopId, productId),
+    db.prepare("UPDATE shopify_products SET deleted = 1, synced_at = ? WHERE shop_id = ? AND id = ? AND deleted = 0").bind(now, shopId, productId),
   ]);
   return r.meta.changes ?? 0;
 }
 
 /**
- * Handle products/create, products/update or products/delete. Saves data
+ * Handle one store's products/create, products/update or products/delete. Saves data
  * inline; the caller recomputes links (relinkSafely) when relinkNeeded.
  */
 export async function handleProductWebhook(
   db: D1Database,
   gql: AdminGql,
+  shopId: string,
   topic: string,
   payload: unknown,
 ): Promise<ProductWebhookResult> {
@@ -141,19 +131,19 @@ export async function handleProductWebhook(
   if (!productId) return { action: "ignored", reason: "no product id in the message" };
 
   if (topic === "PRODUCTS_DELETE") {
-    const changed = await markProductDeleted(db, productId);
+    const changed = await markProductDeleted(db, shopId, productId);
     return { action: "deleted", productId, relinkNeeded: changed > 0 };
   }
 
-  const known = await db.prepare("SELECT 1 AS x FROM shopify_products WHERE id = ?").bind(productId).first();
-  const vendors = (await ramVendors(db)).map((v) => v.toLowerCase());
+  const known = await db.prepare("SELECT 1 AS x FROM shopify_products WHERE id = ? AND shop_id = ?").bind(productId, shopId).first();
+  const vendors = (await ramVendors(db, shopId)).map((v) => v.toLowerCase());
   const isRam = typeof body.vendor === "string" && vendors.includes(body.vendor.trim().toLowerCase());
   if (!known && !isRam) return { action: "ignored", reason: "not a RAM product" };
 
-  const before = await matchingSnapshot(db, productId);
+  const before = await matchingSnapshot(db, shopId, productId);
   const { product } = await gql<ProductPayload>(PRODUCT_QUERY, { id: productId, after: null });
   if (!product) {
-    const changed = await markProductDeleted(db, productId);
+    const changed = await markProductDeleted(db, shopId, productId);
     return { action: "deleted", productId, relinkNeeded: changed > 0 };
   }
   // Every page of variants first (a failure here throws before anything is
@@ -190,29 +180,29 @@ export async function handleProductWebhook(
     imageUrl(v.media?.nodes?.[0]?.preview?.image?.url),
   ]);
   if (rows.some((r) => r.length !== UPSERT_COLUMNS.length)) throw new Error("variant row shape mismatch");
-  await upsertVariantRows(db, rows, syncedAt, WEBHOOK);
+  await upsertVariantRows(db, rows, syncedAt, webhook(shopId));
   // Variants removed from the product in Shopify: mark deleted (with history),
   // but only when every variant was read; otherwise an unread one would look removed.
   if (complete) {
     await db.batch([
-      deletedHistoryStmt(db, "product_id = ? AND synced_at < ? AND deleted = 0", [productId, syncedAt], syncedAt, WEBHOOK, "Removed from its product in Shopify"),
-      db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE product_id = ? AND synced_at < ? AND deleted = 0").bind(productId, syncedAt),
+      deletedHistoryStmt(db, "product_id = ? AND synced_at < ? AND deleted = 0", [productId, syncedAt], syncedAt, webhook(shopId), "Removed from its product in Shopify"),
+      db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE +shop_id = ? AND product_id = ? AND synced_at < ? AND deleted = 0").bind(shopId, productId, syncedAt),
     ]);
   }
-  await refreshProductDeleted(db, productId);
+  await refreshProductDeleted(db, shopId, productId);
 
-  const after = await matchingSnapshot(db, productId);
+  const after = await matchingSnapshot(db, shopId, productId);
   return { action: "saved", productId, relinkNeeded: before !== after };
 }
 
-/** Handle bulk_operations/finish: complete the product sync it belongs to. */
-export async function handleBulkFinishWebhook(db: D1Database, gql: AdminGql, payload: unknown): Promise<string> {
+/** Handle bulk_operations/finish: complete the store's product sync it belongs to. */
+export async function handleBulkFinishWebhook(db: D1Database, gql: AdminGql, shopId: string, payload: unknown): Promise<string> {
   const body = (typeof payload === "object" && payload !== null ? payload : {}) as { admin_graphql_api_id?: unknown };
   const opId = typeof body.admin_graphql_api_id === "string" ? body.admin_graphql_api_id : null;
   if (!opId) return "ignored: no bulk operation id";
-  const sync = await db.prepare("SELECT id FROM product_syncs WHERE bulk_operation_id = ? ORDER BY started_at DESC LIMIT 1").bind(opId).first<{ id: string }>();
+  const sync = await db.prepare("SELECT id FROM product_syncs WHERE bulk_operation_id = ? AND shop_id = ? ORDER BY started_at DESC LIMIT 1").bind(opId, shopId).first<{ id: string }>();
   if (!sync) return "ignored: not one of our product syncs";
-  const r = await checkProductExport(db, gql, sync.id);
+  const r = await checkProductExport(db, gql, shopId, sync.id);
   return r.status;
 }
 

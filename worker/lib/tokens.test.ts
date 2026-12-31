@@ -81,6 +81,10 @@ async function pretendShopify(input: RequestInfo | URL, init?: RequestInit): Pro
   }
   if (url.pathname.endsWith("/graphql.json")) {
     if (req.headers.get("X-Shopify-Access-Token") !== fake.access) return json(401, { errors: "[API] Invalid API key or access token (unrecognized login or wrong password)" });
+    if ((await req.text()).includes("ShopInfo")) {
+      await new Promise((r) => setTimeout(r, 1000)); // long enough for a second request to look again (every 400 ms)
+      return json(req.headers.get("X-Shopify-Access-Token") === fake.access ? 200 : 401, { data: { shop: { id: "gid://shopify/Shop/1", name: "Test store" } } });
+    }
     return json(200, { data: { shop: { name: "Test store" } } });
   }
   throw new Error(`unexpected path ${url.pathname}`);
@@ -125,7 +129,6 @@ beforeAll(async () => {
     SHOPIFY_SCOPES: "read_products",
     SHOPIFY_API_VERSION: "2026-10",
     TOKEN_ENC_KEY: "made-up-encryption-key-for-tests",
-    ALLOWED_SHOP_DOMAIN: SHOP,
   } as unknown as Env;
   await local.db.prepare("INSERT INTO shops (id, domain, access_token, scope, is_active) VALUES ('1', ?, 'x', 'read_products', 1)").bind(SHOP).run();
   setAbstractFetchFunc(pretendShopify as typeof fetch);
@@ -225,6 +228,15 @@ describe("Shopify's answers", () => {
     expect(fake.exchangeCalls).toBe(1);
     expect(tokenStatus(row)).toMatchObject({ fresh: true, refreshable: true });
     expect(await makeAdminGql(env, row)(QUERY)).toEqual({ shop: { name: "Test store" } });
+  });
+
+  test("a new store's first open sends two requests at once: connected once, both get in, the saved access works", async () => {
+    await local.db.prepare("DELETE FROM shops").run();
+    const [a, b] = await Promise.all([ensureInstalled(env, SHOP, await sessionToken()), ensureInstalled(env, SHOP, await sessionToken())]);
+    expect(fake.exchangeCalls).toBe(1);
+    expect([a.id, b.id]).toEqual(["1", "1"]);
+    expect(await stored()).toEqual({ access: "A1", refresh: "R1" });
+    expect(await makeAdminGql(env, b)(QUERY)).toEqual({ shop: { name: "Test store" } });
   });
 
   test("an uninstalled store still says 'open the app' straight away, without asking Shopify", async () => {

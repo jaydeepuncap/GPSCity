@@ -42,7 +42,7 @@ export function OtherOptions({ r }: { r: StepResponse }) {
     <s-section heading="See other options (preview)">
       <s-stack gap="base">
         <s-paragraph>
-          Swap one part of a kit for another part GPS City sells that still connects. Every join must be proven by a connection rule; pole kits can't be changed.
+          Swap one part of a kit for another part your store sells that still connects. Every join must be proven by a connection rule; pole kits can't be changed.
         </s-paragraph>
         <s-stack direction="inline" gap="base">
           <Select label="Kit" value={kit.sku} options={kits.map((k, i) => ({ value: k.sku, label: `${i + 1}. ${k.sku}` }))} onChange={setKitSku} />
@@ -92,7 +92,7 @@ function OptionsResult({ data }: { data: OptionsResponse }) {
           <s-paragraph>{data.refused.text}</s-paragraph>
         </s-banner>
       ) : data.options.length === 0 ? (
-        <s-text color="subdued">No other part GPS City sells is proven to fit in place of {data.replaces}.</s-text>
+        <s-text color="subdued">No other part your store sells is proven to fit in place of {data.replaces}.</s-text>
       ) : (
         <>
           <s-text>

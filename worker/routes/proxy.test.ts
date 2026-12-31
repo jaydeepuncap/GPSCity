@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Env } from "../env";
 import worker from "../index";
 import { parseRawQuery, signedString } from "../lib/app-proxy";
+import { clearStoreIdCache } from "../lib/store";
 import { shopperAddress } from "./proxy";
 
 // P7 / acceptance tests 3 and 4 (first part): the storefront door, through the
@@ -29,8 +30,12 @@ function fakeLimiter(max: number) {
   };
 }
 
+/** A stand-in database that knows one store with the app installed (or fails). */
+const stores = (installed: string | null | Error) =>
+  ({ prepare: () => ({ bind: (domain: string) => ({ first: async () => { if (installed instanceof Error) throw installed; return domain === installed ? { id: "1" } : null; } }) }) }) as unknown as D1Database;
+
 function env(over: Partial<Env> = {}): Env {
-  return { SHOPIFY_API_SECRET: SECRET, ALLOWED_SHOP_DOMAIN: SHOP, ...over } as unknown as Env;
+  return { SHOPIFY_API_SECRET: SECRET, DB: stores(SHOP), ...over } as unknown as Env;
 }
 const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
 
@@ -46,9 +51,12 @@ async function call(path: string, query: string, init: RequestInit = {}, e: Env 
   return { status: res.status, headers: res.headers, json, text };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  clearStoreIdCache();
+});
 
-describe("signed requests from GPS City's store", () => {
+describe("signed requests from an installed store", () => {
   test("a guest: the door answers, not cached", async () => {
     const r = await call("/proxy/v1/ping", signedQuery());
     expect([r.status, r.json]).toEqual([200, { ok: true, loggedIn: false }]);
@@ -70,7 +78,7 @@ describe("signed requests from GPS City's store", () => {
 
 describe("refused", () => {
   test("acceptance test 3: a wrong or missing signature is refused before any route runs", async () => {
-    const message = { error: "unauthorized", message: "This request didn't come through GPS City's store." };
+    const message = { error: "unauthorized", message: "This request didn't come through the store." };
     for (const q of [
       "",
       signedQuery().replace(/&signature=.*$/, ""),
@@ -95,11 +103,15 @@ describe("refused", () => {
     expect(added.status).toBe(401);
   });
 
-  test("another store, or no store set up: refused", async () => {
+  test("a store without the app: refused", async () => {
     const other = await call("/proxy/v1/ping", signedQuery({ shop: "someone-else.myshopify.com" }));
-    expect([other.status, other.json.message]).toEqual([403, "This app is only for GPS City's store."]);
-    const none = await call("/proxy/v1/ping", signedQuery(), {}, env({ ALLOWED_SHOP_DOMAIN: "" }));
-    expect(none.status).toBe(403);
+    expect([other.status, other.json]).toEqual([403, { error: "not_installed", message: "This app isn't installed on this store." }]);
+  });
+
+  test("the database can't say which stores are installed: \"try again\", never let in", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await call("/proxy/v1/ping", signedQuery(), {}, env({ DB: stores(new Error("made-up failure")) }));
+    expect([r.status, r.json]).toEqual([503, { error: "try_again", message: "Something went wrong. Please try again." }]);
   });
 
   test("no client secret configured: a plain error, nothing verified", async () => {

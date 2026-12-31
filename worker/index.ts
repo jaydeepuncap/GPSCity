@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { Env, HonoEnv } from "./env";
 import { apiBodyLimit, embeddedFrameAncestors, safeLogger } from "./lib/http";
-import { allowedShopDomain } from "./lib/shopify";
+import { isValidShopDomain } from "./lib/shopify";
+import { installedStoreId } from "./lib/store";
 import { sessionAuth } from "./middleware/session";
 import { tokenStatus } from "./lib/tokens";
 import { webhookRoutes } from "./routes/webhooks";
@@ -17,6 +18,14 @@ import { isNightlyHour, runNightly } from "./nightly";
 import { testerRoutes } from "./routes/tester";
 import { questionFlowRoutes } from "./routes/question-flow";
 import { proxyRoutes } from "./routes/proxy";
+
+/** The store named in the address (?shop=), when it has the app installed. */
+async function installedShopInAddress(c: Context<HonoEnv>): Promise<string | null> {
+  const shop = (c.req.query("shop") ?? "").toLowerCase();
+  if (!isValidShopDomain(shop)) return null;
+  const id = await installedStoreId(c.env.DB, shop).catch(() => null); // the page still opens in admin.shopify.com
+  return id ? shop : null;
+}
 
 /**
  * Serve the built admin SPA from the ASSETS binding, injecting the public
@@ -35,7 +44,7 @@ async function serveSpa(c: Context<HonoEnv>): Promise<Response> {
     "__SHOPIFY_API_KEY__",
     c.env.SHOPIFY_API_KEY ?? "",
   );
-  c.header("Content-Security-Policy", embeddedFrameAncestors(allowedShopDomain(c.env)));
+  c.header("Content-Security-Policy", embeddedFrameAncestors(await installedShopInAddress(c)));
   return c.html(html);
 }
 

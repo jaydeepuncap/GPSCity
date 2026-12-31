@@ -95,9 +95,9 @@ describe("plain error messages for staff, detail in the server log (10.5)", () =
 
   test("nightly: an import that breaks, and a product re-check that breaks, give plain messages for Overview", async () => {
     await local.db.prepare("INSERT INTO shops (id, domain, access_token) VALUES ('1', ?, 'v1:test')").bind(SHOP).run();
-    const env = { DB: dbThatBreaksOnce(local.db), RAM_FEEDS: local.feeds, RAM_API_KEY: KEY, ALLOWED_SHOP_DOMAIN: SHOP } as unknown as Env;
+    const env = { DB: dbThatBreaksOnce(local.db), RAM_FEEDS: local.feeds, RAM_API_KEY: KEY } as unknown as Env;
     spyLog();
-    const r = await runNightly(env, {
+    const [r] = await runNightly(env, {
       fetchFn: fakeRam("RAM-Shopify-Feed_9.json", feed(30)),
       sleep: async () => {},
       storeFile,
@@ -117,9 +117,9 @@ describe("plain error messages for staff, detail in the server log (10.5)", () =
   });
 
   test("nightly: an unexpected failure while saving RAM's file gives a plain message", async () => {
-    const env = { DB: local.db, RAM_FEEDS: local.feeds, RAM_API_KEY: KEY, ALLOWED_SHOP_DOMAIN: "" } as unknown as Env;
+    const env = { DB: local.db, RAM_FEEDS: local.feeds, RAM_API_KEY: KEY } as unknown as Env;
     spyLog();
-    const r = await runNightly(env, {
+    const [r] = await runNightly(env, {
       fetchFn: fakeRam("RAM-Shopify-Feed_10.json", feed(30)),
       sleep: async () => {},
       storeFile: async () => {
@@ -139,8 +139,8 @@ describe("plain error messages for staff, detail in the server log (10.5)", () =
         ? { bulkOperationRunQuery: { bulkOperation: { id: "gid://shopify/BulkOperation/9", status: "CREATED" }, userErrors: [] } }
         : { bulkOperation: { id: "gid://shopify/BulkOperation/9", status: "FAILED", errorCode: "ACCESS_DENIED", objectCount: "0", url: null, partialDataUrl: null } }) as T;
     spyLog();
-    const { syncId } = await startProductExport(local.db, gql, { startedBy: "staff-1" });
-    const r = await checkProductExport(local.db, gql, syncId);
+    const { syncId } = await startProductExport(local.db, gql, { shopId: "1", startedBy: "staff-1" });
+    const r = await checkProductExport(local.db, gql, "1", syncId);
     expect(r).toEqual({ status: "failed", message: EXPORT_FAILED });
     const row = await local.db.prepare("SELECT error FROM product_syncs WHERE id = ?").bind(syncId).first<{ error: string }>();
     expect(row?.error).toBe(EXPORT_FAILED);
@@ -154,8 +154,8 @@ describe("plain error messages for staff, detail in the server log (10.5)", () =
         ? { bulkOperationRunQuery: { bulkOperation: { id: "gid://shopify/BulkOperation/10", status: "CREATED" }, userErrors: [] } }
         : { bulkOperation: { id: "gid://shopify/BulkOperation/10", status: "COMPLETED", errorCode: null, objectCount: "1", url: "https://storage.example/result.jsonl", partialDataUrl: null } }) as T;
     spyLog();
-    const { syncId } = await startProductExport(local.db, gql, { startedBy: "staff-1" });
-    const r = await checkProductExport(local.db, gql, syncId, (async () => new Response("gone", { status: 403 })) as typeof fetch);
+    const { syncId } = await startProductExport(local.db, gql, { shopId: "1", startedBy: "staff-1" });
+    const r = await checkProductExport(local.db, gql, "1", syncId, (async () => new Response("gone", { status: 403 })) as typeof fetch);
     expect(r).toEqual({ status: "failed", message: EXPORT_FAILED });
     expect(r.message).not.toMatch(/HTTP|403/);
     expect(logged.join("\n")).toMatch(/\[product export\].*HTTP 403/);

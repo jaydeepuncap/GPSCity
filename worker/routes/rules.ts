@@ -13,6 +13,7 @@
 
 import { Hono, type Context } from "hono";
 import type { HonoEnv } from "../env";
+import { auditStmt, saveSettingStmt, shopIdOf, storeSetting } from "../lib/store";
 import { getLiveImportId } from "../import/write";
 import {
   CONNECTION_RULES_KEY,
@@ -21,7 +22,6 @@ import {
   mergeRanking,
   mergeRules,
   runBuilder,
-  setting,
   type BuilderOverrides,
 } from "../builder/engine-data";
 import { DEFAULT_RULES, RULE_LABELS, type ConnectionRules, type RuleId } from "../../engine/rules";
@@ -41,23 +41,6 @@ export const RULE_DESCRIPTIONS: Record<RuleId, string> = {
 };
 
 const staff = (c: Context<HonoEnv>) => c.get("staffUserId") ?? "staff";
-
-async function audit(db: D1Database, actor: string, action: string, target: string | null, details: unknown) {
-  await db
-    .prepare("INSERT INTO audit_log (id, actor, action, target, details_json, at) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(crypto.randomUUID(), actor, action, target, JSON.stringify(details), Date.now())
-    .run();
-}
-
-async function saveSetting(db: D1Database, key: string, value: unknown, actor: string) {
-  await db
-    .prepare(
-      `INSERT INTO settings (key, value_json, updated_by, updated_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
-    )
-    .bind(key, JSON.stringify(value), actor, Date.now())
-    .run();
-}
 
 /** Check proposed rules: only known rules, only true/false. */
 export function parseRules(v: unknown, base: ConnectionRules): { rules: ConnectionRules } | { error: string } {
@@ -120,8 +103,8 @@ export const rulesRoutes = new Hono<HonoEnv>();
 
 rulesRoutes.get("/", async (c) => {
   const db = c.env.DB;
-  const storedRules = await setting<Partial<ConnectionRules>>(db, CONNECTION_RULES_KEY);
-  const storedRanking = await setting<unknown>(db, RANKING_KEY);
+  const storedRules = await storeSetting<Partial<ConnectionRules>>(db, shopIdOf(c), CONNECTION_RULES_KEY);
+  const storedRanking = await storeSetting<unknown>(db, shopIdOf(c), RANKING_KEY);
   const rules = mergeRules(storedRules);
   const ranking = mergeRanking(storedRanking);
   const importId = await getLiveImportId(db, "shopify");
@@ -132,9 +115,9 @@ rulesRoutes.get("/", async (c) => {
                 p.position AS position, p.reason AS reason, p.created_by AS created_by, p.created_at AS created_at,
                 (SELECT v.title FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash WHERE i.import_id = ?1 AND i.sku = p.kit_sku) AS title,
                 (SELECT v.solution_type FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash WHERE i.import_id = ?1 AND i.sku = p.kit_sku) AS st
-         FROM pins_hides p ORDER BY p.created_at DESC, p.rowid DESC`,
+         FROM pins_hides p WHERE p.shop_id = ?2 ORDER BY p.created_at DESC, p.rowid DESC`,
       )
-      .bind(importId ?? "")
+      .bind(importId ?? "", shopIdOf(c))
       .all<{ id: string; kit_sku: string; action: string; device_make: string | null; device_model: string | null; position: number | null; reason: string | null; created_by: string; created_at: number; title: string | null; st: string | null }>()
   ).results;
   return c.json({
@@ -142,7 +125,7 @@ rulesRoutes.get("/", async (c) => {
     ranking: ranking.map((id) => ({ id, label: RANK_LABELS[id] })),
     rankingSteps: RANK_STEPS.map((id) => ({ id, label: RANK_LABELS[id] })),
     rankingIsDefault: storedRanking === null,
-    rankingNote: "The default order is a proposal from the project brief and isn't yet approved by GPS City. SKU is always the final tie-break.",
+    rankingNote: "The default order is a proposal from the project brief and isn't yet approved. SKU is always the final tie-break.",
     pins: pins.map((p) => ({
       id: p.id,
       kitSku: p.kit_sku,
@@ -163,9 +146,9 @@ rulesRoutes.get("/", async (c) => {
 rulesRoutes.post("/preview", async (c) => {
   const db = c.env.DB;
   const body = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
-  const currentRules = mergeRules(await setting<Partial<ConnectionRules>>(db, CONNECTION_RULES_KEY));
-  const currentRanking = mergeRanking(await setting<unknown>(db, RANKING_KEY));
-  const currentPins = await loadPins(db);
+  const currentRules = mergeRules(await storeSetting<Partial<ConnectionRules>>(db, shopIdOf(c), CONNECTION_RULES_KEY));
+  const currentRanking = mergeRanking(await storeSetting<unknown>(db, shopIdOf(c), RANKING_KEY));
+  const currentPins = await loadPins(db, shopIdOf(c));
 
   const r = parseRules(body.rules, currentRules);
   if ("error" in r) return c.json({ error: "bad_request", message: r.error }, 400);
@@ -190,8 +173,8 @@ rulesRoutes.post("/preview", async (c) => {
   if (body.answers !== undefined) {
     const parsed = parseAnswers(body.answers);
     if ("error" in parsed) return c.json({ error: "bad_request", message: parsed.error }, 400);
-    const before = await runBuilder(db, parsed.answers, "tester");
-    const now = await runBuilder(db, parsed.answers, "tester", after);
+    const before = await runBuilder(db, shopIdOf(c), parsed.answers, "tester");
+    const now = await runBuilder(db, shopIdOf(c), parsed.answers, "tester", after);
     const top = (x: typeof before) => x.options.map((o) => ({ label: o.label, sku: o.sku, title: o.title }));
     single = { answers: parsed.answers, before: top(before), after: top(now), changed: JSON.stringify(top(before)) !== JSON.stringify(top(now)) };
   }
@@ -217,8 +200,8 @@ rulesRoutes.post("/preview", async (c) => {
   for (const d of sample) {
     const a: Answers = { path: "device", device: { make: d.make, model: d.model }, market: "US" };
     const top = (x: Awaited<ReturnType<typeof runBuilder>>): Top => x.options.map((o) => ({ label: o.label, sku: o.sku, title: o.title }));
-    const beforeTop = top(await runBuilder(db, a, "tester"));
-    const afterTop = top(await runBuilder(db, a, "tester", after));
+    const beforeTop = top(await runBuilder(db, shopIdOf(c), a, "tester"));
+    const afterTop = top(await runBuilder(db, shopIdOf(c), a, "tester", after));
     const before = beforeTop.map((o) => o.sku);
     const now = afterTop.map((o) => o.sku);
     if (JSON.stringify(before) !== JSON.stringify(now)) changes.push({ device: `${d.make} ${d.model}`, before, after: now, beforeTop, afterTop });
@@ -231,16 +214,16 @@ rulesRoutes.put("/", async (c) => {
   const db = c.env.DB;
   const body = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   if (body.rules === undefined && body.ranking === undefined) return c.json({ error: "bad_request", message: "Send rules, ranking or both." }, 400);
-  const beforeRules = mergeRules(await setting<Partial<ConnectionRules>>(db, CONNECTION_RULES_KEY));
-  const beforeRanking = mergeRanking(await setting<unknown>(db, RANKING_KEY));
+  const beforeRules = mergeRules(await storeSetting<Partial<ConnectionRules>>(db, shopIdOf(c), CONNECTION_RULES_KEY));
+  const beforeRanking = mergeRanking(await storeSetting<unknown>(db, shopIdOf(c), RANKING_KEY));
   const r = parseRules(body.rules, beforeRules);
   if ("error" in r) return c.json({ error: "bad_request", message: r.error }, 400);
   const k = parseRanking(body.ranking, beforeRanking);
   if ("error" in k) return c.json({ error: "bad_request", message: k.error }, 400);
   const who = staff(c);
-  if (body.rules !== undefined) await saveSetting(db, CONNECTION_RULES_KEY, r.rules, who);
-  if (body.ranking !== undefined) await saveSetting(db, RANKING_KEY, k.ranking, who);
-  await audit(db, who, "rules.save", null, { before: { rules: beforeRules, ranking: beforeRanking }, after: { rules: r.rules, ranking: k.ranking } });
+  if (body.rules !== undefined) await saveSettingStmt(db, shopIdOf(c), CONNECTION_RULES_KEY, r.rules, who).run();
+  if (body.ranking !== undefined) await saveSettingStmt(db, shopIdOf(c), RANKING_KEY, k.ranking, who).run();
+  await auditStmt(db, shopIdOf(c), who, "rules.save", null, { before: { rules: beforeRules, ranking: beforeRanking }, after: { rules: r.rules, ranking: k.ranking } }).run();
   return c.json({ rules: r.rules, ranking: k.ranking });
 });
 
@@ -267,9 +250,9 @@ rulesRoutes.post("/pins", async (c) => {
   const forDevice = p.device ? ` for ${p.device.make} ${p.device.model}` : "";
   await db.batch([
     db
-      .prepare("INSERT INTO pins_hides (id, kit_sku, action, device_make, device_model, position, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, p.kitSku, p.action, p.device?.make ?? null, p.device?.model ?? null, p.position ?? null, p.reason, who, now),
-    ...historyStatements(db, [
+      .prepare("INSERT INTO pins_hides (id, shop_id, kit_sku, action, device_make, device_model, position, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, shopIdOf(c), p.kitSku, p.action, p.device?.make ?? null, p.device?.model ?? null, p.position ?? null, p.reason, who, now),
+    ...historyStatements(db, shopIdOf(c), [
       {
         at: now,
         kind: p.action === "pin" ? "pinned" : "hidden",
@@ -285,7 +268,7 @@ rulesRoutes.post("/pins", async (c) => {
       },
     ]),
   ]);
-  await audit(db, who, `rules.${p.action}`, p.kitSku, { id, device: p.device, position: p.position, reason: p.reason });
+  await auditStmt(db, shopIdOf(c), who, `rules.${p.action}`, p.kitSku, { id, device: p.device, position: p.position, reason: p.reason }).run();
   return c.json({ id });
 });
 
@@ -293,14 +276,14 @@ rulesRoutes.delete("/pins/:id", async (c) => {
   const id = c.req.param("id");
   if (!/^[A-Za-z0-9-]{1,64}$/.test(id)) return c.json({ error: "not_found" }, 404);
   const db = c.env.DB;
-  const row = await db.prepare("SELECT kit_sku, action, device_make, device_model, position, reason FROM pins_hides WHERE id = ?").bind(id).first();
+  const row = await db.prepare("SELECT kit_sku, action, device_make, device_model, position, reason FROM pins_hides WHERE id = ? AND shop_id = ?").bind(id, shopIdOf(c)).first();
   if (!row) return c.json({ error: "not_found", message: "That pin or hide doesn't exist." }, 404);
   const removed = row as { kit_sku: string; action: string; device_make: string | null; device_model: string | null };
   const forDevice = removed.device_make ? ` for ${removed.device_make} ${removed.device_model}` : "";
   const what = removed.action === "hide" && !(await isLiveKit(db, removed.kit_sku)) ? "part" : "kit";
   await db.batch([
-    db.prepare("DELETE FROM pins_hides WHERE id = ?").bind(id),
-    ...historyStatements(db, [
+    db.prepare("DELETE FROM pins_hides WHERE id = ? AND shop_id = ?").bind(id, shopIdOf(c)),
+    ...historyStatements(db, shopIdOf(c), [
       {
         at: Date.now(),
         kind: removed.action === "pin" ? "unpinned" : "unhidden",
@@ -311,7 +294,7 @@ rulesRoutes.delete("/pins/:id", async (c) => {
       },
     ]),
   ]);
-  await audit(db, staff(c), "rules.unpin", String((row as { kit_sku: string }).kit_sku), { id, removed: row });
+  await auditStmt(db, shopIdOf(c), staff(c), "rules.unpin", String((row as { kit_sku: string }).kit_sku), { id, removed: row }).run();
   return c.json({ removed: true });
 });
 

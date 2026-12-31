@@ -7,12 +7,16 @@
 // 30 seconds those small inputs are read again and fingerprinted; the list is
 // rebuilt only when the fingerprint changes. The big part (every product, with
 // every device list and every kit's vehicle list) is read only on a rebuild.
+//
+// Each store has its own list. A kit that is the same for two stores is kept
+// once, and at most MAX_STORES lists stay in memory (the least used one goes).
 
 import { buildCatalog } from "../../engine/catalog";
 import { buildFactsList, type FactsList } from "../../engine/questions/facts";
 import type { CatalogInput, CorrectionInput, DeviceFit, EngineSettings, Market, PinHide, SaleInfo, VehicleFit } from "../../engine/types";
 import { getLiveImportId } from "../import/write";
-import { ENGINE_SETTINGS_KEY, loadCore, loadCorrections, loadPins, loadSales, mergeSettings, setting } from "./engine-data";
+import { storeSetting } from "../lib/store";
+import { ENGINE_SETTINGS_KEY, loadCore, loadCorrections, loadPins, loadSales, mergeSettings } from "./engine-data";
 
 export const FACTS_CHECK_MS = 30_000;
 const PAGE = 5000;
@@ -28,11 +32,21 @@ export interface FactsData {
   buildMs: number;
 }
 
-let cache: { data: FactsData; checkedAt: number } | null = null;
+/** Stores whose list stays in memory: a Worker has 128 MB. */
+export const MAX_STORES = 4;
+/** By store ID, least recently used first. */
+const cache = new Map<string, { data: FactsData; checkedAt: number }>();
 
-/** For tests: forget the copy in memory. */
+function keep(key: string, entry: { data: FactsData; checkedAt: number }): FactsData {
+  cache.delete(key);
+  cache.set(key, entry);
+  while (cache.size > MAX_STORES) cache.delete(cache.keys().next().value!);
+  return entry.data;
+}
+
+/** For tests: forget the copies in memory. */
 export function clearFactsCache() {
-  cache = null;
+  cache.clear();
 }
 
 interface SmallInputs {
@@ -43,13 +57,13 @@ interface SmallInputs {
   pins: PinHide[];
 }
 
-async function loadSmallInputs(db: D1Database): Promise<SmallInputs> {
+async function loadSmallInputs(db: D1Database, shopId: string | null): Promise<SmallInputs> {
   const [liveImportId, sales, corrections, settings, pins] = await Promise.all([
     getLiveImportId(db, "shopify"),
-    loadSales(db),
-    loadCorrections(db),
-    setting<Partial<EngineSettings>>(db, ENGINE_SETTINGS_KEY).then(mergeSettings),
-    loadPins(db),
+    loadSales(db, shopId),
+    loadCorrections(db, shopId),
+    storeSetting<Partial<EngineSettings>>(db, shopId, ENGINE_SETTINGS_KEY).then(mergeSettings),
+    loadPins(db, shopId),
   ]);
   return { liveImportId, sales, corrections, settings, pins };
 }
@@ -131,6 +145,12 @@ async function build(db: D1Database, inputs: SmallInputs, fingerprint: string, n
     US: buildFactsList(catalog, inputs.sales, inputs.settings, inputs.pins, "US"),
     CA: buildFactsList(catalog, inputs.sales, inputs.settings, inputs.pins, "CA"),
   };
+  // Entries that are the same as another store's: keep one copy.
+  for (const { data } of cache.values()) {
+    if (data.liveImportId !== inputs.liveImportId) continue;
+    facts.US.kits = shareSame(data.facts.US.kits, facts.US.kits);
+    facts.US.components = shareSame(data.facts.US.components, facts.US.components);
+  }
   // Most entries are the same in both markets: keep one copy of those (halves the memory).
   facts.CA.kits = shareSame(facts.US.kits, facts.CA.kits);
   facts.CA.components = shareSame(facts.US.components, facts.CA.components);
@@ -138,19 +158,16 @@ async function build(db: D1Database, inputs: SmallInputs, fingerprint: string, n
 }
 
 /**
- * The kit facts lists (US and Canada) for the question flow. Rebuilt only when
+ * The kit facts lists (US and Canada) of one store, for the question flow. Rebuilt only when
  * the RAM import, product links, corrections, settings or pins/hides change;
  * those are checked at most every 30 seconds.
  */
-export async function getFactsData(db: D1Database, now: number = Date.now()): Promise<FactsData> {
-  if (cache && now - cache.checkedAt < FACTS_CHECK_MS) return cache.data;
-  const inputs = await loadSmallInputs(db);
+export async function getFactsData(db: D1Database, shopId: string | null, now: number = Date.now()): Promise<FactsData> {
+  const key = shopId ?? "";
+  const known = cache.get(key);
+  if (known && now - known.checkedAt < FACTS_CHECK_MS) return keep(key, known);
+  const inputs = await loadSmallInputs(db, shopId);
   const fingerprint = fingerprintOf(inputs);
-  if (cache && cache.data.fingerprint === fingerprint) {
-    cache = { data: { ...cache.data, settings: inputs.settings }, checkedAt: now };
-    return cache.data;
-  }
-  const data = await build(db, inputs, fingerprint, now);
-  cache = { data, checkedAt: now };
-  return data;
+  if (known && known.data.fingerprint === fingerprint) return keep(key, { data: { ...known.data, settings: inputs.settings }, checkedAt: now });
+  return keep(key, { data: await build(db, inputs, fingerprint, now), checkedAt: now });
 }

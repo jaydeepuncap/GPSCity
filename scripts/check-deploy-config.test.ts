@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 
-// P13: the deploy check refuses releases that would hit the wrong app, database
-// or store. Runs the real script on MADE-UP config files in a temporary folder.
+// P13: the deploy check refuses releases that would hit the wrong app or
+// database. Runs the real script on MADE-UP config files in a temporary folder.
 
 const SCRIPT = join(process.cwd(), "scripts/check-deploy-config.mjs");
 const dirs: string[] = [];
@@ -14,14 +14,14 @@ afterEach(() => {
 });
 
 const app = (id: string) => `# made-up\nclient_id = "${id}"\nname = "Test"\n[access_scopes]\nscopes = "read_products"\n`;
-const wrangler = (o: { prodDb?: string; devDb?: string; prodShop?: string; devShop?: string }) => `name = "test"
+const wrangler = (o: { prodDb?: string; devDb?: string }) => `name = "test"
 [vars]
-ALLOWED_SHOP_DOMAIN = "${o.prodShop ?? ""}"
+SHOPIFY_SCOPES = "read_products"
 [[d1_databases]]
 binding = "DB"
 database_id = "${o.prodDb ?? "00000000-0000-0000-0000-000000000000"}"
 [previews.vars]
-ALLOWED_SHOP_DOMAIN = "${o.devShop ?? ""}" # the dev store
+SHOPIFY_SCOPES = "read_products" # made-up
 [[previews.d1_databases]]
 binding = "DB"
 database_id = "${o.devDb ?? "11111111-1111-1111-1111-111111111111"}"
@@ -64,18 +64,16 @@ describe("deploy check: Shopify app files", () => {
 });
 
 describe("deploy check: Cloudflare", () => {
-  test("placeholder database IDs and an empty store address are refused, with each problem named", () => {
+  test("placeholder database IDs are refused, dev and live", () => {
     const r = run("worker-dev", folder({}));
     expect(r.ok).toBe(false);
     expect(r.out).toContain("the database ID for the development Preview is still a placeholder");
-    expect(r.out).toContain("ALLOWED_SHOP_DOMAIN under [previews.vars] is empty");
-    const live = run("worker-prod", folder({ wrangler: wrangler({ prodShop: "gpscity.example.com" }) }));
+    const live = run("worker-prod", folder({}));
     expect(live.out).toContain("the database ID for the live Worker is still a placeholder");
-    expect(live.out).toContain('"gpscity.example.com", not a ….myshopify.com address');
   });
 
   test("real values pass; dev and live are checked separately", () => {
-    const d = folder({ wrangler: wrangler({ devDb: "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b", devShop: "made-up-dev.myshopify.com" }) });
+    const d = folder({ wrangler: wrangler({ devDb: "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b" }) });
     expect(run("worker-dev", d).ok).toBe(true);
     expect(run("worker-prod", d).ok).toBe(false); // live still has placeholders
   });

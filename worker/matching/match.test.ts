@@ -48,7 +48,7 @@ describe("matchProducts", () => {
     expect(r.matches[0]).toMatchObject({ ramSku: "RAM-B-138-UN5U", method: "barcode" });
   });
 
-  test("NEVER matches on GPS City's own SKU", () => {
+  test("NEVER matches on your store's own SKU", () => {
     // GPS City SKU looks like RAM's without dashes/U; MPN and barcode are empty.
     const r = matchProducts(ram, [gps({ sku: "RAM-B-101-G1U" })]);
     expect(r.matches[0]).toMatchObject({ ramSku: null, method: null });
@@ -144,9 +144,9 @@ const gpsFile = process.env.GPS_PRODUCTS_FILE;
 const ramFile = process.env.RAM_FEED_FILE;
 const haveReal = !!gpsFile && existsSync(gpsFile) && !!ramFile && existsSync(ramFile);
 
-describe.skipIf(!haveReal)("GPS City's real product file vs RAM's real feed (GPS_PRODUCTS_FILE + RAM_FEED_FILE)", () => {
+describe.skipIf(!haveReal)("Your store's real product file vs RAM's real feed (GPS_PRODUCTS_FILE + RAM_FEED_FILE)", () => {
   test(
-    "acceptance counts: GPS City RAM products, RAM SKUs carried, matched and unmatched (answers in the private file)",
+    "acceptance counts: RAM products in your store, RAM SKUs carried, matched and unmatched (answers in the private file)",
     async () => {
       const ramKeys: RamKey[] = [];
       const body = Readable.toWeb(createReadStream(ramFile!)) as ReadableStream<Uint8Array>;

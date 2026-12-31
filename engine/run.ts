@@ -57,11 +57,11 @@ const LABELS: OptionLabel[] = ["Best Option", "Option 2", "Option 3"];
 const RULE_PHRASES: Record<string, string> = {
   drilling: "need drilling (or RAM doesn't say how they mount)",
   location: "don't suit that location",
-  not_sold: "include parts GPS City doesn't sell",
+  not_sold: "include parts your store doesn't sell",
   legacy: 'are "(Legacy)" products, which are hidden',
   discontinued: "are discontinued",
   market: "aren't sold in that market",
-  duplicate_link: "are linked to two GPS City products (staff must choose)",
+  duplicate_link: "are linked to two store products (staff must choose)",
   special_order: "are special order, which is hidden",
   hidden_by_staff: "were hidden by staff",
   kit_data: "have parts missing from RAM's data",

@@ -46,7 +46,7 @@ describe("selectCandidates: made-up data", () => {
       "Lists the acme phone 11.",
       "Mounts on Car & Truck › Windshield.",
       "No drilling needed (mounting: Suction Cup).",
-      "GPS City sells this RAM kit as one product.",
+      "Your store sells this RAM kit as one product.",
     ]);
   });
 
@@ -65,10 +65,10 @@ describe("selectCandidates: made-up data", () => {
     expect(asParts.eligible.find((c) => c.sku === "OUTER")?.lines.map((l) => l.sku)).toEqual(["BASE-1", "ARM-1", "HOLDER-1"]);
   });
 
-  test("a part GPS City doesn't sell rejects the kit, naming the part", () => {
+  test("a part your store doesn't sell rejects the kit, naming the part", () => {
     const r = selectCandidates(catalogOf(suctionKit("KIT-1")), new Map([["BASE-1", sold("v1")], ["ARM-1", sold("v2")]]), phone11, DEFAULT_SETTINGS);
     expect(r.eligible).toEqual([]);
-    expect(r.rejected[0].reasons.map((x) => x.text)).toEqual(["GPS City doesn't sell this kit, nor these parts: HOLDER-1."]);
+    expect(r.rejected[0].reasons.map((x) => x.text)).toEqual(["Your store doesn't sell this kit, nor these parts: HOLDER-1."]);
   });
 
   test("wrong device: skipped quietly (not listed as a rejection)", () => {

@@ -39,18 +39,19 @@ export interface HistoryEvent {
   details?: unknown;
 }
 
-const COLUMNS = ["id", "at", "kind", "ram_sku", "variant_id", "import_id", "sync_id", "actor", "summary", "details_json"];
-/** D1: at most 100 bound values per statement → 10 rows of 10 columns. */
-const ROWS_PER_STATEMENT = 10;
+const COLUMNS = ["id", "shop_id", "at", "kind", "ram_sku", "variant_id", "import_id", "sync_id", "actor", "summary", "details_json"];
+/** D1: at most 100 bound values per statement → 9 rows of 11 columns. */
+const ROWS_PER_STATEMENT = 9;
 
-/** INSERT statements for history lines (none if there are no events). */
-export function historyStatements(db: D1Database, events: HistoryEvent[]): D1PreparedStatement[] {
+/** INSERT statements for one store's history lines (none if there are no events). `shopId` null: RAM's own data, common to every store. */
+export function historyStatements(db: D1Database, shopId: string | null, events: HistoryEvent[]): D1PreparedStatement[] {
   const out: D1PreparedStatement[] = [];
   const rowSql = `(${COLUMNS.map(() => "?").join(",")})`;
   for (let i = 0; i < events.length; i += ROWS_PER_STATEMENT) {
     const chunk = events.slice(i, i + ROWS_PER_STATEMENT);
     const values = chunk.flatMap((e) => [
       crypto.randomUUID(),
+      shopId,
       e.at,
       e.kind,
       e.ramSku ?? null,
@@ -181,7 +182,7 @@ export function shopifyChanges(before: ShopifyFacts, after: ShopifyFacts): { wor
   check("status", "status", true);
   check("mpn", "MPN", true);
   check("barcode", "barcode", true);
-  check("sku", "GPS City SKU", true);
+  check("sku", "Store SKU", true);
   check("availability", "availability type", true);
   return { words, fields };
 }

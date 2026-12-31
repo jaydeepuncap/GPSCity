@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { HonoEnv } from "../env";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { upsertVariantRows } from "../matching/bulk";
 import { clearEngineCache, runBuilder } from "../builder/engine-data";
@@ -33,14 +33,16 @@ const field = (part: any, name: string) => part.fields.find((f: any) => f.field 
 
 beforeAll(async () => {
   local = await openLocalDb();
+  await addStore(local.db);
   clearEngineCache();
   app = new Hono<HonoEnv>();
   app.use("*", async (c, next) => {
     c.set("staffUserId", "staff-42");
+    c.set("shopId", "1");
     await next();
   });
   app.route("/api/parts", partRoutes);
-  await upsertVariantRows(local.db, [["gid://shopify/ProductVariant/1", "gid://shopify/Product/1", "h1", "Kit", "RAM Mount", "ACTIVE", "G1", null, "KIT-1", null, 1, null, null, null]], Date.now());
+  await upsertVariantRows(local.db, [["gid://shopify/ProductVariant/1", "gid://shopify/Product/1", "h1", "Kit", "RAM Mount", "ACTIVE", "G1", null, "KIT-1", null, 1, null, null, null]], Date.now(), { shopId: "1", actor: "system" });
   await runImport(local.db, new Response(feed()).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
 }, 60_000);
 afterAll(async () => {
@@ -72,11 +74,11 @@ describe("Part data routes", () => {
   });
 
   test("a correction applies to the Builder straight away and is audited", async () => {
-    expect((await runBuilder(local.db, ask, "tester")).options.map((o) => o.sku)).toEqual(["KIT-1"]);
+    expect((await runBuilder(local.db, "1", ask, "tester")).options.map((o) => o.sku)).toEqual(["KIT-1"]);
     const r = await call("POST", "/api/parts/KIT-1/corrections", { field: "drilling", value: "required", reason: "Base needs screws in practice" });
     expect(r.status).toBe(200);
     expect(field(r.json.part, "drilling")).toMatchObject({ ram: "not_needed", inUse: "required", source: "correction", correctionId: r.json.correctionId });
-    const after = await runBuilder(local.db, ask, "tester");
+    const after = await runBuilder(local.db, "1", ask, "tester");
     expect(after.options).toEqual([]);
     expect(after.rejected[0].reasons.map((x) => x.rule)).toContain("drilling");
     expect(await local.db.prepare("SELECT actor, action, target FROM audit_log WHERE action = 'correction.add'").first()).toEqual({ actor: "staff-42", action: "correction.add", target: "KIT-1" });
@@ -89,7 +91,7 @@ describe("Part data routes", () => {
       ["not_needed", true, null],
       ["required", false, "staff-42"],
     ]);
-    expect((await runBuilder(local.db, ask, "tester")).options.map((o) => o.sku)).toEqual(["KIT-1"]);
+    expect((await runBuilder(local.db, "1", ask, "tester")).options.map((o) => o.sku)).toEqual(["KIT-1"]);
   });
 
   test("values are tidied and checked: ball size, hole patterns, locations, devices", async () => {

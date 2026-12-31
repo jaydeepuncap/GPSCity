@@ -2,7 +2,7 @@
 // MADE-UP data. D1 checks links on every statement:
 // https://developers.cloudflare.com/d1/sql-api/foreign-keys/
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { refreshProductDeleted, upsertVariantRows } from "../matching/bulk";
 
@@ -25,9 +25,10 @@ describe("database links (local D1, made-up data)", () => {
 
   beforeAll(async () => {
     local = await openLocalDb();
+    await addStore(local.db);
     const r = await runImport(local.db, stream(ramFeed(["RAM-A-1U", "RAM-B-1U"])), { feedType: "shopify", source: "file", startedBy: "schedule" });
     expect(r.status).toBe("live");
-    await upsertVariantRows(local.db, [row(V("11"), P("1"), "RAM-A-1U"), row(V("12"), P("1"), "RAM-A-1U"), row(V("21"), P("2"), "RAM-B-1U"), row("csv:h3", "csv:h3", null)], Date.now());
+    await upsertVariantRows(local.db, [row(V("11"), P("1"), "RAM-A-1U"), row(V("12"), P("1"), "RAM-A-1U"), row(V("21"), P("2"), "RAM-B-1U"), row("csv:h3", "csv:h3", null)], Date.now(), { shopId: "1", actor: "system" });
   }, 60_000);
   afterAll(async () => {
     await local?.close();
@@ -54,35 +55,35 @@ describe("database links (local D1, made-up data)", () => {
   });
 
   test("the database refuses links to things that don't exist", async () => {
-    await refused("INSERT INTO shopify_variants (variant_id, product_id) VALUES (?, ?)", V("99"), P("404"));
-    await refused("INSERT INTO product_links (variant_id, ram_sku) VALUES (?, ?)", V("404"), null);
+    await refused("INSERT INTO shopify_variants (shop_id, variant_id, product_id) VALUES ('1', ?, ?)", V("99"), P("404"));
+    await refused("INSERT INTO product_links (shop_id, variant_id, ram_sku) VALUES ('1', ?, ?)", V("404"), null);
     await refused("UPDATE product_links SET ram_sku = 'NOPE-1U' WHERE variant_id = ?", V("11"));
-    await refused("INSERT INTO manual_links (variant_id, ram_sku, created_by) VALUES (?, ?, 'staff-1')", V("404"), null);
-    await refused("INSERT INTO manual_links (variant_id, ram_sku, created_by) VALUES (?, ?, 'staff-1')", V("11"), "NOPE-1U");
-    await refused("INSERT INTO corrections (id, sku, field, value_json, created_by) VALUES ('c1', 'NOPE-1U', 'ballSize', '\"C\"', 'staff-1')");
+    await refused("INSERT INTO manual_links (shop_id, variant_id, ram_sku, created_by) VALUES ('1', ?, ?, 'staff-1')", V("404"), null);
+    await refused("INSERT INTO manual_links (shop_id, variant_id, ram_sku, created_by) VALUES ('1', ?, ?, 'staff-1')", V("11"), "NOPE-1U");
+    await refused("INSERT INTO corrections (shop_id, id, sku, field, value_json, created_by) VALUES ('1', 'c1', 'NOPE-1U', 'ballSize', '\"C\"', 'staff-1')");
     const live = await local.db.prepare("SELECT id FROM feed_imports WHERE status = 'live'").first<{ id: string }>();
     const hash = await local.db.prepare("SELECT hash FROM ram_product_versions LIMIT 1").first<{ hash: string }>();
     await refused("INSERT INTO import_products (import_id, sku, hash) VALUES (?, 'NOPE-1U', ?)", live!.id, hash!.hash);
-    await refused("INSERT INTO product_history (id, kind, ram_sku, actor, summary) VALUES ('h1', 'pinned', 'NOPE-1U', 'staff-1', 'x')");
-    await refused("INSERT INTO product_history (id, kind, variant_id, actor, summary) VALUES ('h2', 'shopify_changed', ?, 'system', 'x')", V("404"));
+    await refused("INSERT INTO product_history (shop_id, id, kind, ram_sku, actor, summary) VALUES ('1', 'h1', 'pinned', 'NOPE-1U', 'staff-1', 'x')");
+    await refused("INSERT INTO product_history (shop_id, id, kind, variant_id, actor, summary) VALUES ('1', 'h2', 'shopify_changed', ?, 'system', 'x')", V("404"));
     // …and accepts them when they do exist.
-    await local.db.prepare("INSERT INTO manual_links (variant_id, ram_sku, reason, created_by) VALUES (?, 'RAM-B-1U', 'test', 'staff-1')").bind(V("21")).run();
-    await local.db.prepare("INSERT INTO product_history (id, kind, ram_sku, variant_id, actor, summary) VALUES ('h3', 'manual_link', 'RAM-B-1U', ?, 'staff-1', 'x')").bind(V("21")).run();
+    await local.db.prepare("INSERT INTO manual_links (shop_id, variant_id, ram_sku, reason, created_by) VALUES ('1', ?, 'RAM-B-1U', 'test', 'staff-1')").bind(V("21")).run();
+    await local.db.prepare("INSERT INTO product_history (shop_id, id, kind, ram_sku, variant_id, actor, summary) VALUES ('1', 'h3', 'manual_link', 'RAM-B-1U', ?, 'staff-1', 'x')").bind(V("21")).run();
   });
 
   test("a product counts as deleted only when every variant is deleted", async () => {
     await local.db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE variant_id = ?").bind(V("11")).run();
-    await refreshProductDeleted(local.db, P("1"));
+    await refreshProductDeleted(local.db, "1", P("1"));
     expect(await n("SELECT deleted n FROM shopify_products WHERE id = ?", P("1"))).toBe(0);
     await local.db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE variant_id = ?").bind(V("12")).run();
-    await refreshProductDeleted(local.db);
+    await refreshProductDeleted(local.db, "1");
     expect(await n("SELECT deleted n FROM shopify_products WHERE id = ?", P("1"))).toBe(1);
     // Seen again in Shopify: back to not deleted.
-    await upsertVariantRows(local.db, [row(V("12"), P("1"), "RAM-A-1U")], Date.now());
+    await upsertVariantRows(local.db, [row(V("12"), P("1"), "RAM-A-1U")], Date.now(), { shopId: "1", actor: "system" });
     expect(await n("SELECT deleted n FROM shopify_products WHERE id = ?", P("1"))).toBe(0);
   });
 
-  test("removing a GPS City product removes its variants, links and history, never RAM's data", async () => {
+  test("removing a store product removes its variants, links and history, never RAM's data", async () => {
     const ramBefore = await n("SELECT count(*) n FROM ram_products");
     await local.db.prepare("DELETE FROM shopify_products WHERE id = ?").bind(P("2")).run();
     expect(await n("SELECT count(*) n FROM shopify_variants WHERE product_id = ?", P("2"))).toBe(0);
@@ -94,7 +95,7 @@ describe("database links (local D1, made-up data)", () => {
 
   test("tidying away an old import keeps its history row (the import link is cleared)", async () => {
     const old = await local.db.prepare("SELECT id FROM feed_imports WHERE status = 'archived'").first<{ id: string }>();
-    await local.db.prepare("INSERT INTO product_history (id, kind, ram_sku, import_id, actor, summary) VALUES ('h4', 'ram_added', 'RAM-B-1U', ?, 'schedule', 'x')").bind(old!.id).run();
+    await local.db.prepare("INSERT INTO product_history (shop_id, id, kind, ram_sku, import_id, actor, summary) VALUES ('1', 'h4', 'ram_added', 'RAM-B-1U', ?, 'schedule', 'x')").bind(old!.id).run();
     await local.db.prepare("DELETE FROM feed_imports WHERE id = ?").bind(old!.id).run();
     expect(await local.db.prepare("SELECT ram_sku, import_id FROM product_history WHERE id = 'h4'").first()).toEqual({ ram_sku: "RAM-B-1U", import_id: null });
     expect(await n("SELECT count(*) n FROM ram_products WHERE sku = 'RAM-B-1U'")).toBe(1);

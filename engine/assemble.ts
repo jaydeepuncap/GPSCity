@@ -128,7 +128,7 @@ export function assembleKits(
             ...joins.map((j) => ({ rule: `join:${j.rule}`, text: j.text, data: j.data })),
             ...(loc ? [loc] : []),
             ...(drill ? [{ ...drill.reason, text: `Base ${base.sku}: ${drill.reason.text.charAt(0).toLowerCase()}${drill.reason.text.slice(1)}` }] : []),
-            { rule: "assembled", text: `Assembled by the Builder from ${parts.length} parts GPS City sells; every join above is proven by a connection rule.` },
+            { rule: "assembled", text: `Assembled by the Builder from ${parts.length} parts your store sells; every join above is proven by a connection rule.` },
           ];
           candidates.push({
             sku: key,
@@ -172,6 +172,6 @@ export function withAssembledKits(
   if (settings.assembledKits === "tester_only" && audience === "shopper") return result;
   const a = assembleKits(catalog, sales, answers, settings, rules);
   const notes = [...result.notes, ...a.notes.filter((n) => !result.notes.includes(n))];
-  if (a.candidates.length && settings.assembledKits === "tester_only") notes.push("Assembled kits are shown in the Kit tester only, until GPS City approves the connection rules.");
+  if (a.candidates.length && settings.assembledKits === "tester_only") notes.push("Assembled kits are shown in the Kit tester only, until the connection rules are approved.");
   return { ...result, eligible: [...result.eligible, ...a.candidates], stages: { ...result.stages, eligible: result.eligible.length + a.candidates.length }, notes };
 }

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import type { HonoEnv } from "../env";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { createRamClient, d1RamLimiter } from "../ram/client";
 import { settingsRoutes, testRamKey } from "./settings";
 
@@ -22,6 +22,7 @@ function fakeRam(answer: () => Response | Promise<Response>) {
 let local: LocalDb;
 beforeAll(async () => {
   local = await openLocalDb();
+  await addStore(local.db);
 }, 60_000);
 afterAll(async () => {
   await local?.close();
@@ -123,6 +124,7 @@ describe("POST /api/settings/ram-key-test", () => {
     app = new Hono<HonoEnv>();
     app.use("*", async (c, next) => {
       c.set("staffUserId", "staff-42");
+      c.set("shopId", "1");
       await next();
     });
     app.route("/api/settings", settingsRoutes);

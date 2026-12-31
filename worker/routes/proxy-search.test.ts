@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Env } from "../env";
 import worker from "../index";
 import { parseRawQuery, signedString } from "../lib/app-proxy";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { upsertVariantRows } from "../matching/bulk";
 import { clearEngineCache } from "../builder/engine-data";
@@ -63,14 +63,15 @@ describe("part-number search through the storefront door (made-up data)", () => 
 
   beforeAll(async () => {
     local = await openLocalDb();
+    await addStore(local.db, "1", SHOP);
     clearEngineCache();
     clearPartSearchCache();
-    env = { DB: local.db, SHOPIFY_API_SECRET: SECRET, ALLOWED_SHOP_DOMAIN: SHOP } as unknown as Env;
-    await upsertVariantRows(local.db, variants as never, Date.now());
+    env = { DB: local.db, SHOPIFY_API_SECRET: SECRET } as unknown as Env;
+    await upsertVariantRows(local.db, variants as never, Date.now(), { shopId: "1", actor: "system" });
     const feedText = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: products.length }, products });
     const r = await runImport(local.db, new Response(feedText).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
     expect(r.status).toBe("live");
-    await local.db.prepare("INSERT INTO pins_hides (id, kit_sku, action, reason, created_by) VALUES ('h1', 'ACME-HIDDEN', 'hide', 'MADE-UP staff note', 'staff-9')").run();
+    await local.db.prepare("INSERT INTO pins_hides (shop_id, id, kit_sku, action, reason, created_by) VALUES ('1', 'h1', 'ACME-HIDDEN', 'hide', 'MADE-UP staff note', 'staff-9')").run();
     clearPartSearchCache();
   }, 60_000);
   afterAll(async () => {
@@ -101,7 +102,7 @@ describe("part-number search through the storefront door (made-up data)", () => 
 
   test("acceptance test 11: an unknown part number is 'not found' with the Call us flag", async () => {
     expect((await search("ZZZ-404")).json).toEqual({
-      status: "not_found", results: [], more: false, callUs: true, message: "We couldn't find that part number. Call us and we'll help.",
+      status: "not_found", results: [], more: false, callUs: true, message: "We couldn't find that part number. Contact us and we'll help.",
     });
   });
 
@@ -115,7 +116,7 @@ describe("part-number search through the storefront door (made-up data)", () => 
     expect(await one("ACME-SPECIAL")).toMatchObject({ sold: true, variantId: "gid://shopify/ProductVariant/8", labels: ["Special order"], callUs: false });
   });
 
-  test("GPS City's own SKU finds the RAM part; GPS City's SKUs are never sent", async () => {
+  test("Your store's own SKU finds the RAM part; your store's SKUs are never sent", async () => {
     const r = await search("gps 55555");
     expect(r.json.results.map((x: any) => x.sku)).toEqual(["ACME-201U"]);
     expect(r.text).not.toContain("GPS-55555");

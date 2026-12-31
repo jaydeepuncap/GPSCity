@@ -10,8 +10,8 @@ type Tone = "success" | "caution" | "critical" | "neutral" | "info" | "warning";
  * (worker/products/list.ts FILTER_GROUPS).
  */
 export const FILTER_GROUP_LABELS: { [G in FilterGroup]: { label: string; choices: Record<GroupChoices[G][number], string> } } = {
-  type: { label: "Type", choices: { kits: "Complete kits", parts: "Parts", gps_only: "GPS City only" } },
-  gps: { label: "GPS City", choices: { sold: "Sold", special_order: "Special order", discontinued: "Discontinued", not_sold: "Not sold" } },
+  type: { label: "Type", choices: { kits: "Complete kits", parts: "Parts", gps_only: "Your store only" } },
+  gps: { label: "In your store", choices: { sold: "Sold", special_order: "Special order", discontinued: "Discontinued", not_sold: "Not sold" } },
   attention: { label: "Attention", choices: { problems: "Link problems", corrected: "Corrected", hidden: "Hidden" } },
 };
 export const GROUP_ORDER: FilterGroup[] = ["type", "gps", "attention"];
@@ -54,10 +54,10 @@ export const HOW_LINKED: Record<string, string> = {
 
 /** Link problems that need a decision (the "Link problems" filter, worker/products/list.ts LINK_PROBLEMS). */
 const LINK_WARNINGS: Record<string, string> = {
-  duplicate_mpn: "Another GPS City product has the same MPN",
-  duplicate_barcode: "Another GPS City product has the same barcode",
+  duplicate_mpn: "Another product in your store has the same MPN",
+  duplicate_barcode: "Another product in your store has the same barcode",
   mpn_barcode_conflict: "MPN and barcode point to different RAM products (MPN used)",
-  ram_sku_linked_twice: "More than one GPS City product links here",
+  ram_sku_linked_twice: "More than one product in your store links here",
   manual_sku_not_in_feed: "Linked by staff to a SKU that's no longer in RAM's data",
 };
 export function linkWarnings(linked: LinkedProduct[]): string[] {

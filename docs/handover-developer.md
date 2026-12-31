@@ -41,8 +41,8 @@ webhooks to the development Preview.
 
 Every deploy command now runs `scripts/check-deploy-config.mjs` first. It stops,
 changing nothing, while the dev app ID is a placeholder or equals the live
-app's, while a database ID is a placeholder, or while the store address is
-empty. Run it yourself to see what's left:
+app's, or while a database ID is a placeholder.
+Run it yourself to see what's left:
 
 ```bash
 node scripts/check-deploy-config.mjs shopify-dev
@@ -91,18 +91,22 @@ npx wrangler preview secret put RAM_API_KEY --name development   # when availabl
 A lost `TOKEN_ENC_KEY` is not a disaster: staff open the app again and it gets
 a new Shopify token.
 
-### 4. The one store the app serves
+### 4. Which stores can use the app
 
-In `wrangler.toml`, under `[previews.vars]`, set `ALLOWED_SHOP_DOMAIN` to the dev
-store's `….myshopify.com` address. Not a secret.
-
-Empty means **every** store is refused with "This app is only for GPS City's
-store." This is on purpose: the app fails closed. Leave production's value (under
-`[vars]`) empty until launch (step 11).
+There is no setting for this in the code. A store that installs the app gets in
+and sees only its own data; any other store is refused. **Shopify decides who can
+install it**, so check this in the Dev Dashboard before the live app is installed
+anywhere: open the live app → **Distribution** card → **Custom distribution**,
+never Public (the choice can't be changed later). For several stores, keep "Allow
+multi-store installs for one Plus organization" ticked; the stores must belong to
+the same **Plus** organization
+([distribution method](https://shopify.dev/docs/apps/launch/distribution/select-distribution-method)).
+An app created in the store's own organization has no Distribution card; it is
+installed from its Installs card.
 
 ### 5. Database changes, then the code
 
-The database changes (migrations `0001`–`0010` in `migrations/`) must be applied
+The database changes (migrations `0001`–`0012` in `migrations/`) must be applied
 **before** the new code is deployed: migration `0004` moves product rows into
 new tables that the code expects; `0005` adds the question flow tables (empty);
 `0006` adds the saved dead-end check and a "restored from" column on the draft;
@@ -110,7 +114,10 @@ new tables that the code expects; `0005` adds the question flow tables (empty);
 nightly import and Settings → Test key share it); `0008` and `0009` add the product and variant picture
 link columns (without them, reading products from Shopify fails); `0010` adds RAM's
 own picture link to each product of a RAM update (without it the Products list,
-product pages and the RAM update fail). After deploying, press **Read products from
+product pages and the RAM update fail); `0011` and `0012` mark every row with its
+store. **On an app that is already running, follow README → "Deploy order" for
+`0011` and `0012`** (back up, deploy straight after, run part of `0012` again).
+After deploying, press **Read products from
 Shopify** once so saved products get their images, and **Run RAM update** once so
 RAM products get RAM's pictures.
 Migrations already applied are skipped, so running the command again is safe.
@@ -147,7 +154,7 @@ forwards to the Worker's `/proxy/…`. Check it: open
 `https://<dev store>/apps/ram-builder/v1/ping` in a browser. It should show
 `{"ok":true,"loggedIn":false}` (and `true` when logged in as a test customer).
 The same address on `development-gpscity.uncap.workers.dev/proxy/v1/ping`
-directly must say "This request didn't come through GPS City's store." Staff
+directly must say "This request didn't come through the store." Staff
 can rename the `/apps/ram-builder` part in Shopify (Settings → Apps → the app → App Proxy URL →
 Customize URL); the app follows the new name.
 
@@ -183,7 +190,7 @@ exchange), but Shopify requires at least one, so it stays.
 
   The RAM file is client data: keep it in Uncap-approved storage, **never** in
   the repository (it is public).
-- **GPS City's products:** Products → **Read products from Shopify**.
+- **The store's products:** Products → **Read products from Shopify**.
 
 Cloudflare Previews **don't run the nightly schedule**, so on the dev store both
 are started by hand.
@@ -227,7 +234,7 @@ and webhooks").
    npx wrangler secret put RAM_API_KEY
    ```
 
-2. `ALLOWED_SHOP_DOMAIN` under `[vars]` = GPS City's `….myshopify.com` address.
+2. The live app uses custom distribution (step 4).
 3. Database changes first, then the code, then Shopify's settings:
 
    ```bash
@@ -247,7 +254,9 @@ and webhooks").
 
 The nightly job runs at **2:30 AM Los Angeles time** (two UTC schedules in
 `wrangler.toml`, and the code checks the local hour, so summer time is handled).
-It updates RAM's data (if RAM's file changed) and re-reads GPS City's products.
+It updates RAM's data once (if RAM's file changed), then re-reads the products of
+each store the app serves, one store after the other. A store that fails doesn't
+stop the next one, and each store sees its own result on its Overview.
 
 **Done when:** next morning, Overview shows last night's result and no red
 "Needs attention" item.
@@ -271,11 +280,12 @@ It updates RAM's data (if RAM's file changed) and re-reads GPS City's products.
 | `[nightly import]` | The nightly RAM update stopped unexpectedly. Yesterday's data stays live | Read the detail; it tries again the next night. If it repeats, run the import by hand and watch the log |
 | `[import]` | An import broke part-way (detail and import id). Nothing was changed | Same as above. A database error here may need Cloudflare's status page |
 | `[feed file]` | RAM's file was cut off or damaged | Usually a bad download; the next night's file normally fixes it. If it repeats, check with RAM |
-| `[nightly products]` | The nightly re-read of GPS City's products didn't start | Check Shopify access (Settings) and that bulk operations are still switched on (step 7) |
+| `[nightly products]` | The nightly re-read of one store's products didn't start (the line names the store's ID) | Check that store's Shopify access (its Settings) and that bulk operations are still switched on (step 7) |
+| `[nightly store]` | One store's night couldn't be read or saved (the line names the store's ID). The other stores got their turn | Read the detail; it is tried again the next night |
 | `[product export]` | Shopify's export ended without finishing, or its result couldn't be downloaded | Staff can press "Read products from Shopify" again. If it repeats, check bulk operations and Shopify's status page |
 | `[matching] relink failed` | Product links couldn't be recalculated; the old links stay in use | Read the detail; the next import or product read tries again |
 | `[auth] install failed` | A sign-in couldn't get a Shopify token | Check `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET` and `TOKEN_ENC_KEY` |
-| `[webhooks] ignored` | A Shopify notification from another store, or over 1 MB, was acknowledged and ignored | Nothing, unless it is GPS City's store (then check `ALLOWED_SHOP_DOMAIN`) |
+| `[webhooks] ignored` | A Shopify notification from a store without the app, or over 1 MB, was acknowledged and ignored | Nothing, unless that store should have the app (then a staff member opens the app there once) |
 | `[webhooks] handler failed` | A Shopify notification couldn't be processed | Read the detail; the nightly re-check catches product changes anyway |
 | `[error]` | Anything else unexpected; staff saw "Something went wrong." | Read the detail and fix the cause |
 
@@ -285,8 +295,8 @@ It updates RAM's data (if RAM's file changed) and re-reads GPS City's products.
   back to this import**. Staff corrections are kept.
 - **"Shopify access has expired":** a staff member opens the app in Shopify's
   admin; it renews by itself.
-- **"This app is only for GPS City's store.":** `ALLOWED_SHOP_DOMAIN` is empty or
-  mistyped for that environment.
+- **"This app isn't installed on this store."** (shoppers' requests): a staff
+  member opens the app in that store's Shopify admin once.
 - **A deploy fails with a database error:** the database changes weren't applied
   first (step 5 / step 11).
 - **Before going back to a version of the app from before answer pictures** (Question flow →
@@ -299,6 +309,20 @@ It updates RAM's data (if RAM's file changed) and re-reads GPS City's products.
   or published first. Reload the page and look again before publishing.
 
 ---
+
+### Adding another store
+
+1. Check the store may install the app (step 4: custom distribution, same Plus
+   organization) and send its owner the install link from the Dev Dashboard.
+2. A staff member of that store opens the app once: that creates the store's record.
+   RAM's data is already there; nothing is copied from another store.
+3. Staff follow "Set up this store" on Overview (`docs/storefront-builder-staff.md` →
+   "A new store: first set-up"). If they do nothing, the nightly job reads the
+   products that night.
+
+No code, setting or database change is needed. The app proxy address and webhooks
+come with the app's configuration. Shoppers in the US and Canada are supported;
+other countries need development.
 
 ## Part 4: tests
 
@@ -346,9 +370,9 @@ answer to make it pass without Uncap's OK.
 1. Make the GitHub repository private (step 0).
 2. A separate development app; its Client ID in `shopify.app.development.toml`
    (step 1). The deploy commands refuse to run while it is a placeholder.
-3. Real D1 database IDs and `ALLOWED_SHOP_DOMAIN` in `wrangler.toml` (steps 2
-   and 4); secrets in the Preview settings (step 3).
-4. Migrations 0001–0010 on the database **before** the code (step 5).
+3. Real D1 database IDs in `wrangler.toml` (step 2); custom distribution for the
+   live app (step 4); secrets in the Preview settings (step 3).
+4. Migrations 0001–0012 on the database **before** the code (step 5).
 5. Release the Shopify settings and approve `write_app_proxy` on the store
    (step 6).
 6. IP allowlist **test** with Cloudflare's network before **1 Jan 2027** (step

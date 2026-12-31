@@ -116,32 +116,38 @@ export type CartCheck =
   | { ok: false; problems: Array<{ sku: string | null; reason: string }>; message: string; retry?: boolean };
 
 const NOT_OFFERED = "This is no longer offered for these answers. Please look at your results again.";
+const TRY_AGAIN: CartCheck = { ok: false, problems: [], message: "We couldn't check the stock just now. Please try again.", retry: true };
 const fail = (reason: string, sku: string | null = null): CartCheck => ({ ok: false, problems: [{ sku, reason }], message: reason });
 
 /** Work out the lines again on the server, then check every one live with Shopify. */
-export async function checkCart(db: D1Database, req: CartRequest, live: LiveVariants): Promise<CartCheck> {
+export async function checkCart(db: D1Database, shopId: string | null, req: CartRequest, live: LiveVariants): Promise<CartCheck> {
+  // No connected store: nothing can be looked up, and Shopify can't be asked.
+  if (shopId === null) {
+    console.warn("[cart-check] the store isn't connected (open the app in the Shopify admin)");
+    return TRY_AGAIN;
+  }
   let lines: CartLine[];
   let kitLabel: string | null = null;
 
   if (req.kind === "part") {
-    const p = await searchPartForCart(db, req.sku);
+    const p = await searchPartForCart(db, shopId, req.sku);
     if (!p.ok) return fail(p.reason, req.sku);
     lines = p.lines;
     // A kit sold as its parts: the shared label keeps its lines together.
     if (p.soldAs === "parts") kitLabel = req.sku;
   } else {
     if (!SHOPPER_PATHS.has(req.path)) return fail("That path isn't available.");
-    const [published, data] = await Promise.all([getPublishedFlow(db), getFactsData(db)]);
+    const [published, data] = await Promise.all([getPublishedFlow(db, shopId), getFactsData(db, shopId)]);
     const facts: FactsList = data.facts[req.market];
     const step = nextStep({ flow: published.flow, path: req.path, facts, chosen: req.chosen, enabledPaths: data.settings.enabledPaths });
     if (req.kind === "kit") {
-      const { results } = await stepResults(db, step, req.path, facts);
+      const { results } = await stepResults(db, shopId, step, req.path, facts);
       const kit = (results?.ranked ?? []).slice(0, SHOPPER_MAX_KITS).find((k) => k.sku === req.kit);
       if (!kit) return fail(NOT_OFFERED, req.kit);
       lines = kit.lines;
       kitLabel = kit.sku;
       if (req.without.length) {
-        const store = await storeProducts(db, [...kit.parts, ...kit.lines].map((p) => p.sku));
+        const store = await storeProducts(db, shopId, [...kit.parts, ...kit.lines].map((p) => p.sku));
         const shown = toShopperKit(kit, 0, store, facts.kits.find((one) => one.sku === kit.sku), data.settings.specialOrder === "hide");
         const rest = shown.parts.filter((p) => !req.without.includes(p.sku));
         const known = req.without.every((sku) => shown.parts.some((p) => p.sku === sku));
@@ -152,7 +158,7 @@ export async function checkCart(db: D1Database, req: CartRequest, live: LiveVari
       }
     } else {
       if (data.settings.assembledKits !== "live") return fail("Other options aren't available yet.");
-      const out = await otherOptionsFor(db, step, facts, req.kit, req.part, "shopper");
+      const out = await otherOptionsFor(db, shopId, step, facts, req.kit, req.part, "shopper");
       const option = out.kind === "ok" ? out.result.options.find((o) => o.sku === req.replacement) : undefined;
       if (!option) return fail(NOT_OFFERED, req.replacement);
       lines = option.lines;
@@ -167,7 +173,7 @@ export async function checkCart(db: D1Database, req: CartRequest, live: LiveVari
     now = await live(ids);
   } catch (err) {
     console.warn(`[cart-check] Shopify couldn't be asked: ${err instanceof Error ? err.message.slice(0, 200) : "unknown error"}`);
-    return { ok: false, problems: [], message: "We couldn't check the stock just now. Please try again.", retry: true };
+    return TRY_AGAIN;
   }
   const problems: Array<{ sku: string; reason: string }> = [];
   for (const l of lines) {

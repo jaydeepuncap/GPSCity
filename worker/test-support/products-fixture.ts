@@ -15,7 +15,7 @@ import { runImport } from "../import/run";
 import { upsertVariantRows } from "../matching/bulk";
 import { relinkAll } from "../matching/relink";
 import { productRoutes } from "../routes/products";
-import { openLocalDb, type LocalDb } from "./local-db";
+import { addStore, openLocalDb, type LocalDb } from "./local-db";
 
 const mf = (key: string, value: unknown) => ({ namespace: key.startsWith("@") ? "variant_attrs" : "ss_context", key: key.replace("@", ""), value });
 const p = (sku: string, title: string, metafields: unknown[]) => ({ handle: sku, title, tags: [], variants: [{ sku, barcode: `bc-${sku}`, price: "1", metafields }] });
@@ -43,9 +43,11 @@ export interface ProductsFixture {
 
 export async function openProductsFixture(): Promise<ProductsFixture> {
   const local = await openLocalDb();
+  await addStore(local.db);
   const app = new Hono<HonoEnv>();
   app.use("*", async (c, next) => {
     c.set("staffUserId", "staff-42");
+    c.set("shopId", "1");
     await next();
   });
   app.route("/api/products", productRoutes);
@@ -67,10 +69,10 @@ export async function openProductsFixture(): Promise<ProductsFixture> {
       row(8, "RAM new kit", "GC-800", null, "SPARE-8", null),
     ],
     Date.now(),
-    { actor: "schedule" },
+    { shopId: "1", actor: "schedule" },
   );
   await local.db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE variant_id = ?").bind(V(5)).run();
-  await relinkAll(local.db, "system");
+  await relinkAll(local.db, "1", "system");
 
   return {
     local,

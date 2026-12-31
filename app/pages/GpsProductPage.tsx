@@ -33,7 +33,7 @@ export function GpsProductPage() {
   );
   if (detail.status === "outside") {
     return (
-      <s-page heading="GPS City product">
+      <s-page heading="Store product">
         <OutsideAdmin />
       </s-page>
     );
@@ -41,7 +41,7 @@ export function GpsProductPage() {
   if (linked) {
     // After linking to a RAM SKU it is no longer "GPS City only": point to its RAM product.
     return (
-      <s-page heading="GPS City product">
+      <s-page heading="Store product">
         {back}
         <s-banner tone="success" heading="Link changed" data-linked-to={linked}>
           <s-paragraph>It is now part of its RAM product.</s-paragraph>
@@ -52,15 +52,15 @@ export function GpsProductPage() {
   }
   if (detail.status === "loading") {
     return (
-      <s-page heading="GPS City product">
+      <s-page heading="Store product">
         {back}
-        <Loading what="Loading the GPS City product…" />
+        <Loading what="Loading the store product…" />
       </s-page>
     );
   }
   if (detail.status === "error") {
     return (
-      <s-page heading="GPS City product">
+      <s-page heading="Store product">
         {back}
         <ErrorState message={detail.message} onRetry={detail.reload} />
       </s-page>
@@ -79,7 +79,7 @@ export function GpsProductPage() {
     <s-page heading={g.title ?? g.handle}>
       {back}
       <s-badge slot="accessory" tone="info" data-type-badge>
-        GPS City only
+        Your store only
       </s-badge>
       {/* The top card (approved: same as the RAM product page): the product as a line item (its own picture
           from Shopify or Shopify's placeholder, bold title, SKU chip, warnings), its actions at the right end
@@ -122,7 +122,7 @@ export function GpsProductPage() {
           </s-query-container>
           <s-divider />
           <s-stack gap="small-200" data-gps-city>
-            <s-text color="subdued">This GPS City product has no RAM match, so it has no RAM values to correct. If it really is a RAM product, link it below.</s-text>
+            <s-text color="subdued">This store product has no RAM match, so it has no RAM values to correct. If it really is a RAM product, link it below.</s-text>
             {!g.numericId && <s-text color="subdued">Can't open in Shopify: this test product came from the spreadsheet file.</s-text>}
             {g.manual && (
               <s-text color="subdued">

@@ -1,3 +1,6 @@
+// Each store has its own question list, draft and version numbers; everything
+// here takes the store's ID (shops.id).
+//
 // Question flow (R4a, R14): reading the PUBLISHED question list from the
 // database. Shoppers (and the Kit tester's live view) always get the published
 // version, never the draft staff are editing.
@@ -27,11 +30,12 @@ export interface PublishedFlow {
   source: "database" | "fallback";
 }
 
-let cache: { value: PublishedFlow; readAt: number } | null = null;
+/** Per store */
+const cache = new Map<string, { value: PublishedFlow; readAt: number }>();
 
 /** For tests: forget the copy in memory. */
 export function clearQuestionFlowCache() {
-  cache = null;
+  cache.clear();
 }
 
 interface VersionRow {
@@ -41,46 +45,50 @@ interface VersionRow {
   published_at: number;
 }
 
-async function readLatest(db: D1Database): Promise<VersionRow | null> {
+async function readLatest(db: D1Database, shopId: string): Promise<VersionRow | null> {
   return db
-    .prepare("SELECT version, flow_json, published_by, published_at FROM question_flow_versions ORDER BY version DESC LIMIT 1")
+    .prepare("SELECT version, flow_json, published_by, published_at FROM question_flow_versions WHERE shop_id = ? ORDER BY version DESC LIMIT 1")
+    .bind(shopId)
     .first<VersionRow>();
 }
 
 /** Save the default list as version 1 if no version exists yet (safe to run twice at once). */
-async function ensureVersion1(db: D1Database): Promise<void> {
+async function ensureVersion1(db: D1Database, shopId: string): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO question_flow_versions (version, flow_json, summary, published_by)
-       SELECT 1, ?, ?, 'system' WHERE NOT EXISTS (SELECT 1 FROM question_flow_versions)`,
+      `INSERT INTO question_flow_versions (shop_id, version, flow_json, summary, published_by)
+       SELECT ?1, 1, ?2, ?3, 'system' WHERE NOT EXISTS (SELECT 1 FROM question_flow_versions WHERE shop_id = ?1)`,
     )
-    .bind(JSON.stringify(defaultFlow()), VERSION_1_SUMMARY)
+    .bind(shopId, JSON.stringify(defaultFlow()), VERSION_1_SUMMARY)
     .run();
 }
 
-function fallback(): PublishedFlow {
-  if (cache) return { ...cache.value, source: "fallback" };
+function fallback(shopId: string | null): PublishedFlow {
+  const last = shopId === null ? undefined : cache.get(shopId);
+  if (last) return { ...last.value, source: "fallback" };
   return { version: 0, flow: defaultFlow(), publishedBy: "system", publishedAt: null, source: "fallback" };
 }
 
-/** The question list shoppers get right now. */
-export async function getPublishedFlow(db: D1Database, now: number = Date.now()): Promise<PublishedFlow> {
-  if (cache && now - cache.readAt < QUESTION_FLOW_CACHE_MS) return cache.value;
+/** The question list this store's shoppers get right now. A store that isn't installed (null) gets the default list, and nothing is saved. */
+export async function getPublishedFlow(db: D1Database, shopId: string | null, now: number = Date.now()): Promise<PublishedFlow> {
+  if (shopId === null) return fallback(null);
+  const last = cache.get(shopId);
+  if (last && now - last.readAt < QUESTION_FLOW_CACHE_MS) return last.value;
 
   let row: VersionRow | null;
   try {
-    row = await readLatest(db);
+    row = await readLatest(db, shopId);
     if (!row) {
-      await ensureVersion1(db);
-      row = await readLatest(db);
+      await ensureVersion1(db, shopId);
+      row = await readLatest(db, shopId);
     }
   } catch (err) {
     logFailure("question-flow:read", err);
-    return fallback();
+    return fallback(shopId);
   }
   if (!row) {
     logFailure("question-flow:read", new Error("No published version after saving version 1"));
-    return fallback();
+    return fallback(shopId);
   }
 
   let parsed: unknown;
@@ -92,7 +100,7 @@ export async function getPublishedFlow(db: D1Database, now: number = Date.now())
   const checked = checkFlow(parsed);
   if (!checked.ok) {
     logFailure("question-flow:read", new Error(`Published version ${row.version} fails the checker`), { problems: checked.problems.slice(0, 10) });
-    return fallback();
+    return fallback(shopId);
   }
 
   const value: PublishedFlow = {
@@ -102,13 +110,13 @@ export async function getPublishedFlow(db: D1Database, now: number = Date.now())
     publishedAt: row.published_at,
     source: "database",
   };
-  cache = { value, readAt: now };
+  cache.set(shopId, { value, readAt: now });
   return value;
 }
 
 /* ---------------- The draft staff are editing (admin screen 9) ---------------- */
 //
-// One draft at a time (row id 1). Saving it never changes what shoppers see:
+// One draft at a time per store. Saving it never changes what shoppers see:
 // only Publish does. Every save is checked by the same checker as the live
 // list, and carries the revision it was based on, so two staff editing at
 // once can't silently overwrite each other.
@@ -138,9 +146,10 @@ interface DraftRow {
  * The current draft, or null when there is none. A stored draft that fails the
  * checker is reported (with its revision, so it can be saved over), never used.
  */
-export async function getDraft(db: D1Database): Promise<{ draft: DraftFlow | null; problems: string[]; revision: number }> {
+export async function getDraft(db: D1Database, shopId: string): Promise<{ draft: DraftFlow | null; problems: string[]; revision: number }> {
   const row = await db
-    .prepare("SELECT flow_json, based_on_version, revision, updated_by, updated_at, restored_from FROM question_flow_draft WHERE id = 1")
+    .prepare("SELECT flow_json, based_on_version, revision, updated_by, updated_at, restored_from FROM question_flow_draft WHERE shop_id = ?")
+    .bind(shopId)
     .first<DraftRow>();
   if (!row) return { draft: null, problems: [], revision: 0 };
   let parsed: unknown;
@@ -171,7 +180,7 @@ export type SaveDraftResult =
  * 0 when there was no draft yet. If the stored draft has moved on (or a draft
  * appeared meanwhile), nothing is saved and "conflict" is returned.
  */
-export async function saveDraft(db: D1Database, input: { flow: unknown; expectedRevision: number; staffId: string }, now: number = Date.now()): Promise<SaveDraftResult> {
+export async function saveDraft(db: D1Database, shopId: string, input: { flow: unknown; expectedRevision: number; staffId: string }, now: number = Date.now()): Promise<SaveDraftResult> {
   const checked = checkFlow(input.flow);
   if (!checked.ok) return { status: "invalid", problems: checked.problems };
   const json = JSON.stringify(checked.flow);
@@ -179,29 +188,29 @@ export async function saveDraft(db: D1Database, input: { flow: unknown; expected
   let changed: number;
   if (input.expectedRevision === 0) {
     // A new draft starts from the version that is published right now (read fresh, not from memory).
-    const live = await readLatest(db);
+    const live = await readLatest(db, shopId);
     const basedOn = live?.version ?? 1;
     const r = await db
       .prepare(
-        `INSERT INTO question_flow_draft (id, flow_json, based_on_version, revision, updated_by, updated_at)
-         SELECT 1, ?, ?, 1, ?, ? WHERE NOT EXISTS (SELECT 1 FROM question_flow_draft WHERE id = 1)`,
+        `INSERT INTO question_flow_draft (shop_id, flow_json, based_on_version, revision, updated_by, updated_at)
+         SELECT ?1, ?2, ?3, 1, ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM question_flow_draft WHERE shop_id = ?1)`,
       )
-      .bind(json, basedOn, input.staffId, now)
+      .bind(shopId, json, basedOn, input.staffId, now)
       .run();
     changed = r.meta.changes ?? 0;
   } else {
     const r = await db
-      .prepare("UPDATE question_flow_draft SET flow_json = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE id = 1 AND revision = ?")
-      .bind(json, input.staffId, now, input.expectedRevision)
+      .prepare("UPDATE question_flow_draft SET flow_json = ?, revision = revision + 1, updated_by = ?, updated_at = ? WHERE shop_id = ? AND revision = ?")
+      .bind(json, input.staffId, now, shopId, input.expectedRevision)
       .run();
     changed = r.meta.changes ?? 0;
   }
 
   if (!changed) {
-    const row = await db.prepare("SELECT revision, updated_by, updated_at FROM question_flow_draft WHERE id = 1").first<{ revision: number; updated_by: string; updated_at: number }>();
+    const row = await db.prepare("SELECT revision, updated_by, updated_at FROM question_flow_draft WHERE shop_id = ?").bind(shopId).first<{ revision: number; updated_by: string; updated_at: number }>();
     return { status: "conflict", current: row ? { revision: row.revision, updatedBy: row.updated_by, updatedAt: row.updated_at } : null };
   }
-  const saved = await getDraft(db);
+  const saved = await getDraft(db, shopId);
   if (!saved.draft) throw new Error("The draft just saved could not be read back");
   return { status: "saved", draft: saved.draft };
 }
@@ -209,11 +218,11 @@ export async function saveDraft(db: D1Database, input: { flow: unknown; expected
 /* ---------------- Publish, History, Restore, Discard (admin screen 9, step 5) ---------------- */
 
 /** The published version read straight from the database (not the 30-second copy): for Publish. */
-export async function readPublishedNow(db: D1Database): Promise<{ version: number; flow: QuestionFlow } | null> {
-  let row = await readLatest(db);
+export async function readPublishedNow(db: D1Database, shopId: string): Promise<{ version: number; flow: QuestionFlow } | null> {
+  let row = await readLatest(db, shopId);
   if (!row) {
-    await ensureVersion1(db);
-    row = await readLatest(db);
+    await ensureVersion1(db, shopId);
+    row = await readLatest(db, shopId);
   }
   if (!row) return null;
   let parsed: unknown;
@@ -239,29 +248,30 @@ export type PublishResult =
  */
 export async function publishDraft(
   db: D1Database,
+  shopId: string,
   input: { expectedRevision: number; staffId: string; summary: string; liveVersion: number },
   now: number = Date.now(),
 ): Promise<PublishResult> {
-  const has = await db.prepare("SELECT revision FROM question_flow_draft WHERE id = 1").first<{ revision: number }>();
+  const has = await db.prepare("SELECT revision FROM question_flow_draft WHERE shop_id = ?").bind(shopId).first<{ revision: number }>();
   if (!has) return { status: "no_draft" };
   const next = input.liveVersion + 1;
   const [ins] = await db.batch([
     db
       .prepare(
-        `INSERT INTO question_flow_versions (version, flow_json, summary, published_by, published_at, restored_from)
-         SELECT ?, flow_json, ?, ?, ?, restored_from FROM question_flow_draft
-         WHERE id = 1 AND revision = ? AND (SELECT COALESCE(MAX(version), 0) FROM question_flow_versions) = ?`,
+        `INSERT INTO question_flow_versions (shop_id, version, flow_json, summary, published_by, published_at, restored_from)
+         SELECT shop_id, ?2, flow_json, ?3, ?4, ?5, restored_from FROM question_flow_draft
+         WHERE shop_id = ?1 AND revision = ?6 AND (SELECT COALESCE(MAX(version), 0) FROM question_flow_versions WHERE shop_id = ?1) = ?7`,
       )
-      .bind(next, input.summary, input.staffId, now, input.expectedRevision, input.liveVersion),
+      .bind(shopId, next, input.summary, input.staffId, now, input.expectedRevision, input.liveVersion),
     db
       .prepare(
-        `DELETE FROM question_flow_draft WHERE id = 1 AND revision = ?
-         AND EXISTS (SELECT 1 FROM question_flow_versions WHERE version = ? AND published_by = ? AND published_at = ?)`,
+        `DELETE FROM question_flow_draft WHERE shop_id = ?1 AND revision = ?2
+         AND EXISTS (SELECT 1 FROM question_flow_versions WHERE shop_id = ?1 AND version = ?3 AND published_by = ?4 AND published_at = ?5)`,
       )
-      .bind(input.expectedRevision, next, input.staffId, now),
+      .bind(shopId, input.expectedRevision, next, input.staffId, now),
   ]);
   if (!(ins.meta.changes ?? 0)) return { status: "conflict" };
-  clearQuestionFlowCache(); // this Worker at once; others within 30 seconds
+  cache.delete(shopId); // this Worker at once; others within 30 seconds
   return { status: "published", version: next };
 }
 
@@ -275,13 +285,13 @@ export interface VersionInfo {
 }
 
 /** Published versions, newest first. */
-export async function listVersions(db: D1Database, offset: number, limit: number): Promise<{ versions: VersionInfo[]; total: number }> {
+export async function listVersions(db: D1Database, shopId: string, offset: number, limit: number): Promise<{ versions: VersionInfo[]; total: number }> {
   const [rows, total] = await Promise.all([
     db
-      .prepare("SELECT version, summary, published_by, published_at, restored_from FROM question_flow_versions ORDER BY version DESC LIMIT ? OFFSET ?")
-      .bind(limit, offset)
+      .prepare("SELECT version, summary, published_by, published_at, restored_from FROM question_flow_versions WHERE shop_id = ? ORDER BY version DESC LIMIT ? OFFSET ?")
+      .bind(shopId, limit, offset)
       .all<{ version: number; summary: string; published_by: string; published_at: number; restored_from: number | null }>(),
-    db.prepare("SELECT count(*) AS n FROM question_flow_versions").first<{ n: number }>(),
+    db.prepare("SELECT count(*) AS n FROM question_flow_versions WHERE shop_id = ?").bind(shopId).first<{ n: number }>(),
   ]);
   return {
     versions: rows.results.map((r) => ({
@@ -306,8 +316,8 @@ export type RestoreResult =
  * live at once). Replaces the draft saved at `expectedRevision`, or makes one
  * when `expectedRevision` is 0.
  */
-export async function restoreVersion(db: D1Database, input: { version: number; expectedRevision: number; staffId: string }, now: number = Date.now()): Promise<RestoreResult> {
-  const row = await db.prepare("SELECT flow_json FROM question_flow_versions WHERE version = ?").bind(input.version).first<{ flow_json: string }>();
+export async function restoreVersion(db: D1Database, shopId: string, input: { version: number; expectedRevision: number; staffId: string }, now: number = Date.now()): Promise<RestoreResult> {
+  const row = await db.prepare("SELECT flow_json FROM question_flow_versions WHERE shop_id = ? AND version = ?").bind(shopId, input.version).first<{ flow_json: string }>();
   if (!row) return { status: "not_found" };
   let parsed: unknown;
   try {
@@ -318,34 +328,34 @@ export async function restoreVersion(db: D1Database, input: { version: number; e
   const checked = checkFlow(parsed);
   if (!checked.ok) return { status: "invalid", problems: checked.problems };
   const json = JSON.stringify(checked.flow);
-  const live = await readLatest(db);
+  const live = await readLatest(db, shopId);
   const basedOn = live?.version ?? 1;
   const r =
     input.expectedRevision === 0
       ? await db
           .prepare(
-            `INSERT INTO question_flow_draft (id, flow_json, based_on_version, revision, updated_by, updated_at, restored_from)
-             SELECT 1, ?, ?, 1, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM question_flow_draft WHERE id = 1)`,
+            `INSERT INTO question_flow_draft (shop_id, flow_json, based_on_version, revision, updated_by, updated_at, restored_from)
+             SELECT ?1, ?2, ?3, 1, ?4, ?5, ?6 WHERE NOT EXISTS (SELECT 1 FROM question_flow_draft WHERE shop_id = ?1)`,
           )
-          .bind(json, basedOn, input.staffId, now, input.version)
+          .bind(shopId, json, basedOn, input.staffId, now, input.version)
           .run()
       : await db
           .prepare(
-            "UPDATE question_flow_draft SET flow_json = ?, based_on_version = ?, revision = revision + 1, updated_by = ?, updated_at = ?, restored_from = ? WHERE id = 1 AND revision = ?",
+            "UPDATE question_flow_draft SET flow_json = ?, based_on_version = ?, revision = revision + 1, updated_by = ?, updated_at = ?, restored_from = ? WHERE shop_id = ? AND revision = ?",
           )
-          .bind(json, basedOn, input.staffId, now, input.version, input.expectedRevision)
+          .bind(json, basedOn, input.staffId, now, input.version, shopId, input.expectedRevision)
           .run();
   if (!(r.meta.changes ?? 0)) return { status: "conflict" };
-  const saved = await getDraft(db);
+  const saved = await getDraft(db, shopId);
   if (!saved.draft) throw new Error("The restored draft could not be read back");
   return { status: "saved", draft: saved.draft };
 }
 
 /** Delete the draft saved at `expectedRevision`. The published list is untouched. */
-export async function discardDraft(db: D1Database, expectedRevision: number): Promise<"discarded" | "no_draft" | "conflict"> {
-  const r = await db.prepare("DELETE FROM question_flow_draft WHERE id = 1 AND revision = ?").bind(expectedRevision).run();
+export async function discardDraft(db: D1Database, shopId: string, expectedRevision: number): Promise<"discarded" | "no_draft" | "conflict"> {
+  const r = await db.prepare("DELETE FROM question_flow_draft WHERE shop_id = ? AND revision = ?").bind(shopId, expectedRevision).run();
   if (r.meta.changes ?? 0) return "discarded";
-  const has = await db.prepare("SELECT 1 AS x FROM question_flow_draft WHERE id = 1").first();
+  const has = await db.prepare("SELECT 1 AS x FROM question_flow_draft WHERE shop_id = ?").bind(shopId).first();
   return has ? "conflict" : "no_draft";
 }
 
@@ -368,9 +378,10 @@ export async function flowHash(flow: QuestionFlow): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export async function getSavedCheck(db: D1Database): Promise<SavedCheck | null> {
+export async function getSavedCheck(db: D1Database, shopId: string): Promise<SavedCheck | null> {
   const r = await db
-    .prepare("SELECT flow_hash, data_fingerprint, enabled_paths, ok, report_json, checked_by, checked_at FROM question_flow_checks WHERE id = 1")
+    .prepare("SELECT flow_hash, data_fingerprint, enabled_paths, ok, report_json, checked_by, checked_at FROM question_flow_checks WHERE shop_id = ?")
+    .bind(shopId)
     .first<{ flow_hash: string; data_fingerprint: string; enabled_paths: string; ok: number; report_json: string; checked_by: string; checked_at: number }>();
   if (!r) return null;
   try {
@@ -380,15 +391,15 @@ export async function getSavedCheck(db: D1Database): Promise<SavedCheck | null> 
   }
 }
 
-export async function saveCheck(db: D1Database, c: SavedCheck): Promise<void> {
+export async function saveCheck(db: D1Database, shopId: string, c: SavedCheck): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO question_flow_checks (id, flow_hash, data_fingerprint, enabled_paths, ok, report_json, checked_by, checked_at)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (id) DO UPDATE SET flow_hash = excluded.flow_hash, data_fingerprint = excluded.data_fingerprint,
+      `INSERT INTO question_flow_checks (shop_id, flow_hash, data_fingerprint, enabled_paths, ok, report_json, checked_by, checked_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (shop_id) DO UPDATE SET flow_hash = excluded.flow_hash, data_fingerprint = excluded.data_fingerprint,
          enabled_paths = excluded.enabled_paths, ok = excluded.ok, report_json = excluded.report_json,
          checked_by = excluded.checked_by, checked_at = excluded.checked_at`,
     )
-    .bind(c.flowHash, c.dataFingerprint, JSON.stringify(c.enabledPaths), c.ok ? 1 : 0, JSON.stringify(c.report), c.checkedBy, c.checkedAt)
+    .bind(shopId, c.flowHash, c.dataFingerprint, JSON.stringify(c.enabledPaths), c.ok ? 1 : 0, JSON.stringify(c.report), c.checkedBy, c.checkedAt)
     .run();
 }

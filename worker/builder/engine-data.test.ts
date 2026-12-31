@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { normaliseProduct, type CleanProduct } from "../import/normalise";
 import { readFeed } from "../import/read-feed";
@@ -41,8 +41,9 @@ describe("runBuilder on the local database (made-up data)", () => {
   let local: LocalDb;
   beforeAll(async () => {
     local = await openLocalDb();
+    await addStore(local.db);
     clearEngineCache();
-    await upsertVariantRows(local.db, [row(1, "KIT-A"), row(2, "HOLDER-1"), row(3, "ARM-1"), row(4, "BASE-1"), row(5, "KIT-TRUCK")], Date.now());
+    await upsertVariantRows(local.db, [row(1, "KIT-A"), row(2, "HOLDER-1"), row(3, "ARM-1"), row(4, "BASE-1"), row(5, "KIT-TRUCK")], Date.now(), { shopId: "1", actor: "system" });
     const r = await runImport(local.db, new Response(feed()).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
     expect(r.status).toBe("live");
   }, 60_000);
@@ -51,7 +52,7 @@ describe("runBuilder on the local database (made-up data)", () => {
   });
 
   test("gives the same answer as the engine run directly on the full data", async () => {
-    const viaDb = await runBuilder(local.db, ask, "tester");
+    const viaDb = await runBuilder(local.db, "1", ask, "tester");
     const products: CleanProduct[] = JSON.parse(feed()).products.map((x: never) => (normaliseProduct(x) as { product: CleanProduct }).product);
     const sales = new Map<string, SaleInfo>([
       ["KIT-A", { variantIds: ["gid://shopify/ProductVariant/1"], availability: null, availableForSale: true, price: { US: 30, CA: 40 } }],
@@ -70,34 +71,34 @@ describe("runBuilder on the local database (made-up data)", () => {
   });
 
   test("vehicle answers are looked up in the database", async () => {
-    const r = await runBuilder(local.db, { path: "vehicle", deviceType: "Laptop", vehicle: { year: 2022, make: "ford", model: "f-150" }, market: "US" }, "tester");
+    const r = await runBuilder(local.db, "1", { path: "vehicle", deviceType: "Laptop", vehicle: { year: 2022, make: "ford", model: "f-150" }, market: "US" }, "tester");
     expect(skus(r)).toEqual(["KIT-TRUCK"]);
-    expect((await runBuilder(local.db, { path: "vehicle", deviceType: "Laptop", vehicle: { year: 2019, make: "Ford", model: "F-150" }, market: "US" }, "tester")).ranked).toEqual([]);
+    expect((await runBuilder(local.db, "1", { path: "vehicle", deviceType: "Laptop", vehicle: { year: 2019, make: "Ford", model: "F-150" }, market: "US" }, "tester")).ranked).toEqual([]);
   });
 
   test("a staff correction changes the result straight away; undoing it restores it", async () => {
-    await local.db.prepare("INSERT INTO corrections (id, sku, field, value_json, created_by) VALUES ('c1', 'KIT-A', 'drilling', '\"required\"', 'staff-1')").run();
-    const r = await runBuilder(local.db, ask, "tester");
+    await local.db.prepare("INSERT INTO corrections (shop_id, id, sku, field, value_json, created_by) VALUES ('1', 'c1', 'KIT-A', 'drilling', '\"required\"', 'staff-1')").run();
+    const r = await runBuilder(local.db, "1", ask, "tester");
     expect(r.rejected.find((x) => x.sku === "KIT-A")?.reasons.map((x) => x.rule)).toContain("drilling");
     await local.db.prepare("UPDATE corrections SET undone_at = 1, undone_by = 'staff-1' WHERE id = 'c1'").run();
-    expect(skus(await runBuilder(local.db, ask, "tester"))).toEqual(["KIT-A"]);
+    expect(skus(await runBuilder(local.db, "1", ask, "tester"))).toEqual(["KIT-A"]);
   });
 
   test("a staff hide (for this device) and a pin are applied", async () => {
-    await local.db.prepare("INSERT INTO pins_hides (id, kit_sku, action, device_make, device_model, created_by) VALUES ('h1', 'KIT-A', 'hide', 'Acme', 'Phone 11', 'staff-1')").run();
-    const r = await runBuilder(local.db, ask, "tester");
+    await local.db.prepare("INSERT INTO pins_hides (shop_id, id, kit_sku, action, device_make, device_model, created_by) VALUES ('1', 'h1', 'KIT-A', 'hide', 'Acme', 'Phone 11', 'staff-1')").run();
+    const r = await runBuilder(local.db, "1", ask, "tester");
     expect(r.rejected.find((x) => x.sku === "KIT-A")?.reasons[0].text).toBe("Hidden by staff for the Acme Phone 11.");
     await local.db.prepare("DELETE FROM pins_hides").run();
   });
 
   test("a deleted Shopify product is no longer sold", async () => {
     await local.db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE variant_id = 'gid://shopify/ProductVariant/1'").run();
-    await relinkAll(local.db);
-    const r = await runBuilder(local.db, ask, "tester");
+    await relinkAll(local.db, "1");
+    const r = await runBuilder(local.db, "1", ask, "tester");
     // KIT-A is no longer sold as a kit, but all its parts are: it comes back as "sold as parts".
     expect(r.ranked.find((c) => c.sku === "KIT-A")?.source).toBe("sold_as_parts");
     await local.db.prepare("UPDATE shopify_variants SET deleted = 0").run();
-    await relinkAll(local.db);
+    await relinkAll(local.db, "1");
   });
 
   // P1 (acceptance test 2): only an ACTIVE Shopify product may be offered.
@@ -105,39 +106,39 @@ describe("runBuilder on the local database (made-up data)", () => {
     const setStatus = (n: number, status: string | null) => local.db.prepare("UPDATE shopify_products SET status = ? WHERE id = ?").bind(status, `gid://shopify/Product/${n}`).run();
     const factsKits = async () => {
       clearFactsCache();
-      return (await getFactsData(local.db)).facts.US.kits.map((k) => k.sku).sort();
+      return (await getFactsData(local.db, "1")).facts.US.kits.map((k) => k.sku).sort();
     };
-    expect(skus(await runBuilder(local.db, ask, "tester"))).toEqual(["KIT-A"]);
+    expect(skus(await runBuilder(local.db, "1", ask, "tester"))).toEqual(["KIT-A"]);
     expect(await factsKits()).toContain("KIT-A");
 
     // The kit product is a draft: its parts are all Active, so it is sold as parts.
     await setStatus(1, "DRAFT");
-    let r = await runBuilder(local.db, ask, "tester");
+    let r = await runBuilder(local.db, "1", ask, "tester");
     expect(r.ranked.find((c) => c.sku === "KIT-A")?.source).toBe("sold_as_parts");
     expect(r.ranked.find((c) => c.sku === "KIT-A")?.lines.map((l) => l.sku)).toEqual(["HOLDER-1", "ARM-1", "BASE-1"]);
 
     // …and one part is archived: no way to buy the kit, and the reason names both.
     await setStatus(3, "ARCHIVED");
-    r = await runBuilder(local.db, ask, "tester");
+    r = await runBuilder(local.db, "1", ask, "tester");
     expect(skus(r)).toEqual([]);
     expect(r.rejected.find((x) => x.sku === "KIT-A")?.reasons.find((x) => x.rule === "not_sold")?.text).toBe(
-      "GPS City doesn't sell this kit, nor these parts: ARM-1. KIT-A is a draft in Shopify. ARM-1 is archived in Shopify.",
+      "Your store doesn't sell this kit, nor these parts: ARM-1. KIT-A is a draft in Shopify. ARM-1 is archived in Shopify.",
     );
     // The question counts use the same rule.
     expect(await factsKits()).not.toContain("KIT-A");
 
     // Unlisted and "no status recorded" aren't offered either.
     await setStatus(3, "UNLISTED");
-    expect(skus(await runBuilder(local.db, ask, "tester"))).toEqual([]);
+    expect(skus(await runBuilder(local.db, "1", ask, "tester"))).toEqual([]);
     await setStatus(3, null);
-    expect((await runBuilder(local.db, ask, "tester")).rejected.find((x) => x.sku === "KIT-A")?.reasons.find((x) => x.rule === "not_sold")?.text).toContain(
+    expect((await runBuilder(local.db, "1", ask, "tester")).rejected.find((x) => x.sku === "KIT-A")?.reasons.find((x) => x.rule === "not_sold")?.text).toContain(
       "ARM-1 is not Active (no status recorded) in Shopify.",
     );
 
     // Active again: back as a kit, and in the question counts.
     await setStatus(1, "ACTIVE");
     await setStatus(3, "ACTIVE");
-    r = await runBuilder(local.db, ask, "tester");
+    r = await runBuilder(local.db, "1", ask, "tester");
     expect(skus(r)).toEqual(["KIT-A"]);
     expect(r.ranked[0].source).toBe("sold_as_kit");
     expect(await factsKits()).toContain("KIT-A");
@@ -145,7 +146,7 @@ describe("runBuilder on the local database (made-up data)", () => {
 
   test("only Active products count: the sales record keeps the others for the reason", async () => {
     await local.db.prepare("UPDATE shopify_products SET status = 'Draft' WHERE id = 'gid://shopify/Product/2'").run(); // the CSV loader's spelling
-    const sales = await loadSales(local.db);
+    const sales = await loadSales(local.db, "1");
     expect(sales.get("HOLDER-1")).toMatchObject({ variantIds: [], notActive: ["draft"] });
     expect(sales.get("KIT-A")).toMatchObject({ variantIds: ["gid://shopify/ProductVariant/1"] });
     expect(sales.get("KIT-A")?.notActive).toBeUndefined();
@@ -162,7 +163,7 @@ describe("runBuilder on the local database (made-up data)", () => {
 
   test("a new import refreshes the cached data", async () => {
     await runImport(local.db, new Response(feed(" v2")).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
-    const r = await runBuilder(local.db, ask, "tester");
+    const r = await runBuilder(local.db, "1", ask, "tester");
     expect(r.options[0].title).toBe("Kit A v2");
   });
 
@@ -177,7 +178,7 @@ describe("runBuilder on the local database (made-up data)", () => {
     const empty = await openLocalDb();
     clearEngineCache();
     try {
-      expect((await runBuilder(empty.db, ask, "tester")).noMatch).toBe("RAM's product data hasn't been imported yet.");
+      expect((await runBuilder(empty.db, "1", ask, "tester")).noMatch).toBe("RAM's product data hasn't been imported yet.");
     } finally {
       await empty.close();
       clearEngineCache();
@@ -194,12 +195,14 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
   let direct: (a: Answers) => ReturnType<typeof runEngine>;
   beforeAll(async () => {
     local = await openLocalDb();
+    await addStore(local.db);
     clearEngineCache();
     const variants = gpsVariantsFromCsv(readFileSync(gpsFile!, "utf8"));
     await upsertVariantRows(
       local.db,
       variants.map((v) => [`csv:${v.variantId}`, `csv:${v.productId}`, v.handle, v.title, v.vendor, v.status, v.sku, v.barcode, v.mpn, v.availability, null, null, null, null]),
       Date.now(),
+      { shopId: "1", actor: "system" },
     );
     const r = await runImport(local.db, Readable.toWeb(createReadStream(ramFile!)) as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
     expect(r.status).toBe("live");
@@ -241,30 +244,30 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
     clearEngineCache();
     const before = process.memoryUsage().heapUsed;
     const t0 = Date.now();
-    await runBuilder(local.db, A, "tester");
+    await runBuilder(local.db, "1", A, "tester");
     const cold = Date.now() - t0;
     const t1 = Date.now();
-    await runBuilder(local.db, A, "tester");
+    await runBuilder(local.db, "1", A, "tester");
     const warm = Date.now() - t1;
     console.log(`[db engine] cold run ${cold} ms, warm run ${warm} ms, extra JS heap after loading the core ~${((process.memoryUsage().heapUsed - before) / 1e6).toFixed(0)} MB (Node on this computer, not Cloudflare)`);
   }, 120_000);
 
   test("A, B, C, D, E, F, G through the database", async () => {
-    const a = await runBuilder(local.db, A, "tester");
+    const a = await runBuilder(local.db, "1", A, "tester");
     expect(a.ranked.map((c) => c.sku)).toContain(acc("A").kit);
 
-    const b = await runBuilder(local.db, B, "tester");
+    const b = await runBuilder(local.db, "1", B, "tester");
     const vpr = b.ranked.find((c) => c.sku === acc("B").kit);
     expect(vpr?.reasons.map((r) => r.text)).toContain(acc("B").holderJoinText);
 
-    expect(listed(await runBuilder(local.db, C, "tester"), acc("C").kit)).toBe(true);
-    expect(listed(await runBuilder(local.db, { ...C, drillingOk: false }, "tester"), acc("C").kit)).toBe(false);
+    expect(listed(await runBuilder(local.db, "1", C, "tester"), acc("C").kit)).toBe(true);
+    expect(listed(await runBuilder(local.db, "1", { ...C, drillingOk: false }, "tester"), acc("C").kit)).toBe(false);
 
-    const d = await runBuilder(local.db, D, "tester");
+    const d = await runBuilder(local.db, "1", D, "tester");
     expect(listed(d, acc("D").kit)).toBe(true);
     expect(d.rejected.find((x) => x.sku === acc("D").legacyKit)?.reasons.map((x) => x.rule)).toEqual(["legacy"]);
 
-    const e = await runBuilder(local.db, E, "tester");
+    const e = await runBuilder(local.db, "1", E, "tester");
     const st = acc("E").stages;
     expect([e.stages.fitting, e.stages.fittingSoldAsKit, e.stages.fittingSoldAsKitOrParts]).toEqual([st.fitting, st.fittingSoldAsKit, st.fittingSoldAsKitOrParts]);
 
@@ -275,13 +278,13 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
       .all<{ make: string; model: string }>();
     expect(radios.results).toHaveLength(realExpected("feed.consoleRadios"));
     for (const radio of radios.results) {
-      const f = await runBuilder(local.db, { path: "device", device: radio, market: "US" }, "tester");
+      const f = await runBuilder(local.db, "1", { path: "device", device: radio, market: "US" }, "tester");
       expect(f.options, `${radio.make} ${radio.model}`).toEqual([]);
       expect(f.noMatch).toBe(`No RAM kit lists the ${radio.make} ${radio.model}, and no kit could be assembled with every connection proven.`);
     }
 
     // G: with drilling not OK, every option shown says "no drilling needed"; unknown mounting is rejected.
-    const g = await runBuilder(local.db, { path: "device", device: (A as unknown as { device: { make: string; model: string } }).device, drillingOk: false, market: "US" }, "tester");
+    const g = await runBuilder(local.db, "1", { path: "device", device: (A as unknown as { device: { make: string; model: string } }).device, drillingOk: false, market: "US" }, "tester");
     expect(g.ranked.length).toBeGreaterThan(0);
     for (const c of g.ranked) {
       const drill = c.reasons.filter((r) => r.rule === "drilling").map((r) => r.text);
@@ -296,7 +299,7 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
       const want = direct(ans).ranked.map((c) => c.sku);
       for (let i = 0; i < 3; i++) {
         if (i === 2) clearEngineCache();
-        const got = await runBuilder(local.db, ans, "tester");
+        const got = await runBuilder(local.db, "1", ans, "tester");
         expect(got.ranked.map((c) => c.sku), JSON.stringify(ans)).toEqual(want);
         for (const o of got.options) expect(o.reasons.length).toBeGreaterThan(0);
       }

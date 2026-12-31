@@ -86,7 +86,7 @@ describe("assembled kits", () => {
     expect(assembleKits(buildCatalog([holderB, armC, baseB]), sold("HOLDER-B", "ARM-C", "BASE-B"), ask, DEFAULT_SETTINGS, DEFAULT_RULES).candidates).toEqual([]);
   });
 
-  test("a part GPS City doesn't sell is never used", () => {
+  test("a part your store doesn't sell is never used", () => {
     expect(assembleKits(buildCatalog([holderB, armB, baseB]), sold("HOLDER-B", "ARM-B"), ask, DEFAULT_SETTINGS, DEFAULT_RULES).candidates).toEqual([]);
   });
 
@@ -110,7 +110,7 @@ describe("assembled kits", () => {
     expect(withAssembledKits(base, cat, s, ask, DEFAULT_SETTINGS, DEFAULT_RULES, "shopper").eligible).toEqual([]);
     const tester = withAssembledKits(base, cat, s, ask, DEFAULT_SETTINGS, DEFAULT_RULES, "tester");
     expect(tester.eligible).toHaveLength(1);
-    expect(tester.notes).toContain("Assembled kits are shown in the Kit tester only, until GPS City approves the connection rules.");
+    expect(tester.notes).toContain("Assembled kits are shown in the Kit tester only, until the connection rules are approved.");
     expect(withAssembledKits(base, cat, s, ask, { ...DEFAULT_SETTINGS, assembledKits: "live" }, DEFAULT_RULES, "shopper").eligible).toHaveLength(1);
     const full = { ...base, eligible: [1, 2, 3].map(() => tester.eligible[0]) };
     expect(withAssembledKits(full, cat, s, ask, DEFAULT_SETTINGS, DEFAULT_RULES, "tester").eligible).toHaveLength(3);

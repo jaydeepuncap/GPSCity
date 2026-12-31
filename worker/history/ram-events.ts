@@ -126,6 +126,6 @@ export async function ramHistoryStatements(db: D1Database, input: RamHistoryInpu
       details: { oldVersion: r.old_hash, newVersion: r.new_hash, title: r.o_title !== r.n_title ? { from: r.o_title, to: r.n_title } : undefined },
     };
   });
-  stmts.push(...historyStatements(db, events));
+  stmts.push(...historyStatements(db, null, events));
   return stmts;
 }

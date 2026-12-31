@@ -19,7 +19,7 @@ export const QUICK_VIEWS: View[] = [
   { filter: "all", label: "All", groups: NO_GROUPS },
   { filter: "kits", label: "Kits", groups: { ...NO_GROUPS, type: ["kits"] } },
   { filter: "parts", label: "Parts", groups: { ...NO_GROUPS, type: ["parts"] } },
-  { filter: "gps_only", label: "GPS City only", groups: { ...NO_GROUPS, type: ["gps_only"] } },
+  { filter: "gps_only", label: "Your store only", groups: { ...NO_GROUPS, type: ["gps_only"] } },
   { filter: "problems", label: "Link problems", groups: { ...NO_GROUPS, attention: ["problems"] } },
   { filter: "hidden", label: "Hidden", groups: { ...NO_GROUPS, attention: ["hidden"] } },
 ];

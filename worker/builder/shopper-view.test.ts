@@ -9,7 +9,7 @@ const step: QuestionStep = {
   question: { id: "drilling", title: "Is drilling OK?", help: null, options: [{ id: "no", label: "No drilling", kits: 0 }, { id: "ok", label: "Drilling is OK", kits: 2 }] },
 };
 const options = async (showCounts: boolean) => {
-  const s = await toShopperStep({} as D1Database, step, {} as FactsList, showCounts);
+  const s = await toShopperStep({} as D1Database, "1", step, {} as FactsList, showCounts);
   return s.status === "question" ? s.question.options : null;
 };
 

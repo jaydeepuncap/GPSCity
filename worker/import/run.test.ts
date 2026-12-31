@@ -1,7 +1,7 @@
 import { createReadStream, existsSync } from "node:fs";
 import { Readable } from "node:stream";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "./run";
 import { pruneImports, rollBack } from "./switch";
 import { getLiveImportId } from "./write";
@@ -14,6 +14,7 @@ import { realFeedCounts } from "../test-support/real-expected";
 let local: LocalDb;
 beforeAll(async () => {
   local = await openLocalDb();
+  await addStore(local.db);
 }, 60_000);
 afterAll(async () => {
   await local?.close();
@@ -79,7 +80,7 @@ describe("full import runs (local D1)", () => {
 
   test("H: a staff correction is still there after the next import, a roll back and a tidy-up", async () => {
     await local.db
-      .prepare("INSERT INTO corrections (id, sku, field, value_json, reason, created_by) VALUES ('corr-1', 'P-0001U', 'ballSize', '\"C\"', 'test', 'staff-1')")
+      .prepare("INSERT INTO corrections (shop_id, id, sku, field, value_json, reason, created_by) VALUES ('1', 'corr-1', 'P-0001U', 'ballSize', '\"C\"', 'test', 'staff-1')")
       .run();
 
     const night2 = await run(feed(200, { titleSuffix: " v2" }));
@@ -87,7 +88,7 @@ describe("full import runs (local D1)", () => {
     expect(night2.summary?.changed).toBe(200);
     expect(await live()).toBe(night2.importId);
 
-    await rollBack(local.db, night1, "staff-1");
+    await rollBack(local.db, night1, { actor: "staff-1", shopId: "1" });
     expect(await live()).toBe(night1);
     expect(await status(night2.importId)).toBe("rolled_back");
 
@@ -112,7 +113,7 @@ describe("full import runs (local D1)", () => {
   test("roll back refuses an import that never went live", async () => {
     const rejected = await run(feed(10));
     expect(rejected.status).toBe("rejected");
-    await expect(rollBack(local.db, rejected.importId, "staff-1")).rejects.toThrow(/only an earlier live import/);
+    await expect(rollBack(local.db, rejected.importId, { actor: "staff-1", shopId: "1" })).rejects.toThrow(/only an earlier live import/);
   });
 
   test("a second import of the same feed can't start while one is in progress", async () => {

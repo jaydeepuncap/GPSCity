@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import type { HonoEnv } from "../env";
 import { runImport } from "../import/run";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { productRoutes } from "./products";
 
 const mf = (key: string, value: unknown) => ({ namespace: "ss_context", key, value });
@@ -31,7 +31,9 @@ const get = async (path: string) => {
 
 beforeAll(async () => {
   local = await openLocalDb();
+  await addStore(local.db);
   app = new Hono<HonoEnv>();
+  app.use("*", (c, next) => (c.set("shopId", "1"), next())); // the store signed in
   app.route("/api/products", productRoutes);
   const feed = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: products.length }, products });
   expect((await runImport(local.db, new Response(feed).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "schedule" })).status).toBe("live");

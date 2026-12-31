@@ -104,7 +104,7 @@ export function useProductForm(p: RamProductDetail) {
   const changes = useMemo(() => {
     const words = (Object.keys(fieldChanges) as FieldName[]).map((f) => FIELD_LABEL[f]);
     if (values.show !== initial.show) words.push(values.show ? "Show in the Builder" : "Hide from the Builder");
-    if (values.link.kind !== "keep") words.push("GPS City product");
+    if (values.link.kind !== "keep") words.push("Store product");
     return words;
   }, [fieldChanges, values, initial]);
 

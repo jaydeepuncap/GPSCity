@@ -55,7 +55,7 @@ async function runImport(products: RawRamProduct[], importId: string): Promise<W
 }
 async function makeLive(importId: string) {
   await local.db
-    .prepare("INSERT INTO settings (key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json")
+    .prepare("INSERT INTO settings (key, value_json) VALUES (?, ?) ON CONFLICT(shop_id, key) DO UPDATE SET value_json = excluded.value_json")
     .bind(LIVE_IMPORT_KEY("shopify"), JSON.stringify(importId))
     .run();
 }

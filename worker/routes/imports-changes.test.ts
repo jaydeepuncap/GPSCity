@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { HonoEnv } from "../env";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { getLiveImportId } from "../import/write";
 import { upsertVariantRows } from "../matching/bulk";
@@ -32,20 +32,22 @@ let rejected = "";
 
 beforeAll(async () => {
   local = await openLocalDb();
+  await addStore(local.db);
   app = new Hono<HonoEnv>();
   app.use("*", async (c, next) => {
     c.set("staffUserId", "staff-42");
+    c.set("shopId", "1");
     await next();
   });
   app.route("/api/imports", importRoutes);
 
-  await upsertVariantRows(local.db, [["gid://shopify/ProductVariant/1", "gid://shopify/Product/1", "h1", "x", "RAM Mount", "ACTIVE", "G1", null, "P-00U", null, 1, null, null, null]], Date.now());
+  await upsertVariantRows(local.db, [["gid://shopify/ProductVariant/1", "gid://shopify/Product/1", "h1", "x", "RAM Mount", "ACTIVE", "G1", null, "P-00U", null, 1, null, null, null]], Date.now(), { shopId: "1", actor: "system" });
   night1 = (await runImport(local.db, stream(feed(base)), { feedType: "shopify", source: "file", startedBy: "schedule" })).importId;
   // Night 2: P-00U renamed (changed), P-39U removed, NEW-1U added.
   const n2 = [product("P-00U", "Renamed"), ...base.slice(1, 39), product("NEW-1U", "Brand new")];
   night2 = (await runImport(local.db, stream(feed(n2)), { feedType: "shopify", source: "file", startedBy: "schedule" })).importId;
   rejected = (await runImport(local.db, stream(feed(base.slice(0, 5))), { feedType: "shopify", source: "file", startedBy: "schedule" })).importId;
-  await local.db.prepare("INSERT INTO corrections (id, sku, field, value_json, created_by) VALUES ('c1', 'P-01U', 'ballSize', '\"C\"', 'staff-1')").run();
+  await local.db.prepare("INSERT INTO corrections (shop_id, id, sku, field, value_json, created_by) VALUES ('1', 'c1', 'P-01U', 'ballSize', '\"C\"', 'staff-1')").run();
 }, 60_000);
 afterAll(async () => {
   await local?.close();

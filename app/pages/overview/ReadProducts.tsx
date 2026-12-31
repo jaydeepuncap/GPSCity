@@ -61,10 +61,15 @@ export function ReadProductsMessages({ rp }: { rp: ReturnType<typeof useReadProd
     <>
       {state.kind === "running" && <s-paragraph>Shopify is preparing the product list… this usually takes a minute or two.</s-paragraph>}
       {state.kind === "error" && <s-banner tone="critical" heading="Products couldn't be read"><s-paragraph>{state.message}</s-paragraph></s-banner>}
-      {state.kind === "done" && state.result.status === "completed" && (
+      {state.kind === "done" && state.result.status === "completed" && !state.result.variantsSaved && (
+        <s-banner tone="warning" heading="Shopify found no RAM products">
+          <s-paragraph>Nothing was changed. Check “RAM vendor name(s) in Shopify” in Settings: it must be the vendor your RAM products have in Shopify. Then read the products again.</s-paragraph>
+        </s-banner>
+      )}
+      {state.kind === "done" && state.result.status === "completed" && !!state.result.variantsSaved && (
         <s-banner tone="success" heading="Products read from Shopify">
           <s-paragraph>
-            {num(state.result.variantsSaved ?? 0)} products saved{state.result.markedDeleted ? `, ${num(state.result.markedDeleted)} no longer in Shopify` : ""}. Links were
+            {num(state.result.variantsSaved)} products saved{state.result.markedDeleted ? `, ${num(state.result.markedDeleted)} no longer in Shopify` : ""}. Links were
             recalculated.
           </s-paragraph>
           {state.result.message && <s-paragraph>{state.result.message}</s-paragraph>}

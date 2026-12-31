@@ -46,15 +46,15 @@ describe("combined filters", () => {
     expect(skus((await f.get("/api/products?type=parts&gps=sold")).json)).toEqual([]);
   });
 
-  test("Type group: GPS City only, or kits OR GPS City only", async () => {
+  test("Type group: Your store only, or kits OR Your store only", async () => {
     // GPS City-only rows come last, by title: "Old swing arm", "RAM new kit", "RAM spare kit".
     expect(skus((await f.get("/api/products?type=gps_only")).json)).toEqual([V(3), V(8), V(7)]);
     expect(skus((await f.get("/api/products?type=kits,gps_only")).json)).toEqual(["KIT-1", "KIT-2", V(3), V(8), V(7)]);
   });
 
   test("Attention group, with the search", async () => {
-    await f.local.db.prepare("INSERT INTO corrections (id, sku, field, value_json, reason, created_by) VALUES ('c1', 'ARM-1', 'ballSize', '\"C\"', 'test', 'staff-1')").run();
-    await f.local.db.prepare("INSERT INTO pins_hides (id, kit_sku, action, reason, created_by) VALUES ('h1', 'KIT-2', 'hide', 'x', 'staff-1')").run();
+    await f.local.db.prepare("INSERT INTO corrections (shop_id, id, sku, field, value_json, reason, created_by) VALUES ('1', 'c1', 'ARM-1', 'ballSize', '\"C\"', 'test', 'staff-1')").run();
+    await f.local.db.prepare("INSERT INTO pins_hides (shop_id, id, kit_sku, action, reason, created_by) VALUES ('1', 'h1', 'KIT-2', 'hide', 'x', 'staff-1')").run();
     expect(skus((await f.get("/api/products?attention=corrected,hidden")).json)).toEqual(["ARM-1", "KIT-2"]);
     expect(skus((await f.get("/api/products?attention=hidden&type=parts")).json)).toEqual([]);
     const s = await f.get("/api/products?search=kit&attention=hidden");

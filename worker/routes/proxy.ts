@@ -3,7 +3,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { Env, HonoEnv } from "../env";
 import { verifyAppProxy } from "../lib/app-proxy";
-import { isAllowedShop } from "../lib/shopify";
+import { installedStoreId, shopIdOf } from "../lib/store";
 import { getFactsData } from "../builder/question-facts-data";
 import { searchParts } from "../builder/part-search-data";
 import { checkCart, parseCartRequest, shopifyLiveVariants, type LiveVariants } from "../builder/cart-check";
@@ -25,7 +25,7 @@ import { parseOptionsRequest, parseStepRequest } from "./tester";
  * Every request passes these checks, in this order, before any route runs:
  *   1. size of the query (4 KB) and the method (GET, POST)
  *   2. Shopify's signature (lib/app-proxy.ts): wrong/missing/old → 401
- *   3. GPS City's store only (ALLOWED_SHOP_DOMAIN; empty → everything refused)
+ *   3. a store that has the app installed; any other → 403
  *   4. speed limit per shopper (Cloudflare rate limit, approximate)
  *   5. body size (16 KB)
  * Answers are JSON, never cached, and carry no staff data.
@@ -49,7 +49,7 @@ export const PROXY_MAX_QUERY_BYTES = 4 * 1024;
 export const PROXY_MAX_BODY_BYTES = 16 * 1024;
 const METHODS = new Set(["GET", "POST"]);
 
-const refuse = (c: Context<HonoEnv>, status: 401 | 403 | 404 | 405 | 413 | 414 | 429 | 500, error: string, message: string) =>
+const refuse = (c: Context<HonoEnv>, status: 401 | 403 | 404 | 405 | 413 | 414 | 429 | 500 | 503, error: string, message: string) =>
   c.json({ error, message }, status);
 
 /** No caching (answers can be about one customer), no sniffing, not indexed. */
@@ -79,12 +79,19 @@ const signatureCheck: MiddlewareHandler<HonoEnv> = async (c, next) => {
     console.warn(`[proxy] refused (${check.status}): ${check.reason}`);
     return check.status === 500
       ? refuse(c, 500, "internal_error", "Something went wrong.")
-      : refuse(c, 401, "unauthorized", "This request didn't come through GPS City's store.");
+      : refuse(c, 401, "unauthorized", "This request didn't come through the store.");
   }
-  if (!isAllowedShop(c.env, check.shop)) {
-    console.warn("[proxy] refused (403): not the allowed store");
-    return refuse(c, 403, "wrong_store", "This app is only for GPS City's store.");
+  let shopId: string | null;
+  try {
+    shopId = await installedStoreId(c.env.DB, check.shop);
+  } catch {
+    return refuse(c, 503, "try_again", "Something went wrong. Please try again."); // logged by installedStoreId
   }
+  if (!shopId) {
+    console.warn("[proxy] refused (403): the app isn't installed on this store");
+    return refuse(c, 403, "not_installed", "This app isn't installed on this store.");
+  }
+  c.set("shopId", shopId);
   if (check.secretUsed === "old") console.warn("[proxy] signed with the OLD client secret");
   c.set("proxy", { shop: check.shop, customerId: check.customerId, pathPrefix: check.pathPrefix });
   return next();
@@ -164,7 +171,8 @@ async function readBody(c: Context<HonoEnv>, allowed: Set<string>): Promise<{ bo
 
 /** The paths a shopper can start, in the published list's order. */
 proxyRoutes.get("/v1/builder/paths", async (c) => {
-  const [published, data] = await Promise.all([getPublishedFlow(c.env.DB), getFactsData(c.env.DB)]);
+  const shopId = shopIdOf(c);
+  const [published, data] = await Promise.all([getPublishedFlow(c.env.DB, shopId), getFactsData(c.env.DB, shopId)]);
   const on = new Set<string>(data.settings.enabledPaths);
   const paths = published.flow.paths.filter((p) => on.has(p.id) && SHOPPER_PATHS.has(p.id)).map((p) => ({ id: p.id, label: p.label.en }));
   return c.json({ paths, showCounts: published.flow.settings.showCounts });
@@ -183,10 +191,11 @@ proxyRoutes.post("/v1/builder/step", async (c) => {
     return c.json({ status: "error", code: "path_not_available", message: "That path isn't available.", screen: null });
   }
   const db = c.env.DB;
-  const [published, data] = await Promise.all([getPublishedFlow(db), getFactsData(db)]);
+  const shopId = shopIdOf(c);
+  const [published, data] = await Promise.all([getPublishedFlow(db, shopId), getFactsData(db, shopId)]);
   const facts = data.facts[parsed.market];
   const step = nextStep({ flow: published.flow, path: parsed.path, facts, chosen: parsed.chosen, enabledPaths: data.settings.enabledPaths });
-  return c.json(await toShopperStep(db, step, facts, published.flow.settings.showCounts, data.settings.specialOrder === "hide"));
+  return c.json(await toShopperStep(db, shopId, step, facts, published.flow.settings.showCounts, data.settings.specialOrder === "hide"));
 });
 
 /**
@@ -202,11 +211,12 @@ proxyRoutes.post("/v1/builder/options", async (c) => {
   if ("error" in parsed) return c.json({ error: "bad_request", message: parsed.error }, 400);
   if (!SHOPPER_PATHS.has(parsed.path)) return c.json({ status: "error", code: "path_not_available", message: "That path isn't available." });
   const db = c.env.DB;
-  const [published, data] = await Promise.all([getPublishedFlow(db), getFactsData(db)]);
+  const shopId = shopIdOf(c);
+  const [published, data] = await Promise.all([getPublishedFlow(db, shopId), getFactsData(db, shopId)]);
   if (data.settings.assembledKits !== "live") return c.json({ status: "unavailable", message: OPTIONS_UNAVAILABLE });
   const facts = data.facts[parsed.market];
   const step = nextStep({ flow: published.flow, path: parsed.path, facts, chosen: parsed.chosen, enabledPaths: data.settings.enabledPaths });
-  const out = await otherOptionsFor(db, step, facts, parsed.kit, parsed.part, "shopper");
+  const out = await otherOptionsFor(db, shopId, step, facts, parsed.kit, parsed.part, "shopper");
   if (out.kind === "unavailable") return c.json({ status: "unavailable", message: OPTIONS_UNAVAILABLE });
   if (out.kind === "not_results") return c.json({ status: "error", code: "not_results", message: "These answers don't end with results yet." });
   if (out.kind === "kit_not_shown") return c.json({ status: "error", code: "kit_not_shown", message: "That kit isn't one of your results." });
@@ -222,7 +232,7 @@ proxyRoutes.get("/v1/parts/search", async (c) => {
   const q = c.req.queries("q") ?? [];
   if (q.length !== 1) return c.json({ error: "bad_request", message: "Send one part number as q." }, 400);
   if (q[0].length > MAX_QUERY_CHARS) return c.json({ error: "bad_request", message: `A part number has at most ${MAX_QUERY_CHARS} characters.` }, 400);
-  return c.json(await searchParts(c.env.DB, q[0]));
+  return c.json(await searchParts(c.env.DB, shopIdOf(c), q[0]));
 });
 
 /* ---------------- P11: check before add to cart ---------------- */
@@ -245,12 +255,9 @@ proxyRoutes.post("/v1/cart/check", async (c) => {
   if ("error" in parsed) return c.json({ error: "bad_request", message: parsed.error }, 400);
   const domain = c.get("proxy")!.shop;
   const shop = (await getDb(c.env).query.shops.findFirst({ where: and(eq(shops.isActive, true), eq(shops.domain, domain)) })) as ShopRow | undefined;
-  const live: LiveVariants = shop
-    ? cartDeps.live(c.env, shop)
-    : async () => {
-        throw new Error("the store isn't connected (open the app in the Shopify admin)");
-      };
-  const result = await checkCart(c.env.DB, parsed, live);
+  // Not connected (shop missing or inactive): checkCart answers "try again" before it would ask Shopify.
+  const live: LiveVariants = shop ? cartDeps.live(c.env, shop) : async () => new Map();
+  const result = await checkCart(c.env.DB, shop?.id ?? null, parsed, live);
   return c.json(result, !result.ok && result.retry ? 503 : 200);
 });
 

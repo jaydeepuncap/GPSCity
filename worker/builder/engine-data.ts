@@ -7,8 +7,12 @@
 //    isolate's memory, read from D1 in pages;
 //  - device and vehicle fit are looked up in D1 ONLY for the device or vehicle
 //    asked about (tables ram_version_devices / ram_version_vehicles).
-// Corrections, what GPS City sells, settings, rules, ranking and pins are read
+// Corrections, what the store sells, settings, rules, ranking and pins are read
 // fresh on every run (small), so staff changes apply immediately.
+//
+// Several stores share this database. RAM's data (the core, and the device and
+// vehicle lists) is common to all; everything else is read for ONE store. A
+// shopId of null (a store that never installed the app) finds nothing of anybody's.
 
 import { buildCatalog } from "../../engine/catalog";
 import { DEFAULT_RULES, type ConnectionRules } from "../../engine/rules";
@@ -33,6 +37,7 @@ import {
 } from "../../engine/types";
 import type { CleanProduct } from "../import/normalise";
 import { getLiveImportId } from "../import/write";
+import { storeSetting } from "../lib/store";
 
 export const ENGINE_SETTINGS_KEY = "engine_settings";
 export const CONNECTION_RULES_KEY = "connection_rules";
@@ -119,9 +124,10 @@ async function loadFit(db: D1Database, importId: string, a: Answers): Promise<{ 
   return { devices, vehicles };
 }
 
-export async function loadCorrections(db: D1Database): Promise<CorrectionInput[]> {
+export async function loadCorrections(db: D1Database, shopId: string | null): Promise<CorrectionInput[]> {
   const rows = await db
-    .prepare("SELECT id, sku, field, value_json FROM corrections WHERE undone_at IS NULL ORDER BY created_at, rowid")
+    .prepare("SELECT id, sku, field, value_json FROM corrections WHERE shop_id = ? AND undone_at IS NULL ORDER BY created_at, rowid")
+    .bind(shopId)
     .all<{ id: string; sku: string; field: string; value_json: string }>();
   const out: CorrectionInput[] = [];
   for (const r of rows.results) {
@@ -140,15 +146,16 @@ const toPrice = (v: string | null) => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** What GPS City sells, per RAM SKU (only live, non-deleted Shopify variants). */
-export async function loadSales(db: D1Database): Promise<Map<string, SaleInfo>> {
+/** What this store sells, per RAM SKU (only live, non-deleted Shopify variants). */
+export async function loadSales(db: D1Database, shopId: string | null): Promise<Map<string, SaleInfo>> {
   const rows = await db
     .prepare(
       `SELECT l.ram_sku AS ram_sku, v.variant_id AS variant_id, p.status AS status, p.availability AS availability, v.available_for_sale AS afs,
               v.price_us AS price_us, v.price_ca AS price_ca
        FROM product_links l JOIN shopify_variants v ON v.variant_id = l.variant_id JOIN shopify_products p ON p.id = v.product_id
-       WHERE l.ram_sku IS NOT NULL AND v.deleted = 0 ORDER BY v.variant_id`,
+       WHERE l.shop_id = ? AND l.ram_sku IS NOT NULL AND v.deleted = 0 ORDER BY v.variant_id`,
     )
+    .bind(shopId)
     .all<{ ram_sku: string; variant_id: string; status: string | null; availability: string | null; afs: number | null; price_us: string | null; price_ca: string | null }>();
   const sales = new Map<string, SaleInfo>();
   for (const r of rows.results) {
@@ -180,16 +187,6 @@ export function notActiveStatus(status: string | null): NotActiveStatus | null {
   return "unknown";
 }
 
-export async function setting<T>(db: D1Database, key: string): Promise<T | null> {
-  const row = await db.prepare("SELECT value_json FROM settings WHERE key = ?").bind(key).first<{ value_json: string }>();
-  if (!row) return null;
-  try {
-    return JSON.parse(row.value_json) as T;
-  } catch {
-    return null;
-  }
-}
-
 /** Stored values over the approved defaults; anything of the wrong type is ignored. */
 export function mergeSettings(stored: Partial<EngineSettings> | null): EngineSettings {
   const s = { ...DEFAULT_SETTINGS };
@@ -216,9 +213,10 @@ export function mergeRanking(stored: unknown): RankCriterion[] {
   return steps.length ? [...new Set(steps)] : DEFAULT_RANKING;
 }
 
-export async function loadPins(db: D1Database): Promise<PinHide[]> {
+export async function loadPins(db: D1Database, shopId: string | null): Promise<PinHide[]> {
   const rows = await db
-    .prepare("SELECT id, kit_sku, action, device_make, device_model, position FROM pins_hides ORDER BY created_at, rowid")
+    .prepare("SELECT id, kit_sku, action, device_make, device_model, position FROM pins_hides WHERE shop_id = ? ORDER BY created_at, rowid")
+    .bind(shopId)
     .all<{ id: string; kit_sku: string; action: string; device_make: string | null; device_model: string | null; position: number | null }>();
   return rows.results
     .filter((r) => r.action === "pin" || r.action === "hide")
@@ -250,7 +248,7 @@ export interface BuilderOverrides {
  * Run the engine on the stored data. The Kit tester uses audience "tester".
  * `overrides` replace the stored values for this run only (nothing is saved).
  */
-export async function runBuilder(db: D1Database, answers: Answers, audience: Audience, overrides: BuilderOverrides = {}): Promise<BuilderResult> {
+export async function runBuilder(db: D1Database, shopId: string | null, answers: Answers, audience: Audience, overrides: BuilderOverrides = {}): Promise<BuilderResult> {
   const importId = await getLiveImportId(db, "shopify");
   if (!importId) {
     return {
@@ -267,23 +265,23 @@ export async function runBuilder(db: D1Database, answers: Answers, audience: Aud
     };
   }
 
-  const { catalog, sales, settings: stored, rules, ranking, pins } = await loadEngineInputs(db, importId, answers, overrides);
+  const { catalog, sales, settings: stored, rules, ranking, pins } = await loadEngineInputs(db, shopId, importId, answers, overrides);
   const settings: EngineSettings = overrides.ramKitsOnly ? { ...stored, assembledKits: "off" } : stored;
   const out = runEngine({ catalog, sales, answers, settings, rules, ranking, pins, audience });
   return { ...out, liveImportId: importId, ignoredCorrections: catalog.ignoredCorrections };
 }
 
 /** Everything the engine reads for these answers (shared by runBuilder and runSwap). */
-async function loadEngineInputs(db: D1Database, importId: string, answers: Answers, overrides: BuilderOverrides = {}) {
+async function loadEngineInputs(db: D1Database, shopId: string | null, importId: string, answers: Answers, overrides: BuilderOverrides = {}) {
   const [core, fit, corrections, sales, settings, rules, ranking, pins] = await Promise.all([
     loadCore(db, importId),
     loadFit(db, importId, answers),
-    loadCorrections(db),
-    loadSales(db),
-    overrides.settings ?? setting<Partial<EngineSettings>>(db, ENGINE_SETTINGS_KEY).then(mergeSettings),
-    overrides.rules ?? setting<Partial<ConnectionRules>>(db, CONNECTION_RULES_KEY).then(mergeRules),
-    overrides.ranking ?? setting<unknown>(db, RANKING_KEY).then(mergeRanking),
-    overrides.pins ?? loadPins(db),
+    loadCorrections(db, shopId),
+    loadSales(db, shopId),
+    overrides.settings ?? storeSetting<Partial<EngineSettings>>(db, shopId, ENGINE_SETTINGS_KEY).then(mergeSettings),
+    overrides.rules ?? storeSetting<Partial<ConnectionRules>>(db, shopId, CONNECTION_RULES_KEY).then(mergeRules),
+    overrides.ranking ?? storeSetting<unknown>(db, shopId, RANKING_KEY).then(mergeRanking),
+    overrides.pins ?? loadPins(db, shopId),
   ]);
   const products = core.map((p) => {
     const d = fit.devices.get(p.sku);
@@ -300,6 +298,7 @@ async function loadEngineInputs(db: D1Database, importId: string, answers: Answe
  */
 export async function runSwap(
   db: D1Database,
+  shopId: string | null,
   answers: Answers,
   kit: Candidate,
   partSku: string,
@@ -307,7 +306,7 @@ export async function runSwap(
 ): Promise<SwapResult | { unavailable: true }> {
   const importId = await getLiveImportId(db, "shopify");
   if (!importId) return { unavailable: true };
-  const inputs = await loadEngineInputs(db, importId, answers);
+  const inputs = await loadEngineInputs(db, shopId, importId, answers);
   const mode = inputs.settings.assembledKits;
   if (!(mode === "live" || (mode === "tester_only" && audience === "tester"))) return { unavailable: true };
   return otherOptions({ kit, partSku, answers, ...inputs });
@@ -318,9 +317,9 @@ export async function runSwap(
  * Builder's own catalog and rule (engine/rank.ts kitsUsingPart), so the
  * warning and the Builder can't disagree.
  */
-export async function kitsHiddenWithPart(db: D1Database, partSku: string): Promise<string[]> {
+export async function kitsHiddenWithPart(db: D1Database, shopId: string | null, partSku: string): Promise<string[]> {
   const importId = await getLiveImportId(db, "shopify");
   if (!importId) return [];
-  const [core, corrections] = await Promise.all([loadCore(db, importId), loadCorrections(db)]);
+  const [core, corrections] = await Promise.all([loadCore(db, importId), loadCorrections(db, shopId)]);
   return kitsUsingPart(buildCatalog(core, corrections).kits.values(), partSku);
 }

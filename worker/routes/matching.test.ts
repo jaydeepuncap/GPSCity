@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { HonoEnv } from "../env";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { upsertVariantRows, type AdminGql } from "../matching/bulk";
 import { createMatchingRoutes } from "./matching";
@@ -23,6 +23,7 @@ const fakeShopify: AdminGql = async <T>(query: string) => {
 
 beforeAll(async () => {
   local = await openLocalDb();
+  await addStore(local.db);
   const feed = JSON.stringify({
     metadata: { generated_at: "2026-12-16T02:00:00-08:00", total_products: 3 },
     products: [
@@ -32,12 +33,13 @@ beforeAll(async () => {
     ].map(([sku, barcode]) => ({ handle: sku, title: sku, tags: [], variants: [{ sku, barcode, price: "1", metafields: [] }] })),
   });
   const row = (n: number, title: string, mpn: string | null, barcode: string | null) => [V(n), `gid://shopify/Product/${n}`, `handle-${n}`, title, "RAM Mount", "ACTIVE", `GPS${n}`, barcode, mpn, null, 1, null, null, null];
-  await upsertVariantRows(local.db, [row(1, "Phone mount", "RAM-A-1U", "111"), row(2, "Old arm", "OLD-ARM", null), row(3, "Tablet holder", "RAM-B-1", "222"), row(4, "100% suction_cup", "OLD-2", null)], Date.now());
+  await upsertVariantRows(local.db, [row(1, "Phone mount", "RAM-A-1U", "111"), row(2, "Old arm", "OLD-ARM", null), row(3, "Tablet holder", "RAM-B-1", "222"), row(4, "100% suction_cup", "OLD-2", null)], Date.now(), { shopId: "1", actor: "system" });
   await runImport(local.db, new Response(feed).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
 
   app = new Hono<HonoEnv>();
   app.use("*", async (c, next) => {
     c.set("staffUserId", "staff-42");
+    c.set("shopId", "1");
     await next();
   });
   app.route("/api/matching", createMatchingRoutes({ gqlFor: () => fakeShopify }));

@@ -227,7 +227,7 @@ export const GPS_ONLY_LINK = "(l.ram_sku IS NULL OR l.ram_sku NOT IN (SELECT sku
 /**
  * The rows CTE: ram rows of the live import + gps-only rows, each with the
  * flags the filters need, already narrowed by the search (?2 = LIKE pattern,
- * or NULL for no search).
+ * or NULL for no search). ?3 = the store: links, corrections and hides are its own.
  */
 /** P1: an ACTIVE Shopify product (Shopify sends ACTIVE, the CSV loader "Active"). */
 const ACTIVE = "lower(trim(coalesce(p.status, ''))) = 'active'";
@@ -241,24 +241,24 @@ WITH rows AS (
                       WHEN sum(${ACTIVE} AND lower(trim(coalesce(p.availability, ''))) = 'special_order') > 0 THEN 'special_order'
                       ELSE 'sold' END
           FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0
-          JOIN shopify_products p ON p.id = sv.product_id WHERE l.ram_sku = i.sku) AS avail,
-         EXISTS (SELECT 1 FROM corrections c WHERE c.sku = i.sku AND c.undone_at IS NULL) AS corrected,
-         EXISTS (SELECT 1 FROM pins_hides h WHERE h.kit_sku = i.sku AND h.action = 'hide') AS hidden,
+          JOIN shopify_products p ON p.id = sv.product_id WHERE l.shop_id = ?3 AND l.ram_sku = i.sku) AS avail,
+         EXISTS (SELECT 1 FROM corrections c WHERE c.shop_id = ?3 AND c.sku = i.sku AND c.undone_at IS NULL) AS corrected,
+         EXISTS (SELECT 1 FROM pins_hides h WHERE h.shop_id = ?3 AND h.kit_sku = i.sku AND h.action = 'hide') AS hidden,
          EXISTS (SELECT 1 FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0
-                 WHERE l.ram_sku = i.sku AND ${hasLinkProblem("l.problems")}) AS problem,
+                 WHERE l.shop_id = ?3 AND l.ram_sku = i.sku AND ${hasLinkProblem("l.problems")}) AS problem,
          i.image_url AS ram_image_url
   FROM import_products i JOIN ram_product_versions v ON v.hash = i.hash
   WHERE i.import_id = ?1 AND (?2 IS NULL
      OR i.sku LIKE ?2 ${ESC} OR v.title LIKE ?2 ${ESC} OR v.barcode LIKE ?2 ${ESC}
      OR EXISTS (SELECT 1 FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0
                 JOIN shopify_products p ON p.id = sv.product_id
-                WHERE l.ram_sku = i.sku AND (sv.sku LIKE ?2 ${ESC} OR p.mpn LIKE ?2 ${ESC} OR sv.barcode LIKE ?2 ${ESC} OR p.title LIKE ?2 ${ESC}))
+                WHERE l.shop_id = ?3 AND l.ram_sku = i.sku AND (sv.sku LIKE ?2 ${ESC} OR p.mpn LIKE ?2 ${ESC} OR sv.barcode LIKE ?2 ${ESC} OR p.title LIKE ?2 ${ESC}))
      OR EXISTS (SELECT 1 FROM ram_version_devices d WHERE d.hash = i.hash AND (d.make || ' ' || d.model) LIKE ?2 ${ESC}))
   UNION ALL
   SELECT 'gps', NULL, sv.variant_id, p.title, NULL, 'no_ram_match', 0, 0, ${hasLinkProblem("l.problems")}, NULL
   FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0
   JOIN shopify_products p ON p.id = sv.product_id
-  WHERE ${GPS_ONLY_LINK} AND (?2 IS NULL
+  WHERE l.shop_id = ?3 AND ${GPS_ONLY_LINK} AND (?2 IS NULL
      OR p.title LIKE ?2 ${ESC} OR p.handle LIKE ?2 ${ESC} OR sv.sku LIKE ?2 ${ESC} OR p.mpn LIKE ?2 ${ESC} OR sv.barcode LIKE ?2 ${ESC})
 )`;
 
@@ -275,7 +275,7 @@ const FILTER_SQL: Record<Filter, string> = {
 };
 
 /** Linked (live, not deleted) GPS City products for some RAM SKUs or gps-only variants (keys null: all of them). */
-async function linkedProducts(db: D1Database, by: "ram_sku" | "variant_id", keys: string[] | null): Promise<Map<string, LinkedProduct[]>> {
+async function linkedProducts(db: D1Database, shopId: string, by: "ram_sku" | "variant_id", keys: string[] | null): Promise<Map<string, LinkedProduct[]>> {
   const out = new Map<string, LinkedProduct[]>();
   if (keys && !keys.length) return out;
   const col = by === "ram_sku" ? "l.ram_sku" : "l.variant_id";
@@ -285,9 +285,9 @@ async function linkedProducts(db: D1Database, by: "ram_sku" | "variant_id", keys
       `SELECT ${col} AS k, sv.variant_id, sv.product_id, p.numeric_id, coalesce(sv.image_url, p.image_url) AS image_url, p.title, sv.sku, p.mpn, sv.barcode, p.status, p.availability, l.method, l.problems
        FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0
        JOIN shopify_products p ON p.id = sv.product_id
-       WHERE ${where} ORDER BY sv.variant_id`,
+       WHERE l.shop_id = ? AND ${where} ORDER BY sv.variant_id`,
     )
-    .bind(...(keys ?? []))
+    .bind(shopId, ...(keys ?? []))
     .all<Record<string, string | null>>();
   for (const r of rows.results) {
     const list = out.get(r.k!) ?? [];
@@ -360,22 +360,22 @@ const cleanSearch = (s: string | undefined) => (s ?? "").trim().slice(0, 100);
 const whereFor = (q: ListQuery, skip?: FilterGroup) => `(${FILTER_SQL[q.filter ?? "all"]}) AND ${groupsWhere(q.groups ?? NO_GROUPS, skip)}`;
 
 /** Key rows matching the query, in list order (exact SKU first). No limit: every match. */
-export async function selectKeys(db: D1Database, importId: string | null, q: ListQuery, limit = -1, offset = 0): Promise<KeyRow[]> {
+export async function selectKeys(db: D1Database, shopId: string, importId: string | null, q: ListQuery, limit = -1, offset = 0): Promise<KeyRow[]> {
   const search = cleanSearch(q.search);
   return (
     await db
       .prepare(
         `${ROWS_CTE} SELECT kind, sku, variant_id, title, st, corrected, ram_image_url FROM rows WHERE ${whereFor(q)}
-         ORDER BY (?3 <> '' AND upper(coalesce(sku, '')) = upper(?3)) DESC, kind = 'gps', coalesce(sku, title), variant_id
-         LIMIT ?4 OFFSET ?5`,
+         ORDER BY (?4 <> '' AND upper(coalesce(sku, '')) = upper(?4)) DESC, kind = 'gps', coalesce(sku, title), variant_id
+         LIMIT ?5 OFFSET ?6`,
       )
-      .bind(importId, search ? like(search) : null, search, limit, offset)
+      .bind(importId, search ? like(search) : null, shopId, search, limit, offset)
       .all<KeyRow>()
   ).results;
 }
 
 /** Context for a page of rows (at most PAGE_SIZE: the queries bind every SKU). */
-async function contextFor(db: D1Database, importId: string | null, keys: KeyRow[]): Promise<RowContext> {
+async function contextFor(db: D1Database, shopId: string, importId: string | null, keys: KeyRow[]): Promise<RowContext> {
   // In-use values for the RAM rows: the same catalog code the Builder uses.
   const ramSkus = keys.filter((r) => r.kind === "ram").map((r) => r.sku!);
   const own = importId && ramSkus.length ? await loadProducts(db, importId, ramSkus) : new Map();
@@ -388,28 +388,28 @@ async function contextFor(db: D1Database, importId: string | null, keys: KeyRow[
   for (let i = 0; i < allSkus.length; i += 90) {
     const chunk = allSkus.slice(i, i + 90);
     const rs = await db
-      .prepare(`SELECT id, sku, field, value_json FROM corrections WHERE undone_at IS NULL AND sku IN (${chunk.map(() => "?").join(",")}) ORDER BY created_at, rowid`)
-      .bind(...chunk)
+      .prepare(`SELECT id, sku, field, value_json FROM corrections WHERE shop_id = ? AND undone_at IS NULL AND sku IN (${chunk.map(() => "?").join(",")}) ORDER BY created_at, rowid`)
+      .bind(shopId, ...chunk)
       .all<{ id: string; sku: string; field: string; value_json: string }>();
     for (const c of rs.results) corrections.push({ id: c.id, sku: c.sku, field: c.field as CorrectableField, value: JSON.parse(c.value_json) });
   }
   const hs = ramSkus.length
     ? (
         await db
-          .prepare(`SELECT kit_sku, device_make FROM pins_hides WHERE action = 'hide' AND kit_sku IN (${ramSkus.map(() => "?").join(",")})`)
-          .bind(...ramSkus)
+          .prepare(`SELECT kit_sku, device_make FROM pins_hides WHERE shop_id = ? AND action = 'hide' AND kit_sku IN (${ramSkus.map(() => "?").join(",")})`)
+          .bind(shopId, ...ramSkus)
           .all<{ kit_sku: string; device_make: string | null }>()
       ).results
     : [];
   const [ramLinks, gpsLinks] = await Promise.all([
-    linkedProducts(db, "ram_sku", ramSkus),
-    linkedProducts(db, "variant_id", keys.filter((r) => r.kind === "gps").map((r) => r.variant_id!)),
+    linkedProducts(db, shopId, "ram_sku", ramSkus),
+    linkedProducts(db, shopId, "variant_id", keys.filter((r) => r.kind === "gps").map((r) => r.variant_id!)),
   ]);
   return { catalog: buildCatalog([...own.values(), ...parts.values()], corrections), hides: hideMap(hs), ramLinks, gpsLinks };
 }
 
 /** Context for EVERY row (the CSV export): a few whole-table reads instead of per-SKU lists. */
-export async function contextForAll(db: D1Database, importId: string | null): Promise<RowContext> {
+export async function contextForAll(db: D1Database, shopId: string, importId: string | null): Promise<RowContext> {
   const products: CleanProduct[] = [];
   if (importId) {
     for (let offset = 0; ; offset += 1000) {
@@ -422,11 +422,12 @@ export async function contextForAll(db: D1Database, importId: string | null): Pr
     }
   }
   const cs = await db
-    .prepare("SELECT id, sku, field, value_json FROM corrections WHERE undone_at IS NULL ORDER BY created_at, rowid")
+    .prepare("SELECT id, sku, field, value_json FROM corrections WHERE shop_id = ? AND undone_at IS NULL ORDER BY created_at, rowid")
+    .bind(shopId)
     .all<{ id: string; sku: string; field: string; value_json: string }>();
   const corrections: CorrectionInput[] = cs.results.map((c) => ({ id: c.id, sku: c.sku, field: c.field as CorrectableField, value: JSON.parse(c.value_json) }));
-  const hs = await db.prepare("SELECT kit_sku, device_make FROM pins_hides WHERE action = 'hide'").all<{ kit_sku: string; device_make: string | null }>();
-  const [ramLinks, gpsLinks] = await Promise.all([linkedProducts(db, "ram_sku", null), linkedProducts(db, "variant_id", null)]);
+  const hs = await db.prepare("SELECT kit_sku, device_make FROM pins_hides WHERE shop_id = ? AND action = 'hide'").bind(shopId).all<{ kit_sku: string; device_make: string | null }>();
+  const [ramLinks, gpsLinks] = await Promise.all([linkedProducts(db, shopId, "ram_sku", null), linkedProducts(db, shopId, "variant_id", null)]);
   return { catalog: buildCatalog(products, corrections), hides: hideMap(hs.results), ramLinks, gpsLinks };
 }
 
@@ -449,7 +450,7 @@ export function toRow(r: KeyRow, ctx: RowContext): ProductRow {
       sku: null,
       variantId: r.variant_id,
       title: r.title,
-      typeLabel: "GPS City only",
+      typeLabel: "Your store only",
       isKit: false,
       isLegacy: false,
       ballSize: null,
@@ -492,7 +493,7 @@ export function toRow(r: KeyRow, ctx: RowContext): ProductRow {
   };
 }
 
-export async function listProducts(db: D1Database, opts: ListQuery & { page?: number }): Promise<ProductList> {
+export async function listProducts(db: D1Database, shopId: string, opts: ListQuery & { page?: number }): Promise<ProductList> {
   const search = cleanSearch(opts.search);
   const filter = opts.filter ?? "all";
   const groups = opts.groups ?? NO_GROUPS;
@@ -504,9 +505,9 @@ export async function listProducts(db: D1Database, opts: ListQuery & { page?: nu
   const live = importId
     ? await db.prepare("SELECT file_generated_at, finished_at FROM feed_imports WHERE id = ?").bind(importId).first<{ file_generated_at: string | null; finished_at: number | null }>()
     : null;
-  const read = await db.prepare("SELECT max(finished_at) AS t FROM product_syncs WHERE status = 'completed'").first<{ t: number | null }>();
-  const synced = await db.prepare("SELECT max(synced_at) AS t FROM shopify_variants").first<{ t: number | null }>();
-  const summaryRow = await db.prepare("SELECT value_json FROM settings WHERE key = ?").bind(MATCHING_SUMMARY_KEY).first<{ value_json: string }>();
+  const read = await db.prepare("SELECT max(finished_at) AS t FROM product_syncs WHERE shop_id = ? AND status = 'completed'").bind(shopId).first<{ t: number | null }>();
+  const synced = await db.prepare("SELECT max(synced_at) AS t FROM shopify_variants WHERE shop_id = ?").bind(shopId).first<{ t: number | null }>();
+  const summaryRow = await db.prepare("SELECT value_json FROM settings WHERE shop_id = ? AND key = ?").bind(shopId, MATCHING_SUMMARY_KEY).first<{ value_json: string }>();
 
   // Counts per filter (with the search), per group choice (search + filter +
   // the other groups), the total for paging, and totals without the search.
@@ -518,16 +519,16 @@ export async function listProducts(db: D1Database, opts: ListQuery & { page?: nu
     `coalesce(sum(CASE WHEN ${whereFor(q)} THEN 1 ELSE 0 END), 0) AS "__total"`,
   ].join(", ");
   const [countsRow, totalsRow] = await Promise.all([
-    db.prepare(`${ROWS_CTE} SELECT ${countCols} FROM rows`).bind(importId, pattern).first<Record<string, number>>(),
-    db.prepare(`${ROWS_CTE} SELECT coalesce(sum(kind = 'ram'), 0) AS ram, coalesce(sum(kind = 'gps'), 0) AS gps FROM rows`).bind(importId, null).first<{ ram: number; gps: number }>(),
+    db.prepare(`${ROWS_CTE} SELECT ${countCols} FROM rows`).bind(importId, pattern, shopId).first<Record<string, number>>(),
+    db.prepare(`${ROWS_CTE} SELECT coalesce(sum(kind = 'ram'), 0) AS ram, coalesce(sum(kind = 'gps'), 0) AS gps FROM rows`).bind(importId, null, shopId).first<{ ram: number; gps: number }>(),
   ]);
   const counts = Object.fromEntries(FILTERS.map((f) => [f, countsRow?.[f] ?? 0])) as Record<Filter, number>;
   const choiceCounts = Object.fromEntries(
     GROUP_NAMES.map((g) => [g, Object.fromEntries(Object.keys(FILTER_GROUPS[g]).map((c) => [c, countsRow?.[`${g}.${c}`] ?? 0]))]),
   ) as ProductList["choiceCounts"];
 
-  const keys = await selectKeys(db, importId, q, PAGE_SIZE, (page - 1) * PAGE_SIZE);
-  const ctx = await contextFor(db, importId, keys);
+  const keys = await selectKeys(db, shopId, importId, q, PAGE_SIZE, (page - 1) * PAGE_SIZE);
+  const ctx = await contextFor(db, shopId, importId, keys);
 
   return {
     search,

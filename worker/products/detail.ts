@@ -5,12 +5,14 @@
 //    linked GPS City product(s), pins/hides and the first page of history.
 //  - A GPS City-only product: its Shopify data, why it has no match, and its
 //    history.
+// Everything but RAM's own data is the asking store's only (shopId).
 // History for a RAM product = its own lines + the lines of the GPS City
 // product(s) linked to it NOW, newest first, 50 at a time ("show more" passes
 // the cursor of the last line shown).
 
 import { kitsHiddenWithPart } from "../builder/engine-data";
 import { getLiveImportId } from "../import/write";
+import { shownStaff } from "../lib/store";
 import { GPS_ONLY_LINK } from "./list";
 import { partDetail } from "../routes/parts";
 
@@ -63,6 +65,7 @@ function parseCursor(before: string | null | undefined): { at: number; rowid: nu
 
 export async function historyFor(
   db: D1Database,
+  shopId: string,
   who: { ramSku: string } | { variantId: string },
   before?: string | null,
   limit = HISTORY_PAGE,
@@ -70,28 +73,30 @@ export async function historyFor(
   const cursor = parseCursor(before);
   const where =
     "ramSku" in who
-      ? "(h.ram_sku = ?1 OR h.variant_id IN (SELECT variant_id FROM product_links WHERE ram_sku = ?1))"
+      ? "(h.ram_sku = ?1 OR h.variant_id IN (SELECT variant_id FROM product_links WHERE shop_id = ?5 AND ram_sku = ?1))"
       : "h.variant_id = ?1";
+  // "+": find the lines by product, not by going through the whole store's history.
   const key = "ramSku" in who ? who.ramSku : who.variantId;
   const rows = (
     await db
       .prepare(
         `SELECT h.rowid AS rowid, h.id, h.at, h.kind, h.actor, h.summary, h.ram_sku, h.variant_id, h.import_id, h.details_json
-         FROM product_history h WHERE ${where} AND (?2 IS NULL OR h.at < ?2 OR (h.at = ?2 AND h.rowid < ?3))
+         FROM product_history h WHERE ${where} AND (+h.shop_id = ?5 OR (+h.shop_id IS NULL AND h.kind LIKE 'ram!_%' ESCAPE '!')) AND (?2 IS NULL OR h.at < ?2 OR (h.at = ?2 AND h.rowid < ?3))
          ORDER BY h.at DESC, h.rowid DESC LIMIT ?4`,
       )
-      .bind(key, cursor?.at ?? null, cursor?.rowid ?? 0, limit + 1)
+      .bind(key, cursor?.at ?? null, cursor?.rowid ?? 0, limit + 1, shopId)
       .all<{ rowid: number; id: string; at: number; kind: string; actor: string; summary: string; ram_sku: string | null; variant_id: string | null; import_id: string | null; details_json: string | null }>()
   ).results;
   const more = rows.length > limit;
   const shown = rows.slice(0, limit);
   const last = shown[shown.length - 1];
+  const actorOf = await shownStaff(db, shopId, shown.map((r) => r.actor));
   return {
     lines: shown.map((r) => ({
       id: r.id,
       at: r.at,
       kind: r.kind,
-      actor: r.actor,
+      actor: actorOf(r.actor),
       summary: r.summary,
       ramSku: r.ram_sku,
       variantId: r.variant_id,
@@ -102,7 +107,7 @@ export async function historyFor(
   };
 }
 
-async function linkedDetails(db: D1Database, where: string, key: string, importId?: string): Promise<LinkedDetail[]> {
+async function linkedDetails(db: D1Database, shopId: string, where: string, ...binds: string[]): Promise<LinkedDetail[]> {
   const rows = await db
     .prepare(
       `SELECT sv.variant_id, sv.product_id, p.numeric_id, p.image_url, sv.image_url AS v_image_url, p.handle, p.title, p.vendor, p.status, sv.sku, p.mpn, sv.barcode, p.availability,
@@ -111,9 +116,9 @@ async function linkedDetails(db: D1Database, where: string, key: string, importI
        FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0
        JOIN shopify_products p ON p.id = sv.product_id
        LEFT JOIN manual_links m ON m.variant_id = l.variant_id
-       WHERE ${where} ORDER BY sv.variant_id`,
+       WHERE ${where} AND l.shop_id = ?${binds.length + 1} ORDER BY sv.variant_id`,
     )
-    .bind(...(importId === undefined ? [key] : [importId, key]))
+    .bind(...binds, shopId)
     .all<Record<string, string | number | null>>();
   return rows.results.map((r) => ({
     variantId: String(r.variant_id),
@@ -137,8 +142,8 @@ async function linkedDetails(db: D1Database, where: string, key: string, importI
 }
 
 /** Everything about one RAM product, or null if it isn't in RAM's live data. */
-export async function ramProductDetail(db: D1Database, sku: string) {
-  const part = await partDetail(db, sku);
+export async function ramProductDetail(db: D1Database, shopId: string, sku: string) {
+  const part = await partDetail(db, shopId, sku);
   if (!part) return null;
   const importId = await getLiveImportId(db, "shopify");
   const usedInCount = await db
@@ -147,8 +152,8 @@ export async function ramProductDetail(db: D1Database, sku: string) {
     .first<{ n: number }>();
   const pinsHides = (
     await db
-      .prepare("SELECT id, action, device_make, device_model, position, reason, created_by, created_at FROM pins_hides WHERE kit_sku = ? ORDER BY created_at, rowid")
-      .bind(sku)
+      .prepare("SELECT id, action, device_make, device_model, position, reason, created_by, created_at FROM pins_hides WHERE shop_id = ? AND kit_sku = ? ORDER BY created_at, rowid")
+      .bind(shopId, sku)
       .all<Record<string, string | number | null>>()
   ).results.map((r) => ({
     id: String(r.id),
@@ -170,7 +175,7 @@ export async function ramProductDetail(db: D1Database, sku: string) {
     .bind(importId, sku)
     .first<{ barcode: string; first_seen_at: number | null; finished_at: number | null; image_url: string | null }>();
   const { history: corrections, ...rest } = part;
-  const gpsCity = await linkedDetails(db, "l.ram_sku = ?", sku);
+  const gpsCity = await linkedDetails(db, shopId, "l.ram_sku = ?1", sku);
   return {
     ...rest,
     barcode: facts?.barcode ?? null,
@@ -182,17 +187,17 @@ export async function ramProductDetail(db: D1Database, sku: string) {
     // RAM's own picture, only when GPS City has no product for it (then the GPS City product's picture is shown instead).
     ramImageUrl: gpsCity.length ? null : facts?.image_url ?? null,
     pinsHides,
-    history: await historyFor(db, { ramSku: sku }),
+    history: await historyFor(db, shopId, { ramSku: sku }),
   };
 }
 
 /** Everything about one GPS City-only product (no RAM match), or null if unknown / deleted / linked. */
-export async function gpsProductDetail(db: D1Database, variantId: string) {
+export async function gpsProductDetail(db: D1Database, shopId: string, variantId: string) {
   // GPS_ONLY_LINK reads the live import id as ?1, so the variant id is ?2.
   const importId = (await getLiveImportId(db, "shopify")) ?? "";
-  const [product] = await linkedDetails(db, `l.variant_id = ?2 AND ${GPS_ONLY_LINK}`, variantId, importId);
+  const [product] = await linkedDetails(db, shopId, `l.variant_id = ?2 AND ${GPS_ONLY_LINK}`, importId, variantId);
   if (!product) return null;
-  return { product, history: await historyFor(db, { variantId }) };
+  return { product, history: await historyFor(db, shopId, { variantId }) };
 }
 
 /**
@@ -206,6 +211,7 @@ export async function gpsProductDetail(db: D1Database, variantId: string) {
  */
 export async function hideImpact(
   db: D1Database,
+  shopId: string,
   sku: string,
 ): Promise<{ sku: string; isKit: boolean; kits: Array<{ sku: string; title: string | null }>; partOf: Array<{ sku: string; title: string | null }> } | null> {
   const importId = await getLiveImportId(db, "shopify");
@@ -216,7 +222,7 @@ export async function hideImpact(
     .first<{ st: string | null }>();
   if (!row) return null;
   if (row.st === "Complete kits") return { sku, isKit: true, kits: [], partOf: [] };
-  const skus = await kitsHiddenWithPart(db, sku);
+  const skus = await kitsHiddenWithPart(db, shopId, sku);
   const titles = new Map<string, string | null>();
   for (let i = 0; i < skus.length; i += 90) {
     const chunk = skus.slice(i, i + 90);

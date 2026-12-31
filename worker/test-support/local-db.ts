@@ -57,3 +57,8 @@ export async function openLocalDb(opts: { stopBefore?: string } = {}): Promise<L
     },
   };
 }
+
+/** An installed store (its products, settings… carry its ID). */
+export async function addStore(db: D1Database, id = "1", domain = "made-up-store.myshopify.com"): Promise<void> {
+  await db.prepare("INSERT INTO shops (id, domain, access_token) VALUES (?, ?, 'v1:made-up')").bind(id, domain).run();
+}

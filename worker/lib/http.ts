@@ -12,14 +12,13 @@ import type { MiddlewareHandler } from "hono";
  * Iframe (clickjacking) protection, required on every HTML response:
  * https://shopify.dev/docs/apps/build/security/app-server/set-up-iframe-protection
  * The admin UI may only be framed by the store's own admin and
- * admin.shopify.com. 10.4 (review N3): the store is the one in
- * ALLOWED_SHOP_DOMAIN, never the ?shop= value from the address (anyone can
- * change that); without the setting, admin.shopify.com alone (never a
- * *.myshopify.com wildcard).
+ * admin.shopify.com. 10.4 (review N3): the ?shop= value from the address
+ * counts only when that store has the app installed (anyone can change the
+ * address); otherwise admin.shopify.com alone (never a *.myshopify.com wildcard).
  */
-export function embeddedFrameAncestors(allowedShop: string | null): string {
-  return allowedShop
-    ? `frame-ancestors https://${allowedShop} https://admin.shopify.com;`
+export function embeddedFrameAncestors(installedShop: string | null): string {
+  return installedShop
+    ? `frame-ancestors https://${installedShop} https://admin.shopify.com;`
     : "frame-ancestors https://admin.shopify.com;";
 }
 

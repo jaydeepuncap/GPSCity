@@ -1,4 +1,4 @@
-// What the storefront needs to show a RAM SKU as GPS City's own product: name,
+// What the storefront needs to show a RAM SKU as the store's own product: name,
 // product address (handle), picture, and the variant when it can be bought on
 // its own. Prices and stock are not here: they come from Shopify, for the
 // shopper's own country and account.
@@ -20,13 +20,13 @@ export interface StoreProduct {
 }
 
 /** D1 allows 100 values per query. */
-const MAX_SKUS = 90;
+const MAX_SKUS = 90; // and the store
 
 /**
- * GPS City's product for each RAM SKU. A SKU is left out when no ACTIVE product
+ * This store's product for each RAM SKU. A SKU is left out when no ACTIVE product
  * is linked to it, or more than one (staff must choose).
  */
-export async function storeProducts(db: D1Database, skus: string[]): Promise<Map<string, StoreProduct>> {
+export async function storeProducts(db: D1Database, shopId: string | null, skus: string[]): Promise<Map<string, StoreProduct>> {
   const all = [...new Set(skus)];
   const found = new Map<string, StoreProduct | null>();
   for (let at = 0; at < all.length; at += MAX_SKUS) {
@@ -37,9 +37,9 @@ export async function storeProducts(db: D1Database, skus: string[]): Promise<Map
                 p.image_url AS image, p.status AS status, p.availability AS availability,
                 (SELECT COUNT(*) FROM shopify_variants o WHERE o.product_id = p.id AND o.deleted = 0) AS variants
          FROM product_links l JOIN shopify_variants v ON v.variant_id = l.variant_id JOIN shopify_products p ON p.id = v.product_id
-         WHERE v.deleted = 0 AND l.ram_sku IN (${some.map(() => "?").join(", ")})`,
+         WHERE l.shop_id = ? AND v.deleted = 0 AND l.ram_sku IN (${some.map(() => "?").join(", ")})`,
       )
-      .bind(...some)
+      .bind(shopId, ...some)
       .all<{ ram_sku: string; variant_id: string; variant_image: string | null; title: string | null; handle: string; image: string | null; status: string | null; availability: string | null; variants: number }>();
     for (const r of rows.results) {
       if (notActiveStatus(r.status)) continue;

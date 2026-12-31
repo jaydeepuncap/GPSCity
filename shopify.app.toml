@@ -6,7 +6,10 @@
 # secret here — it goes in Cloudflare (wrangler secret put SHOPIFY_API_SECRET).
 # Fill it in from the Shopify Dev Dashboard, or run: npm run config:link
 
-client_id = "3e73434da15e2e03d084e3af7967e0fb"
+# 3e73434da15e2e03d084e3af7967e0fb is the "GPS City Dev" app (dev-gps-city),
+# used by shopify.app.development.toml. Production needs its OWN app: put its
+# Client ID here. Until then the production release command refuses to run.
+client_id = "REPLACE_WITH_PROD_APP_CLIENT_ID"
 name = "GPSCity"
 application_url = "https://gpscity.uncap.workers.dev"
 embedded = true

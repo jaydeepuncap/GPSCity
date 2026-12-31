@@ -4,7 +4,7 @@
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { HonoEnv } from "../env";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { rollBack } from "../import/switch";
 import { upsertVariantRows, type AdminGql } from "../matching/bulk";
@@ -65,10 +65,12 @@ const call = async (method: string, path: string, body?: unknown) => {
 
 beforeAll(async () => {
   local = await openLocalDb();
+  await addStore(local.db);
   clearEngineCache();
   app = new Hono<HonoEnv>();
   app.use("*", async (c, next) => {
     c.set("staffUserId", "staff-42");
+    c.set("shopId", "1");
     await next();
   });
   app.route("/api/parts", partRoutes);
@@ -114,7 +116,7 @@ describe("history from RAM updates", () => {
   test("a product that comes back says so; a roll back is credited to staff", async () => {
     expect((await run(feed({ titles: { "P-001": "Part P-001 v2" }, devices: { "P-001": "Phone>Acme>Phone 11|Phone>Acme>Phone 12" }, extra: ["NEW-1"] }))).status).toBe("live");
     expect(await newLines()).toEqual([{ kind: "ram_back", ram_sku: "P-099", variant_id: null, actor: "schedule", summary: "Back in RAM's file" }]);
-    await rollBack(local.db, night3, "staff-1");
+    await rollBack(local.db, night3, { actor: "staff-1", shopId: "1" });
     expect(await newLines()).toEqual([
       { kind: "ram_removed", ram_sku: "P-099", variant_id: null, actor: "staff-1", summary: "Not in RAM's data after staff rolled back to an earlier update" },
     ]);
@@ -123,12 +125,12 @@ describe("history from RAM updates", () => {
 
 describe("history from Shopify and from matching", () => {
   test("first read, then first match (or no match)", async () => {
-    await upsertVariantRows(local.db, [row(1, "P-001"), row(2, "NOPE")], Date.now(), { actor: "schedule" });
+    await upsertVariantRows(local.db, [row(1, "P-001"), row(2, "NOPE")], Date.now(), { shopId: "1", actor: "schedule" });
     expect(await newLines()).toEqual([
       { kind: "shopify_added", ram_sku: null, variant_id: V(1), actor: "schedule", summary: "First read from Shopify" },
       { kind: "shopify_added", ram_sku: null, variant_id: V(2), actor: "schedule", summary: "First read from Shopify" },
     ]);
-    await relinkAll(local.db, "system");
+    await relinkAll(local.db, "1", "system");
     expect(await newLines()).toEqual([
       { kind: "link_changed", ram_sku: "P-001", variant_id: V(1), actor: "system", summary: "Now linked to P-001 (by MPN)" },
       { kind: "link_changed", ram_sku: null, variant_id: V(2), actor: "system", summary: "No RAM match found" },
@@ -136,23 +138,23 @@ describe("history from Shopify and from matching", () => {
   });
 
   test("reading the same products again, or a stock/price-only change, writes nothing", async () => {
-    await upsertVariantRows(local.db, [row(1, "P-001", { afs: 0, price: "12.49" }), row(2, "NOPE")], Date.now(), { actor: "schedule" });
-    await relinkAll(local.db, "system");
+    await upsertVariantRows(local.db, [row(1, "P-001", { afs: 0, price: "12.49" }), row(2, "NOPE")], Date.now(), { shopId: "1", actor: "schedule" });
+    await relinkAll(local.db, "1", "system");
     expect(await newLines()).toEqual([]);
   });
 
   test("an MPN changed in Shopify: one Shopify line, then one link line", async () => {
-    await upsertVariantRows(local.db, [row(2, "P-002")], Date.now(), { actor: "webhook" });
+    await upsertVariantRows(local.db, [row(2, "P-002")], Date.now(), { shopId: "1", actor: "webhook" });
     expect(await newLines()).toEqual([{ kind: "shopify_changed", ram_sku: null, variant_id: V(2), actor: "webhook", summary: "Changed in Shopify: MPN (NOPE → P-002)" }]);
-    await relinkAll(local.db, "webhook");
+    await relinkAll(local.db, "1", "webhook");
     expect(await newLines()).toEqual([{ kind: "link_changed", ram_sku: "P-002", variant_id: V(2), actor: "webhook", summary: "Now linked to P-002 (by MPN)" }]);
   });
 
   test("deleted in Shopify, then back", async () => {
     const gql: AdminGql = async <T>() => ({ product: null }) as T;
-    expect(await handleProductWebhook(local.db, gql, "PRODUCTS_DELETE", { id: 2 })).toMatchObject({ action: "deleted" });
+    expect(await handleProductWebhook(local.db, gql, "1", "PRODUCTS_DELETE", { id: 2 })).toMatchObject({ action: "deleted" });
     expect(await newLines()).toEqual([{ kind: "shopify_deleted", ram_sku: null, variant_id: V(2), actor: "webhook", summary: "Deleted in Shopify" }]);
-    await upsertVariantRows(local.db, [row(2, "P-002")], Date.now(), { actor: "schedule" });
+    await upsertVariantRows(local.db, [row(2, "P-002")], Date.now(), { shopId: "1", actor: "schedule" });
     expect(await newLines()).toEqual([{ kind: "shopify_back", ram_sku: null, variant_id: V(2), actor: "schedule", summary: "Back in Shopify" }]);
   });
 });
@@ -202,8 +204,8 @@ describe("all-or-nothing", () => {
     const before = await local.db.prepare("SELECT count(*) n FROM manual_links").first<{ n: number }>();
     await expect(
       local.db.batch([
-        local.db.prepare("INSERT INTO manual_links (variant_id, ram_sku, reason, created_by) VALUES (?, 'P-004', 'x', 'staff-1')").bind(V(2)),
-        ...historyStatements(local.db, [{ at: Date.now(), kind: "manual_link", ramSku: "NOT-A-RAM-SKU", variantId: V(2), actor: "staff-1", summary: "x" }]),
+        local.db.prepare("INSERT INTO manual_links (shop_id, variant_id, ram_sku, reason, created_by) VALUES ('1', ?, 'P-004', 'x', 'staff-1')").bind(V(2)),
+        ...historyStatements(local.db, "1", [{ at: Date.now(), kind: "manual_link", ramSku: "NOT-A-RAM-SKU", variantId: V(2), actor: "staff-1", summary: "x" }]),
       ]),
     ).rejects.toThrow(/FOREIGN KEY/);
     expect(await local.db.prepare("SELECT count(*) n FROM manual_links").first<{ n: number }>()).toEqual(before);

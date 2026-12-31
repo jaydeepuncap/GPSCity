@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import type { HonoEnv } from "../env";
-import { getShopify, isAllowedShop } from "../lib/shopify";
+import { getShopify } from "../lib/shopify";
 import { getDb } from "../lib/db";
 import { shops, webhookEvents } from "../lib/schema";
 import { handleWebhook } from "../lib/webhook-handlers";
@@ -53,9 +53,9 @@ export async function readLimited(req: Request, max: number): Promise<string | n
  * 1. Verify the HMAC over the RAW body with the client secret
  *    (https://shopify.dev/docs/apps/build/webhooks/verify-deliveries).
  *    Invalid → 401, nothing else runs. Never skipped.
- * 2. A store other than ALLOWED_SHOP_DOMAIN → acknowledged (200, so Shopify
- *    stops resending) and ignored: nothing is stored or changed. This stops
- *    another store's "erase my data" from touching GPS City's records.
+ * 2. A store that isn't in our database (never installed, or already erased) →
+ *    acknowledged (200, so Shopify stops resending) and ignored: nothing is
+ *    stored or changed. Every other message changes only the store it came from.
  * 3. De-duplicate on X-Shopify-Webhook-Id (and topic + X-Shopify-Event-Id).
  * 4. Run the idempotent handler. On failure the dedupe record is removed and
  *    we answer 500 so Shopify retries the delivery.
@@ -73,18 +73,18 @@ webhookRoutes.post("/", async (c) => {
   }
 
   const { topic, domain, webhookId } = result;
-  if (!isAllowedShop(c.env, domain)) {
-    console.warn("[webhooks] ignored: not the store this app is for", { topic });
-    return c.text("OK", 200);
-  }
   const eventId = c.req.header("X-Shopify-Event-Id") ?? null;
   const db = getDb(c.env);
   const shop = await db.query.shops.findFirst({ where: eq(shops.domain, domain) });
+  if (!shop) {
+    console.warn("[webhooks] ignored: not a store with this app", { topic });
+    return c.text("OK", 200);
+  }
 
   // Same delivery again, or another delivery of the same change → skip.
   const inserted = await db
     .insert(webhookEvents)
-    .values({ id: webhookId, shopId: shop?.id ?? null, topic, eventId, status: "received" })
+    .values({ id: webhookId, shopId: shop.id, topic, eventId, status: "received" })
     .onConflictDoNothing()
     .returning({ id: webhookEvents.id });
   if (!inserted.length) return c.text("OK", 200);
@@ -100,6 +100,7 @@ webhookRoutes.post("/", async (c) => {
       env: c.env,
       payload,
       waitUntil: (p) => c.executionCtx.waitUntil(p),
+      triggeredAt: Date.parse(c.req.header("X-Shopify-Triggered-At") ?? "") || null,
     });
     // SHOP_REDACT deletes the shop and (by cascade) this record; update is then a no-op.
     await db

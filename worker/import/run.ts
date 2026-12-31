@@ -11,8 +11,9 @@ import { readFeed, type FeedHeader } from "./read-feed";
 import { goLive, pruneImports, rejectImport } from "./switch";
 import { IMPORT_LIMITS_KEY, mergeLimits, validateImport, type ImportLimits, type ValidationResult } from "./validate";
 import { getLiveImportId, startImport, type ImportCounts, type StartImportOptions, type WriteSummary } from "./write";
-import { relinkSafely, type MatchingSummary } from "../matching/relink";
+import { relinkStores, type MatchingSummary } from "../matching/relink";
 import { logFailure } from "../lib/log";
+import { APP_WIDE, auditStmt, storeSetting } from "../lib/store";
 
 /** What staff see when an import breaks part-way (the detail is in the server log). */
 export const IMPORT_STOPPED = "The import stopped before finishing. Nothing was changed. Try again, or tell your developer if it happens again.";
@@ -29,19 +30,12 @@ export interface RunResult {
   /** Set when status is "failed" (an error, not a data check) */
   error?: string;
   pruned?: { importsDeleted: number; versionsDeleted: number };
-  /** Product links recomputed after a shopify-feed import went live (null if relinking failed) */
-  matching?: MatchingSummary | null;
+  /** Each store's product links, recomputed after a shopify-feed import went live (null if a store's failed) */
+  matching?: Map<string, MatchingSummary | null>;
 }
 
 export async function getImportLimits(db: D1Database): Promise<ImportLimits> {
-  const row = await db.prepare("SELECT value_json FROM settings WHERE key = ?").bind(IMPORT_LIMITS_KEY).first<{ value_json: string }>();
-  let stored: unknown = null;
-  try {
-    stored = row ? JSON.parse(row.value_json) : null;
-  } catch {
-    stored = null;
-  }
-  return mergeLimits(stored);
+  return mergeLimits(await storeSetting<unknown>(db, APP_WIDE, IMPORT_LIMITS_KEY));
 }
 
 async function liveCounts(db: D1Database, feedType: string): Promise<ImportCounts | null> {
@@ -68,8 +62,11 @@ async function assertNotRunning(db: D1Database, feedType: string): Promise<void>
 export async function runImport(db: D1Database, body: ReadableStream<Uint8Array>, opts: StartImportOptions): Promise<RunResult> {
   await assertNotRunning(db, opts.feedType);
   const limits = await getImportLimits(db);
-  const writer = await startImport(db, opts);
   const actor = opts.startedBy;
+  const by = { actor, shopId: opts.staffOf ?? null };
+  // Written first, so the store's log names its staff member even if the import is cut off (see eraseShop in lib/webhook-handlers.ts).
+  if (opts.staffOf) await auditStmt(db, opts.staffOf, actor, "import.start", null, { feedType: opts.feedType }).run();
+  const writer = await startImport(db, opts);
 
   let badProducts = 0;
   const badExamples: string[] = [];
@@ -104,20 +101,20 @@ export async function runImport(db: D1Database, body: ReadableStream<Uint8Array>
     });
 
     if (!validation.ok) {
-      await rejectImport(db, writer.importId, "rejected", validation.blocking, actor);
+      await rejectImport(db, writer.importId, "rejected", validation.blocking, by);
       return { importId: writer.importId, status: "rejected", header, summary, validation };
     }
 
-    await goLive(db, writer.importId, actor, validation.warnings);
+    await goLive(db, writer.importId, by, validation.warnings);
     const pruned = await pruneImports(db, opts.feedType, limits.keepImports);
-    // New RAM data: recompute the RAM ↔ GPS City links (a failure is logged, never undoes the import).
-    const matching = opts.feedType === "shopify" ? await relinkSafely(db, actor) : undefined;
+    // New RAM data: recompute every store's links (a failure is logged, never undoes the import).
+    const matching = opts.feedType === "shopify" ? await relinkStores(db, by) : undefined;
     return { importId: writer.importId, status: "live", header, summary, validation, pruned, matching };
   } catch (err) {
     // Technical detail to the server log only; the import's record (shown to staff) gets a plain sentence.
     const message = err instanceof Error ? err.message : String(err);
     logFailure("import", err, { importId: writer.importId });
-    await rejectImport(db, writer.importId, "failed", [IMPORT_STOPPED], actor).catch(() => {});
+    await rejectImport(db, writer.importId, "failed", [IMPORT_STOPPED], by).catch(() => {});
     return { importId: writer.importId, status: "failed", header, summary, validation: null, error: message };
   }
 }

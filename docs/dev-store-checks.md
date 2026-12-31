@@ -11,8 +11,7 @@ Tick each box. If something fails, write what you saw (a screenshot helps).
 
 The set-up steps that come before this list are in [`handover-developer.md`](handover-developer.md) (steps 1–8).
 
-- [ ] `ALLOWED_SHOP_DOMAIN` under `[previews.vars]` in `wrangler.toml` set to the dev store's `….myshopify.com` address. If the app says **"This app is only for GPS City's store."**, this is missing or mistyped.
-- [ ] Database changes (migrations 0001–0010) applied to the dev store's database **before** the new code.
+- [ ] Database changes (migrations 0001–0012) applied to the dev store's database **before** the new code.
 - [ ] Branch `claude/nice-johnson-75o1lz` deployed to the dev store (the menu shows **Products** and **RAM updates**, not "Part data" / "Product matching").
 - [ ] A RAM update has run (RAM updates → Run RAM update) and products have been read from Shopify (Products → Read products from Shopify).
 
@@ -20,21 +19,21 @@ The set-up steps that come before this list are in [`handover-developer.md`](han
 
 | # | Do this | You should see | Pass / Fail |
 |---|---|---|---|
-| 1.1 | Open **Products** | Read products from Shopify and Run RAM update at the top right. No grey summary lines above the card (RAM product counts, dates and matching figures are on **Overview**). One card, like the Uncap Quote app's Quotes list: underline tabs (All, Kits, Parts, GPS City only, Link problems, Hidden, each with a grey count; All bold and underlined); a full-width search box with **Filter** and **Export** beside it; a table with one line per product; a thin line, then "1–10 of N" in grey with **‹ Previous** (off) and **Next ›** | |
-| 1.2 | Press **Filter** | A small pop-over with three groups (Type, GPS City, Attention) and counts | |
+| 1.1 | Open **Products** | Read products from Shopify and Run RAM update at the top right. No grey summary lines above the card (RAM product counts, dates and matching figures are on **Overview**). One card, like the Uncap Quote app's Quotes list: underline tabs (All, Kits, Parts, Your store only, Link problems, Hidden, each with a grey count; All bold and underlined); a full-width search box with **Filter** and **Export** beside it; a table with one line per product; a thin line, then "1–10 of N" in grey with **‹ Previous** (off) and **Next ›** | |
+| 1.2 | Press **Filter** | A small pop-over with three groups (Type, In your store, Attention) and counts | |
 | 1.3 | Pick a filter | A removable chip under the search box; the list and counts change | |
-| 1.4 | Open any product | The type (e.g. "Complete kit") as a badge beside the SKU in the title bar. Main column starts with the product card: the RAM product's title in bold, then the SKU as a grey chip and any Corrected / Hidden from Builder / Link problem badges (no picture on this row); then Basic information (5 small bordered tiles, 3 across, each only as tall as its text: Barcode (UPC), In RAM's data, Last RAM update, RAM group, Sold by GPS City; with "From RAM's data. These can't be changed here." in grey under the title), Connects, Mounting, Devices it fits, Vehicles it fits, Kit parts (kits only), (no reason card at the bottom: the reason is asked for in a pop-up when you press Update). Side column: Builder, History. On a phone the side column comes after the main column | |
+| 1.4 | Open any product | The type (e.g. "Complete kit") as a badge beside the SKU in the title bar. Main column starts with the product card: the RAM product's title in bold, then the SKU as a grey chip and any Corrected / Hidden from Builder / Link problem badges (no picture on this row); then Basic information (5 small bordered tiles, 3 across, each only as tall as its text: Barcode (UPC), In RAM's data, Last RAM update, RAM group, Sold in your store; with "From RAM's data. These can't be changed here." in grey under the title), Connects, Mounting, Devices it fits, Vehicles it fits, Kit parts (kits only), (no reason card at the bottom: the reason is asked for in a pop-up when you press Update). Side column: Builder, History. On a phone the side column comes after the main column | |
 | 1.4a | On that product, look at Connects, Mounting and Devices it fits; then make any change | Each field is in its own bordered box (Part types; Ball size with Arm length; Screw-hole patterns; Mounting method with Drilling; Where it mounts; Device type; Devices), never a box inside a box; "Part types", "Screw-hole patterns", "Where it mounts" and "Devices" each have a **+ Add** button at the end of their heading line; each opens a pop-up ("Add a part type", "Add a hole pattern", "Add a place", "Add a device") with **Add** and **Cancel**; after Add the pop-up closes and the new chip shows (saved only with Update); there is no reason card at the bottom of the page (Discard is in the save bar) | |
-| 1.4c | On a linked product, look at the top card, the side column and the parts | The top card has the bold title, SKU chip and badges on the left and **Open in Shopify** (opens the product in Shopify), **Select product** and the red bin icon at the right end (under the title on a phone); under a thin line, "GPS City product" laid out like a line item: its own picture on the left (Shopify's grey placeholder when it has no image), its name, SKU/MPN/barcode and badges beside it, and "Only products from a RAM vendor…" in grey (no "Linked by …" line: how it was linked is in History) (with two or more linked products, each has its own **Open in Shopify** on its line; with none, only **Select product** shows, and "Not sold by GPS City…" under the line). The side column has only Builder and, at the bottom, a **History** card like the Uncap Quote app's Activity: a coloured dot and a grey connecting line per change (purple = staff, blue = RAM update, teal = Shopify, red = removed or deleted, grey = other), the change, then "date · who" in grey; the 5 newest show, with **View 5 more** under them (fewer when fewer are left; gone when all show); Kit parts / "Listed as a part of" are bordered rows with a blue SKU link | |
-| 1.4e | Press **Read products from Shopify** once (after migrations 0008 and 0009), then open a linked product whose Shopify variant has its own picture (e.g. one of several variants with different photos); then, in Shopify, change that variant's picture and open the page again | The GPS City product's picture (under "GPS City product" in the top card) is **that variant's own** picture (the product's main picture only when the variant has none); after the change in Shopify, the new image shows within a minute (product update notification) and **no** new History line is added; a product with no image shows the grey placeholder | |
-| 1.4f | Run **RAM updates → Run RAM update** once (after migration 0010), then open a **Not sold** product from **Products**; then open a product GPS City sells | On the Not sold product's page, RAM's picture is at the left of the top card's title (grey placeholder if RAM has none); the Products table itself shows no pictures; pages of products GPS City sells show **no** RAM picture, only the GPS City product's own. The RAM update adds **no** "Changed in RAM's data" History lines just for pictures | |
-| 1.4d | Click the **GPS City only** tab and open a product | "GPS City only" badge beside the name; a top card like the RAM product page's: the product's own picture (grey placeholder when it has no image), bold title, its SKU as a grey chip, and **Open in Shopify** and **Link to a RAM product** at the right end (under the title on a phone); under a thin line, the grey line "This GPS City product has no RAM match…"; then **Basic information** ("From Shopify. Change these in Shopify." in grey) with tiles SKU, MPN, Barcode, Vendor, Availability, Read from Shopify ("—" when empty); the History card (dots and line, 5 at a time) in the right-hand column. **Link to a RAM product** opens the form in a bordered box inside the top card and reads **Cancel** while it's open | |
+| 1.4c | On a linked product, look at the top card, the side column and the parts | The top card has the bold title, SKU chip and badges on the left and **Open in Shopify** (opens the product in Shopify), **Select product** and the red bin icon at the right end (under the title on a phone); under a thin line, "Store product" laid out like a line item: its own picture on the left (Shopify's grey placeholder when it has no image), its name, SKU/MPN/barcode and badges beside it, and "Only products from a RAM vendor…" in grey (no "Linked by …" line: how it was linked is in History) (with two or more linked products, each has its own **Open in Shopify** on its line; with none, only **Select product** shows, and "Not sold in your store…" under the line). The side column has only Builder and, at the bottom, a **History** card like the Uncap Quote app's Activity: a coloured dot and a grey connecting line per change (purple = staff, blue = RAM update, teal = Shopify, red = removed or deleted, grey = other), the change, then "date · who" in grey; the 5 newest show, with **View 5 more** under them (fewer when fewer are left; gone when all show); Kit parts / "Listed as a part of" are bordered rows with a blue SKU link | |
+| 1.4e | Press **Read products from Shopify** once (after migrations 0008 and 0009), then open a linked product whose Shopify variant has its own picture (e.g. one of several variants with different photos); then, in Shopify, change that variant's picture and open the page again | The store product's picture (under "Store product" in the top card) is **that variant's own** picture (the product's main picture only when the variant has none); after the change in Shopify, the new image shows within a minute (product update notification) and **no** new History line is added; a product with no image shows the grey placeholder | |
+| 1.4f | Run **RAM updates → Run RAM update** once (after migration 0010), then open a **Not sold** product from **Products**; then open a product GPS City sells | On the Not sold product's page, RAM's picture is at the left of the top card's title (grey placeholder if RAM has none); the Products table itself shows no pictures; pages of products GPS City sells show **no** RAM picture, only the store product's own. The RAM update adds **no** "Changed in RAM's data" History lines just for pictures | |
+| 1.4d | Click the **Your store only** tab and open a product | "Your store only" badge beside the name; a top card like the RAM product page's: the product's own picture (grey placeholder when it has no image), bold title, its SKU as a grey chip, and **Open in Shopify** and **Link to a RAM product** at the right end (under the title on a phone); under a thin line, the grey line "This store product has no RAM match…"; then **Basic information** ("From Shopify. Change these in Shopify." in grey) with tiles SKU, MPN, Barcode, Vendor, Availability, Read from Shopify ("—" when empty); the History card (dots and line, 5 at a time) in the right-hand column. **Link to a RAM product** opens the form in a bordered box inside the top card and reads **Cancel** while it's open | |
 | 1.4b | Open a kit with vehicles | "From RAM's data. These can't be changed here." in grey under "Vehicles it fits"; one bordered box per brand, 2 across (1 on a phone) | |
 | 1.5 | Look at a row's icons | Eye (View) and a red hide icon (Hide); a hidden product shows a **Show** button instead. Point at each icon: a small tooltip says "View" / "Hide from the Builder" | |
 | 1.6 | Click the **Kits** tab, then **All** | Kits is bold and underlined, the button reads "Filter (1)", a "Type: Complete kits" chip shows under the search and only kits are listed; All clears it again | |
 | 1.6a | Click an empty part of a row (e.g. its Type or Fits) | The product's page opens. Back, then press a row's red hide icon: only the Hide window opens, not the product's page | |
-| 1.7 | With the mouse, point at a row's dotted-underlined text (description, ball size, place, GPS City SKU) | A tooltip with the full description / hole patterns and mounting / every place / the GPS City product, how it's linked and any link problem. Clicking the text opens the product's page | |
-| 1.7a | Look at the **Product** and **GPS City product** columns | **No pictures** anywhere in the table: the GPS City product shows only its SKU (title and how it's linked in the tooltip), "Not sold" rows only "Not sold", the RAM SKU only the SKU. Pictures are on the product pages | |
+| 1.7 | With the mouse, point at a row's dotted-underlined text (description, ball size, place, store SKU) | A tooltip with the full description / hole patterns and mounting / every place / the store product, how it's linked and any link problem. Clicking the text opens the product's page | |
+| 1.7a | Look at the **Product** and **Store product** columns | **No pictures** anywhere in the table: the store product shows only its SKU (title and how it's linked in the tooltip), "Not sold" rows only "Not sold", the RAM SKU only the SKU. Pictures are on the product pages | |
 | 1.8 | Press **Next**, then **Previous** | "11–20 of N", then "1–10 of N"; Previous is off on the first page and Next is off on the last | |
 | 1.9 | On a phone, open **Products** and tap a row's ball size | The product's page opens (tooltips don't open on touch screens; the page has every detail) | |
 
@@ -46,7 +45,7 @@ The set-up steps that come before this list are in [`handover-developer.md`](han
 | 2.2 | Filter the list, open a product, press **‹ Products** | The list comes back with the same search and filters | |
 | 2.3 | Use the browser's Back button | Same as 2.2 | |
 | 2.4 | Press **Open in Shopify** on a linked product | That product opens in Shopify's own product page | |
-| 2.5 | Open an old bookmark like `/products?filter=gps_only` | Products, filtered to GPS City only | |
+| 2.5 | Open an old bookmark like `/products?filter=gps_only` | Products, filtered to Your store only | |
 
 ## 3. Saving changes (Shopify's save bar)
 
@@ -58,15 +57,15 @@ The set-up steps that come before this list are in [`handover-developer.md`](han
 | 3.4 | Change something, press **Update** (or **Save** in the save bar) | A pop-up "Save changes to *SKU*" opens, with "Changing: …" in grey and the box "Why are you making these changes? (required)"; its **Update** is off until a reason is typed; **Cancel** closes it and nothing is saved | |
 | 3.5 | Write a reason in the pop-up and press its **Update** | The pop-up closes; a green notice at the top "*SKU* updated — N changes added to the history." (close it with ×); the History card shows one line per change. If saving fails, a red "Not saved" message shows inside the pop-up, which stays open with the reason kept | |
 
-## 4. Linking a GPS City product (Shopify's product picker)
+## 4. Linking a store product (Shopify's product picker)
 
 | # | Do this | You should see | Pass / Fail |
 |---|---|---|---|
 | 4.1 | On a RAM product, press **Select product** | Shopify's own product picker opens, showing only RAM-brand products: each product by name with its picture, and its variants listed under it | |
 | 4.1a | Tick **two** variants of one product (or tick a whole product that has several variants) and press **Select** | A red message "Choose one variant only: tick the one variant under its product, then Select."; nothing changes | |
-| 4.2 | Tick **one** variant under its product, press **Select**, then **Update** and write a reason in the pop-up | Before Update: "Will be linked when you update" with "Product title – variant title (SKU …)"; after: the product shows under "GPS City product" (no "Linked chosen by staff" line); takes 2–3 seconds; History shows "Staff linked this product…" | |
+| 4.2 | Tick **one** variant under its product, press **Select**, then **Update** and write a reason in the pop-up | Before Update: "Will be linked when you update" with "Product title – variant title (SKU …)"; after: the product shows under "Store product" (no "Linked chosen by staff" line); takes 2–3 seconds; History shows "Staff linked this product…" | |
 | 4.3 | Pick a product that was never read from Shopify | A plain message asking to read products from Shopify first; nothing saved | |
-| 4.4 | Press the bin icon, then **Update** with a reason | "Not sold by GPS City"; the old product shows under GPS City only | |
+| 4.4 | Press the bin icon, then **Update** with a reason | "Not sold in your store"; the old product shows under Your store only | |
 
 ## 5. Builder switch
 
@@ -80,18 +79,18 @@ The set-up steps that come before this list are in [`handover-developer.md`](han
 
 | # | Do this | You should see | Pass / Fail |
 |---|---|---|---|
-| 6.1 | Filter the list, press **Export** (try Chrome **and** Safari) | A file `gps-city-products-YYYY-MM-DD.csv` downloads; message "Exported N products" | |
+| 6.1 | Filter the list, press **Export** (try Chrome **and** Safari) | A file `ram-products-YYYY-MM-DD.csv` downloads; message "Exported N products" | |
 | 6.2 | Compare | The number of rows in the file = the number of items the list shows | |
 | 6.3 | Open the file in Excel | Symbols such as ® ™ ° " show correctly; 16 columns | |
 
 If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 (a one-time download link) is **OUT OF SCOPE – needs Nil's approval**.
 
-## 7. Only GPS City's store (10.2) and Shopify access renewal (10.3)
+## 7. Each store sees only its own data, and Shopify access renewal (10.3)
 
 | # | Do this | You should see | Pass / Fail |
 |---|---|---|---|
-| 7.1 | Open the app on a **different** test store (if one is available) | "This app is only for GPS City's store." and nothing else | |
+| 7.1 | Install and open the app on a **second** test store (if one is available) | It opens, with none of the first store's products, links, corrections or settings. The first store looks the same as before | |
 | 7.2 | **The next day** (the app's access to Shopify lasts about an hour), open **Settings** | "Store access is working and renews automatically" | |
 | 7.3 | Same day, open **Overview** | Last night's product re-check finished without "Shopify access has expired" | |
 
@@ -99,7 +98,7 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 
 | # | Do this | You should see | Pass / Fail |
 |---|---|---|---|
-| 8.1 | Open **Products** on a normal laptop screen | **No sideways scrollbar** under the table; 8 columns: Product, Type, Connects & mounting, Where it mounts, Fits, GPS City product, Availability, Actions | |
+| 8.1 | Open **Products** on a normal laptop screen | **No sideways scrollbar** under the table; 8 columns: Product, Type, Connects & mounting, Where it mounts, Fits, Store product, Availability, Actions | |
 | 8.2 | Look at a product with a long description | The text wraps onto 2–4 lines under the SKU; places show as chips, one under another when there's no room | |
 | 8.3 | Open **RAM updates**, **Rules and ranking**, **Kit tester** | Their tables use the full width of the page | |
 | 8.3a | **RAM updates** | **Run RAM update** is the blue button at the top right; it opens a "Run RAM update" pop-up (the same one as on Products). Each history row is on one line; "+12 / ~30 / −2" shows "12 added, 30 changed, 2 removed" when you point at it. The eye button (tooltip **View**) opens that import's own page | |
@@ -156,7 +155,7 @@ If **6.1 fails** (nothing downloads inside the admin), note the browser. The fix
 |---|---|---|---|
 | 9.1 | List, filters, paging | About a second or less | |
 | 9.2 | Open a product / save an edit | About a second or less | |
-| 9.3 | Link or unlink a GPS City product | 2–3 seconds (every link is checked again) | |
+| 9.3 | Link or unlink a store product | 2–3 seconds (every link is checked again) | |
 | 9.4 | Export everything | A few seconds | |
 | 9.5 | Question flow: **Publish…** → **Publish** (first check for a new draft) | Up to about half a minute of "Checking every answer…" in the pop-up, then it publishes or lists what to fix | |
 | 9.6 | Question flow: **Publish…** → **Publish** again on the same draft (check reused) | About a second | |
@@ -206,7 +205,7 @@ approved. Changed or replayed requests are covered by the automatic tests
 |---|---|---|---|
 | A.1 | In a private browser window, open `https://<dev store>/apps/ram-builder/v1/ping` | `{"ok":true,"loggedIn":false}` | |
 | A.2 | Log in as a **test** customer on the dev store, open the same address | `{"ok":true,"loggedIn":true}` (no customer number shown) | |
-| A.3 | Open `https://development-gpscity.uncap.workers.dev/proxy/v1/ping` directly | 401: "This request didn't come through GPS City's store." | |
+| A.3 | Open `https://development-gpscity.uncap.workers.dev/proxy/v1/ping` directly | 401: "This request didn't come through the store." | |
 | A.4 | Reload A.1 quickly more than 60 times in a minute | Eventually "Too many requests. Please wait a moment and try again." Note whether it happened per browser or for everyone: ______ (whether Shopify passes on the shopper's address) | |
 | A.5 | Shopify admin → Settings → Apps → the app → **App Proxy URL** → **Customize URL**: change the subpath to `ram-test`, open `/apps/ram-test/v1/ping`, then change it back | Works at the new address | |
 | A.6 | Kit tester → Question by question, answer to the end → **See other options (preview)**: choose a kit and its arm, **Show other options** | A "Preview only" note, then up to 10 arms with "Why it fits" (each join named), or a plain "No other part…" message. Choosing another kit clears the answer | |

@@ -32,6 +32,7 @@ export interface StepKits {
  */
 export async function stepResults(
   db: D1Database,
+  shopId: string | null,
   step: StepResult,
   path: string,
   facts: FactsList,
@@ -46,7 +47,7 @@ export async function stepResults(
   for (const answers of step.builderAnswers) {
     // The questions end with RAM's own kits. One put together from parts could push its
     // near-copy out of the list, and then not be shown itself.
-    const r = await runBuilder(db, answers, "shopper", { ramKitsOnly: true });
+    const r = await runBuilder(db, shopId, answers, "shopper", { ramKitsOnly: true });
     for (const k of r.ranked) if (left.has(k.sku) && !ranked.has(k.sku)) (ranked.set(k.sku, k), foundWith.set(k.sku, answers));
     for (const d of r.duplicates) if (left.has(d.sku) && !duplicates.has(d.sku)) duplicates.set(d.sku, d);
     for (const n of r.notes) notes.add(n);
@@ -225,12 +226,12 @@ function screen(s: QuestionStep | ResultsStep, kits: ShopperKit[], showCounts: b
 }
 
 /** The shopper's answer for one step of the questions. Results only on the device and vehicle paths. */
-export async function toShopperStep(db: D1Database, step: StepResult, facts: FactsList, showCounts: boolean, hideSpecialOrder = false): Promise<ShopperStep> {
+export async function toShopperStep(db: D1Database, shopId: string | null, step: StepResult, facts: FactsList, showCounts: boolean, hideSpecialOrder = false): Promise<ShopperStep> {
   const kitsFor = async (s: QuestionStep | ResultsStep): Promise<ShopperKit[]> => {
     if (s.status !== "results") return [];
-    const top = ((await stepResults(db, s, s.path, facts)).results?.ranked ?? []).slice(0, SHOPPER_MAX_KITS);
+    const top = ((await stepResults(db, shopId, s, s.path, facts)).results?.ranked ?? []).slice(0, SHOPPER_MAX_KITS);
     if (!top.length) return [];
-    const store = await storeProducts(db, top.flatMap((k) => [k.sku, ...k.parts.map((p) => p.sku), ...k.lines.map((l) => l.sku)]));
+    const store = await storeProducts(db, shopId, top.flatMap((k) => [k.sku, ...k.parts.map((p) => p.sku), ...k.lines.map((l) => l.sku)]));
     return top.map((k, i) => toShopperKit(k, i, store, facts.kits.find((one) => one.sku === k.sku), hideSpecialOrder));
   };
   if (step.status === "error") {
@@ -256,6 +257,7 @@ export type OptionsOutcome =
  */
 export async function otherOptionsFor(
   db: D1Database,
+  shopId: string | null,
   step: StepResult,
   facts: FactsList,
   kitSku: string,
@@ -263,11 +265,11 @@ export async function otherOptionsFor(
   audience: Audience,
 ): Promise<OptionsOutcome> {
   if (step.status !== "results" || step.path === "component") return { kind: "not_results" };
-  const { results, foundWith } = await stepResults(db, step, step.path, facts);
+  const { results, foundWith } = await stepResults(db, shopId, step, step.path, facts);
   const offered = (results?.ranked ?? []).slice(0, audience === "shopper" ? SHOPPER_MAX_KITS : undefined);
   const kit = offered.find((k) => k.sku === kitSku);
   if (!kit) return { kind: "kit_not_shown" };
-  const result = await runSwap(db, foundWith.get(kit.sku)!, kit, partSku, audience);
+  const result = await runSwap(db, shopId, foundWith.get(kit.sku)!, kit, partSku, audience);
   return "unavailable" in result ? { kind: "unavailable" } : { kind: "ok", kit, result };
 }
 
@@ -295,6 +297,6 @@ export function toShopperOptions(r: SwapResult): ShopperOptions {
       labels: [...o.labels],
       whyItFits: o.reasons.map((x) => x.text),
     })),
-    message: r.refused ? r.refused.text : r.options.length ? null : `No other part GPS City sells is proven to fit in place of ${r.replaces}.`,
+    message: r.refused ? r.refused.text : r.options.length ? null : `No other part we sell is proven to fit in place of ${r.replaces}.`,
   };
 }

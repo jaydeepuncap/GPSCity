@@ -79,7 +79,7 @@ database, so run `npm run db:migrate:local` again afterwards.
 
 ## Shopify app config
 
-Custom app (single client store, not the App Store). Two Shopify CLI config files:
+Custom app (one or more stores of one organization, not the App Store). Two Shopify CLI config files:
 
 | File                           | Shopify app     | App URL                                        |
 | ------------------------------ | --------------- | ---------------------------------------------- |
@@ -134,13 +134,15 @@ Pattern follows Uncap Quotes (read-only reference), on Shopify API `2026-10`.
   catches real product changes). Addresses are decoded once, so "%" gives "not
   found". A product's variants are read 100 at a time until all are read, and
   removals are marked only after a complete read. The display protection
-  (`frame-ancestors`) names the `ALLOWED_SHOP_DOMAIN` store, never `?shop=`.
-- **One store only (10.2).** `ALLOWED_SHOP_DOMAIN` (wrangler.toml, not a secret)
-  names the one store the app serves: the dev store for the Preview, GPS City's
-  store for production. Sign-in from any other store gets **"This app is only for
-  GPS City's store."** (403) and nothing is stored for it; its webhooks are
-  acknowledged and ignored; the nightly job only uses that store. **Empty = every
-  store is refused**, so set it before testing (`worker/lib/shopify.ts`).
+  (`frame-ancestors`) names the `?shop=` store only when it has the app installed.
+- **Installed stores only.** Several stores of one organization can use the app;
+  each sees and changes only its own data (RAM's catalogue is common to all).
+  **Which stores can install it is decided in Shopify, not here:** the live app
+  must use *custom distribution* (one store, or the stores of one Plus
+  organization). Shoppers' requests and Shopify's notifications from a store
+  without the app are refused or ignored, and nothing is stored for it. The
+  nightly job does every installed store in turn (`worker/nightly.ts`). There is
+  no setting to fill in: `ALLOWED_SHOP_DOMAIN` was removed.
 - **"Erase my data" (`shop/redact`, 48 h after uninstall)** deletes GPS City's
   products, links, hides, pins, product history, the alert email, the status notes
   in Settings, activity-log entries holding the shop's data and leftover webhook
@@ -199,7 +201,7 @@ storage, and point local tests at them by file path.
 One screen, **Products**, replaced "Part data" and "Product matching" (their old
 addresses `/parts` and `/matching` open Products). "Imports" is now **RAM updates**.
 The Products screen has no summary lines above its card: RAM product counts, the
-RAM data date, when GPS City products were read and the matching figures are on
+RAM data date, when store products were read and the matching figures are on
 **Overview** (the list API still returns them).
 
 ```
@@ -215,8 +217,8 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
 ```
 
 - **Matching order:** staff link > MPN (`mm-google-shopping.mpn`) > barcode. GPS City's own SKU is never used.
-- **Filters:** Complete kits / Parts / Sold by GPS City (a live, non-deleted linked
-  variant) / Not sold / GPS City, no RAM match (also a staff link to a SKU RAM has
+- **Filters:** Complete kits / Parts / Sold in your store (a live, non-deleted linked
+  variant) / Not sold / store products with no RAM match (also a staff link to a SKU RAM has
   dropped) / **Link problems** (same MPN or barcode on two products, MPN and barcode
   disagree, a RAM product linked twice, a staff link to a dropped SKU; not "no barcode"
   or "no RAM match") / Corrected by staff / Hidden.
@@ -230,24 +232,24 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   starting with = + - @ get a `'` so spreadsheets never run them as formulas
   (`worker/products/export.ts`).
 - **One Update, one reason (R.1):** field edits, "back to RAM's value", show/hide in
-  the Builder (everywhere) and the GPS City product link, saved in one all-or-nothing
+  the Builder (everywhere) and the store product link, saved in one all-or-nothing
   batch; one history line per change, all with the reason (`worker/products/update.ts`).
-  A picked GPS City product must be known from "Read products from Shopify", not
-  deleted, and from a RAM vendor (Settings). Any other GPS City product linked to that
-  RAM SKU becomes "no RAM match" (shows under GPS City only), so the SKU stays linked once.
+  A picked store product must be known from "Read products from Shopify", not
+  deleted, and from a RAM vendor (Settings). Any other store product linked to that
+  RAM SKU becomes "no RAM match" (shows under Your store only), so the SKU stays linked once.
 - **Hiding (approved option A):** a hidden kit hides only itself. A hidden **part**
   hides every option that uses it: RAM kits that contain it directly or inside a
   smaller kit, and kits the Builder puts together with it (`engine/rank.ts`). Other
   parts that RAM lists as built with it (e.g. RAM-103U for RAM-202U) are **not**
   hidden; the warning names them. Parts can be hidden, not pinned.
 - **List page (R.2):** one card in the Uncap Quote app's list style: underline tabs
-  (All, Kits, Parts, GPS City only, Link problems, Hidden, with counts; each sets the
+  (All, Kits, Parts, Your store only, Link problems, Hidden, with counts; each sets the
   same filters as "Filter"), then search · Filter (the three groups, with counts and
   removable chips; "Filter (N)" when N are chosen) · Export, the table (a click on a
   row opens the product's page: `s-table-row` clickDelegate), and "1–10 of N" with
   ‹ Previous / Next ›. Run RAM update / Read products from Shopify are at the top. Each row is one line (`products/ProductRows.tsx`):
   the longer details (full description, hole patterns and mounting, every place,
-  the GPS City product and any link problem) are in Shopify's tooltips, which open
+  the store product and any link problem) are in Shopify's tooltips, which open
   with a mouse only; each sits on a link to the product's page, so a tap on a phone
   opens the page instead. Problems and hides stay visible as badges in Status.
   The table shows no pictures (approved): they're on the product pages. The list
@@ -257,7 +259,7 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   The address keeps it all (`?q=&type=&gps=&attention=&page=`); old `?filter=`
   links are turned into the new filters.
 - **Product page (R.3):** `/products/ram/<SKU>` (one page per RAM product) and
-  `/products/gps/<variant id>` (a GPS City product with no RAM match, with the
+  `/products/gps/<variant id>` (a store product with no RAM match, with the
   "Link to a RAM product" form). Old `?view=ram:…` / `?view=gps:…` links open them.
   Cards: Basic information, Connects, Mounting, Devices it fits (first the product's
   read-only **Device type**: RAM's own, its holder's for a kit without one, or "Not given";
@@ -265,7 +267,7 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   add by Brand and Model drop-downs from RAM's device list, models show their type, e.g.
   "iPad (10th Gen) — Tablet"; remove with ×; a note when the list is empty), Vehicles it fits (RAM's list,
   read-only: one line per model with its years and a Best fit badge; search
-  understands years), Kit parts, GPS City product (Shopify's product picker in product mode, each product with its variants
+  understands years), Kit parts, store product (Shopify's product picker in product mode, each product with its variants
   under it; exactly one variant is linked, otherwise "Choose one variant only";
   RAM vendors only; or remove the link), Builder (show/hide switch; hiding a part
   warns how many kits it also hides) and History. Layout: the type badge beside the
@@ -273,13 +275,13 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   `product/GpsProductCard.tsx`): the RAM product's bold title, SKU chip and
   badges, with Open in Shopify (one linked product), Select product and the
   remove-link bin at the right end of the top row; under a divider, each linked
-  GPS City product as a line item (`s-thumbnail` with its Shopify image or the
+  store product as a line item (`s-thumbnail` with its Shopify image or the
   placeholder, its details beside it; its own Open in Shopify when several are
   linked); Basic
   information as fact tiles; Builder and History in Shopify's side column
   (`s-page` aside slot). Basic information shows only facts found nowhere else
-  on the page (barcode, in RAM's data since, last RAM update, RAM group, sold by
-  GPS City). In the editing
+  on the page (barcode, in RAM's data since, last RAM update, RAM group, sold in
+  your store). In the editing
   cards, values from RAM that can't be changed (arm length, mounting method, device
   type) are bordered tiles; part types, hole patterns, places and devices are added
   through a pop-up opened by "+ Add" on the field's heading line
@@ -290,10 +292,10 @@ product_history (every change, kept forever: RAM updates, Shopify reads, links, 
   role); History is its own card at the bottom of the side column, like the Uncap
   Quote app's Activity: a coloured dot per change (staff, RAM update, Shopify,
   removed) joined by a grey line, the change, then "date · who"; 5 at a time with
-  "View 5 more". How a GPS City product was linked isn't repeated in the top card
+  "View 5 more". How a store product was linked isn't repeated in the top card
   (it's in History), and "Hidden everywhere: reason (who, when)" is in a tooltip
   on an ⓘ button beside the Builder switch.
-  The GPS-City-only page has the same frame: "GPS City only" beside the heading,
+  The store-only page has the same frame: "Your store only" beside the heading,
   the same top card (its own Shopify picture or the placeholder, bold title, SKU
   chip, Open in Shopify and Link to a RAM product at the right end; under a
   divider the "no RAM match" line and the link form in a bordered box), fact
@@ -369,11 +371,11 @@ which is its fingerprint, so a changed picture creates no new version, isn't
 counted as "changed" and adds no History line; each import keeps its own, so a
 roll back brings back the earlier pictures. The product page shows it in the top
 card's RAM row when GPS City has no product for it; products GPS City has show only
-the GPS City product's picture. The Products table shows no pictures. The
+the store product's picture. The Products table shows no pictures. The
 pictures load in the admin straight from RAM's image server (no copy is kept).
 After deploying, run **RAM updates → Run RAM update** once so products get them.
 
-**Deploy order:** run the database migrations **0001–0010 before** deploying this
+**Deploy order:** run the database migrations **0001–0012 before** deploying this
 code (`npm run db:migrate:development:remote`, then `npm run deploy:development`).
 Migration 0004 moves the old `shopify_products` rows into products + variants and
 backfills history; the code expects the new tables. Migration 0005 adds two empty
@@ -387,16 +389,29 @@ Migration 0008 adds `shopify_products.image_url` and 0009 `shopify_variants.imag
 fails, so apply them before this code. Migration 0010 adds `import_products.image_url`
 (RAM's own pictures); without it the Products list, product pages and the RAM update
 fail, so apply it before this code too.
+Migration 0011 marks every row with the store it belongs to (`shop_id`). Existing
+rows go to the one store in `shops`; it stops, changing nothing, with
+`expected_exactly_one_store` when there are two stores, or store data but no
+store (then install the app on the store first, or recreate a local database).
+Back up the database first (production: note the D1 Time Travel bookmark).
+Migration 0012 lets several stores use the same setting names. On an app that is
+already running: apply 0011 and 0012 together, deploy this code straight after,
+run the UPDATE statements of 0012 once more (rows the older code saved in between
+don't name their store), then press "Read products from Shopify" once. Don't
+change anything in the app in between: the older code can't save settings then,
+nor renew its access to the store ("Installation failed", cart check "try again").
+Locally, restart `npm run dev` after applying them, or the older code keeps running.
+A first release has no older code running, so it needs none of this.
 Every deploy command first runs `scripts/check-deploy-config.mjs`, which refuses
-to release while both Shopify app files share one app ID or a database ID,
-app ID or store address is still a placeholder.
+to release while both Shopify app files share one app ID or a database ID
+or app ID is still a placeholder.
 
 **Testing locally with real files** (never committed; see "Client data" above):
 
 ```bash
 npm run db:migrate:local
 npm run import:file -- /path/to/RAM-Shopify-Feed.json --local
-npm run import:products -- /path/to/GPS-City-products.csv --local
+npm run import:products -- /path/to/GPS-City-products.csv --local   # open the app in your test store once first
 RAM_FEED_FILE=/path/to/RAM-Shopify-Feed.json GPS_PRODUCTS_FILE=/path/to/GPS-City-products.csv npm test
 ```
 
@@ -496,7 +511,7 @@ Shoppers reach the app on GPS City's own site at `/apps/ram-builder/…` (staff
 can rename it in Shopify). Shopify signs each request and forwards it to the
 Worker's `/proxy/…` (`worker/routes/proxy.ts`). Every request is checked first:
 Shopify's signature (`worker/lib/app-proxy.ts`, Shopify's documented steps),
-GPS City's store only, sizes, and speed limits: 60 requests a minute per
+a store that has the app installed, sizes, and speed limits: 60 requests a minute per
 shopper (the address Shopify reports, the last one it writes in
 `X-Forwarded-For`) and per signed request, and 20 checks before add to cart a
 minute per shopper. The

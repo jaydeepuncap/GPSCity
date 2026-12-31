@@ -25,10 +25,42 @@ export function inShopifyAdmin(): boolean {
   return typeof window !== "undefined" && typeof window.shopify?.idToken === "function";
 }
 
+/** The product list's last address (search, filters, page), for "‹ Products". */
+export const LIST_ADDRESS_KEY = "products:list-address";
+const STORE_KEY = "store";
+/** The address left by an earlier page load. One page load only ever shows one store. */
+const addressAtStart = (() => {
+  try {
+    return sessionStorage.getItem(LIST_ADDRESS_KEY);
+  } catch {
+    return null; // private mode
+  }
+})();
+
+/**
+ * This browser tab may show several stores, one after the other. What it
+ * remembers for one store (a search) is forgotten when another store is opened.
+ * The store is the token's "dest" (https://shopify.dev/docs/apps/build/authentication-authorization/session-tokens).
+ * Convenience only: what a store may see is decided on the server.
+ */
+function forgetOtherStore(token: string) {
+  try {
+    const { dest } = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { dest?: unknown };
+    if (typeof dest !== "string" || sessionStorage.getItem(STORE_KEY) === dest) return;
+    // An address saved since this page loaded is this store's own: keep it.
+    if (sessionStorage.getItem(STORE_KEY) !== null && sessionStorage.getItem(LIST_ADDRESS_KEY) === addressAtStart) sessionStorage.removeItem(LIST_ADDRESS_KEY);
+    sessionStorage.setItem(STORE_KEY, dest);
+  } catch {
+    /* private mode, or not a readable token: nothing to forget */
+  }
+}
+
 async function getSessionToken(): Promise<string> {
   if (!inShopifyAdmin()) throw new ApiError("Open this app from the Shopify admin.", 0, "no_app_bridge");
   try {
-    return await window.shopify!.idToken();
+    const token = await window.shopify!.idToken();
+    forgetOtherStore(token);
+    return token;
   } catch (err) {
     console.error("[api] session token failed:", err);
     throw new ApiError(PLAIN_ERRORS.signIn, 0, "session_token");

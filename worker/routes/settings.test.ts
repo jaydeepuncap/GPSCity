@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { HonoEnv } from "../env";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { upsertVariantRows } from "../matching/bulk";
 import { clearEngineCache, runBuilder } from "../builder/engine-data";
@@ -35,10 +35,12 @@ const call = async (method: string, path: string, body?: unknown) => {
 
 beforeAll(async () => {
   local = await openLocalDb();
+  await addStore(local.db);
   clearEngineCache();
   app = new Hono<HonoEnv>();
   app.use("*", async (c, next) => {
     c.set("staffUserId", "staff-42");
+    c.set("shopId", "1");
     await next();
   });
   app.route("/api/settings", settingsRoutes);
@@ -49,6 +51,7 @@ beforeAll(async () => {
       ["gid://shopify/ProductVariant/2", "gid://shopify/Product/2", "h2", "Track", "RAM Mount", "ACTIVE", "G2", null, "KIT-TRACK", null, 1, null, null, null],
     ],
     Date.now(),
+    { shopId: "1", actor: "system" },
   );
   await runImport(local.db, new Response(feed()).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
 }, 60_000);
@@ -81,11 +84,11 @@ describe("Settings routes", () => {
   });
 
   test("the Kit tester follows saved Builder settings (Legacy, what counts as drilling)", async () => {
-    expect((await runBuilder(local.db, ask, "tester")).options.map((o) => o.sku)).toEqual(["KIT-TRACK"]);
+    expect((await runBuilder(local.db, "1", ask, "tester")).options.map((o) => o.sku)).toEqual(["KIT-TRACK"]);
     await call("PUT", "/api/settings", { builder: { hideLegacy: false } });
-    expect((await runBuilder(local.db, ask, "tester")).options.map((o) => o.sku).sort()).toEqual(["KIT-OLD", "KIT-TRACK"]);
+    expect((await runBuilder(local.db, "1", ask, "tester")).options.map((o) => o.sku).sort()).toEqual(["KIT-OLD", "KIT-TRACK"]);
     await call("PUT", "/api/settings", { builder: { drillMethods: ["Drill-Down", "Track"] } });
-    const r = await runBuilder(local.db, ask, "tester");
+    const r = await runBuilder(local.db, "1", ask, "tester");
     expect(r.options.map((o) => o.sku)).toEqual(["KIT-OLD"]);
     expect(r.rejected.find((x) => x.sku === "KIT-TRACK")?.reasons[0].text).toBe("Needs drilling (mounting: Track).");
     await call("PUT", "/api/settings", { builder: { hideLegacy: true, drillMethods: ["Drill-Down"] } });

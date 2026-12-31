@@ -50,7 +50,7 @@ export function Tester() {
             {view === "form" && (
               <s-box padding="base">
                 <s-text color="subdued">
-                  Try any set of shopper answers against today's RAM data and GPS City's products. Assembled kits are shown here even while they're switched off for shoppers.
+                  Try any set of shopper answers against today's RAM data and your store's products. Assembled kits are shown here even while they're switched off for shoppers.
                 </s-text>
               </s-box>
             )}

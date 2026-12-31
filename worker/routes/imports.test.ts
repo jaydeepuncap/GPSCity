@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { HonoEnv } from "../env";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { importRoutes, isAllowedFileKey } from "./imports";
 
 // Route tests on a real local D1 + R2, with MADE-UP feed files. The session
@@ -23,9 +23,11 @@ function feed(n: number): string {
 
 beforeAll(async () => {
   local = await openLocalDb();
+  await addStore(local.db);
   app = new Hono<HonoEnv>();
   app.use("*", async (c, next) => {
     c.set("staffUserId", "staff-42");
+    c.set("shopId", "1");
     await next();
   });
   app.route("/api/imports", importRoutes);

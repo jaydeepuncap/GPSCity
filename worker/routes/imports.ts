@@ -16,7 +16,8 @@ import type { HonoEnv } from "../env";
 import { runImport } from "../import/run";
 import { getLiveImportId } from "../import/write";
 import { rollBack } from "../import/switch";
-import { relinkSafely } from "../matching/relink";
+import { relinkStores } from "../matching/relink";
+import { shopIdOf, shownStaff } from "../lib/store";
 
 export const FEED_TYPES = ["shopify", "sellable", "discontinued"] as const;
 export type FeedType = (typeof FEED_TYPES)[number];
@@ -67,7 +68,7 @@ interface ImportRowDb {
 const COLUMNS = `id, feed_type, source, file_name, file_generated_at, file_bytes, status, products_total, products_added,
   products_changed, products_removed, counts_json, problems_json, warnings_count, started_by, started_at, finished_at`;
 
-function toApi(r: ImportRowDb, liveIds: Set<string>) {
+function toApi(r: ImportRowDb, liveIds: Set<string>, staff: (actor: string) => string) {
   return {
     id: r.id,
     feedType: r.feed_type,
@@ -82,7 +83,7 @@ function toApi(r: ImportRowDb, liveIds: Set<string>) {
     changed: r.products_changed,
     removed: r.products_removed,
     warningsCount: r.warnings_count,
-    startedBy: r.started_by,
+    startedBy: r.started_by && staff(r.started_by),
     startedAt: r.started_at,
     finishedAt: r.finished_at,
   };
@@ -117,6 +118,7 @@ importRoutes.post("/run", async (c) => {
       fileName: fileKey.split("/").pop() ?? null,
       fileBytes: object.size,
       startedBy: c.get("staffUserId") ?? "staff",
+      staffOf: shopIdOf(c),
     });
     return c.json({
       importId: result.importId,
@@ -139,7 +141,8 @@ importRoutes.post("/run", async (c) => {
 importRoutes.get("/", async (c) => {
   const rows = await c.env.DB.prepare(`SELECT ${COLUMNS} FROM feed_imports ORDER BY started_at DESC, rowid DESC LIMIT 20`).all<ImportRowDb>();
   const live = await liveIdSet(c.env.DB);
-  return c.json({ imports: rows.results.map((r) => toApi(r, live)) });
+  const staff = await shownStaff(c.env.DB, shopIdOf(c), rows.results.map((r) => r.started_by));
+  return c.json({ imports: rows.results.map((r) => toApi(r, live, staff)) });
 });
 
 // Files uploaded to RAM feed storage (newest first), so staff can pick one for
@@ -169,9 +172,10 @@ importRoutes.get("/:id", async (c) => {
     .bind(id)
     .first<{ details_json: string | null }>();
   const live = await liveIdSet(c.env.DB);
+  const staff = await shownStaff(c.env.DB, shopIdOf(c), [row.started_by]);
   return c.json({
     import: {
-      ...toApi(row, live),
+      ...toApi(row, live, staff),
       counts: parseJson<Record<string, number> | null>(row.counts_json, null),
       problems: parseJson<string[]>(row.problems_json, []),
       warnings: parseJson<{ warnings?: string[] }>(audit?.details_json, {}).warnings ?? [],
@@ -230,18 +234,18 @@ importRoutes.get("/:id/changes", async (c) => {
 });
 
 // Roll back: make an earlier live import live again (one all-or-nothing step,
-// audited). Staff corrections are untouched. Links are recalculated afterwards.
+// audited). Staff corrections are untouched. Every store's links are recalculated afterwards.
 importRoutes.post("/:id/rollback", async (c) => {
   const id = c.req.param("id");
   if (!IMPORT_ID.test(id)) return c.json({ error: "not_found" }, 404);
   try {
-    await rollBack(c.env.DB, id, c.get("staffUserId") ?? "staff");
+    await rollBack(c.env.DB, id, { actor: c.get("staffUserId") ?? "staff", shopId: shopIdOf(c) });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (/not found/.test(message)) return c.json({ error: "not_found", message: "That import doesn't exist (it may have been tidied away)." }, 404);
     if (/only an earlier live import/.test(message)) return c.json({ error: "bad_request", message: "Only an import that was live before can be restored." }, 400);
     throw err;
   }
-  const matching = await relinkSafely(c.env.DB, c.get("staffUserId") ?? "staff");
+  const matching = (await relinkStores(c.env.DB, { actor: c.get("staffUserId") ?? "staff", shopId: shopIdOf(c) })).get(shopIdOf(c)) ?? null;
   return c.json({ liveImportId: id, matching });
 });

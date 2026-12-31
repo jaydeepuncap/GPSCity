@@ -2,7 +2,7 @@
 // the matching part). Client files never go in this repo, so in CI these skip.
 import { existsSync, readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { upsertVariantRows } from "../matching/bulk";
 import { gpsVariantsFromCsv } from "../matching/gps-csv";
@@ -25,6 +25,7 @@ describe.skipIf(!ramFile || !existsSync(ramFile))("product history on the real R
 
   beforeAll(async () => {
     local = await openLocalDb();
+    await addStore(local.db);
     feed = JSON.parse(readFileSync(ramFile!, "utf8"));
   }, 60_000);
   afterAll(async () => {
@@ -56,16 +57,16 @@ describe.skipIf(!ramFile || !existsSync(ramFile))("product history on the real R
     expect(await count("kind = 'ram_changed'")).toBe(1 + realExpected("feed.products"));
   }, 300_000);
 
-  test.skipIf(!gpsFile || !existsSync(gpsFile))("GPS City's products: one first-read and one match line each; matching again writes none", async () => {
+  test.skipIf(!gpsFile || !existsSync(gpsFile))("Your store's products: one first-read and one match line each; matching again writes none", async () => {
     const variants = gpsVariantsFromCsv(readFileSync(gpsFile!, "utf8"));
     const rows = variants.map((v) => [`csv:${v.variantId}`, `csv:${v.productId}`, v.handle, v.title, v.vendor, v.status, v.sku, v.barcode, v.mpn, v.availability, null, null, null, null]);
-    await upsertVariantRows(local.db, rows, Date.now(), { actor: "cli:local" });
+    await upsertVariantRows(local.db, rows, Date.now(), { shopId: "1", actor: "cli:local" });
     expect(await count("kind = 'shopify_added'")).toBe(rows.length);
-    const s = await relinkAll(local.db, "cli:local");
+    const s = await relinkAll(local.db, "1", "cli:local");
     expect(await count("kind = 'link_changed'")).toBe(s.gpsRamProducts);
     expect(await count("kind = 'link_changed' AND summary = 'No RAM match found'")).toBe(s.unmatched);
     const before = await count();
-    await relinkAll(local.db, "cli:local");
+    await relinkAll(local.db, "1", "cli:local");
     expect(await count()).toBe(before);
   }, 300_000);
 });

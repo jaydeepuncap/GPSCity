@@ -6,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Env, HonoEnv } from "../env";
 import worker from "../index";
 import { API_MAX_BYTES, apiBodyLimit, embeddedFrameAncestors, safeLogger } from "../lib/http";
-import { allowedShopDomain } from "../lib/shopify";
 import type { AdminGql } from "../matching/bulk";
 import { handleProductWebhook } from "../matching/product-webhooks";
 import { EDIT_LIMITS } from "../products/corrections";
@@ -25,6 +24,7 @@ const admin = new Hono<HonoEnv>();
 admin.use("/api/*", apiBodyLimit);
 admin.use("*", async (c, next) => {
   c.set("staffUserId", "staff-42");
+  c.set("shopId", "1");
   await next();
 });
 admin.route("/api/products", productRoutes);
@@ -34,7 +34,7 @@ const call = (path: string, init: RequestInit = {}) => admin.request(path, init,
 const post = (path: string, body: unknown) => call(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 /** The whole Worker as deployed (real middleware order). */
-const env = () => ({ DB: f.local.db, ALLOWED_SHOP_DOMAIN: GPS, SHOPIFY_API_KEY: "k", SHOPIFY_API_SECRET: "s", SHOPIFY_APP_URL: "https://app.example.test", SHOPIFY_SCOPES: "read_products", SHOPIFY_API_VERSION: "2026-10" }) as unknown as Env;
+const env = () => ({ DB: f.local.db, SHOPIFY_API_KEY: "k", SHOPIFY_API_SECRET: "s", SHOPIFY_APP_URL: "https://app.example.test", SHOPIFY_SCOPES: "read_products", SHOPIFY_API_VERSION: "2026-10" }) as unknown as Env;
 const devices = (n: number) => Array.from({ length: n }, (_, i) => ({ make: "Acme", model: `Tab ${i}`, types: ["Tablet"] }));
 
 beforeAll(async () => {
@@ -137,12 +137,17 @@ describe("N2: '%' in an address", () => {
 });
 
 describe("N3: display protection", () => {
-  test("always names the store from the setting, whatever ?shop= says", async () => {
-    expect(embeddedFrameAncestors(allowedShopDomain({ ALLOWED_SHOP_DOMAIN: GPS }))).toBe(`frame-ancestors https://${GPS} https://admin.shopify.com;`);
-    expect(embeddedFrameAncestors(allowedShopDomain({ ALLOWED_SHOP_DOMAIN: "" }))).toBe("frame-ancestors https://admin.shopify.com;");
+  test("names the store in ?shop= only when it has the app installed; otherwise Shopify's admin alone", async () => {
+    await f.local.db.prepare("UPDATE shops SET domain = ? WHERE id = '1'").bind(GPS).run();
+    expect(embeddedFrameAncestors(GPS)).toBe(`frame-ancestors https://${GPS} https://admin.shopify.com;`);
+    expect(embeddedFrameAncestors(null)).toBe("frame-ancestors https://admin.shopify.com;");
     const assets = { fetch: async () => new Response("<html><head></head></html>", { headers: { "Content-Type": "text/html" } }) };
-    const r = await worker.fetch(new Request("https://app.example.test/products?shop=evil-store.myshopify.com"), { ...env(), ASSETS: assets } as unknown as Env, fakeCtx);
-    expect(r.headers.get("Content-Security-Policy")).toBe(`frame-ancestors https://${GPS} https://admin.shopify.com;`);
+    const page = async (query: string) =>
+      (await worker.fetch(new Request(`https://app.example.test/products${query}`), { ...env(), ASSETS: assets } as unknown as Env, fakeCtx)).headers.get("Content-Security-Policy");
+    expect(await page(`?shop=${GPS}`)).toBe(`frame-ancestors https://${GPS} https://admin.shopify.com;`);
+    for (const q of ["", "?shop=evil-store.myshopify.com", "?shop=evil.example.com", "?shop=*.myshopify.com", `?shop=${GPS}%20https://evil.example.com`]) {
+      expect([q, await page(q)]).toEqual([q, "frame-ancestors https://admin.shopify.com;"]);
+    }
   });
 });
 
@@ -179,19 +184,19 @@ describe("N1: products with over 100 variants", () => {
 
   test("all 250 variants are read (3 pages) and kept", async () => {
     const s = shopify(250);
-    expect((await handleProductWebhook(f.local.db, s.gql, "PRODUCTS_UPDATE", body)).action).toBe("saved");
+    expect((await handleProductWebhook(f.local.db, s.gql, "1", "PRODUCTS_UPDATE", body)).action).toBe("saved");
     expect(s.calls).toEqual([null, "100", "200"]);
     expect(await live()).toBe(250);
   });
 
   test("if reading stops halfway, nothing is written and nothing is marked removed", async () => {
     const s = shopify(250, 2);
-    await expect(handleProductWebhook(f.local.db, s.gql, "PRODUCTS_UPDATE", body)).rejects.toThrow("Shopify is busy");
+    await expect(handleProductWebhook(f.local.db, s.gql, "1", "PRODUCTS_UPDATE", body)).rejects.toThrow("Shopify is busy");
     expect(await live()).toBe(250);
   });
 
   test("a variant really removed in Shopify is marked removed after a complete read", async () => {
-    await handleProductWebhook(f.local.db, shopify(249).gql, "PRODUCTS_UPDATE", body);
+    await handleProductWebhook(f.local.db, shopify(249).gql, "1", "PRODUCTS_UPDATE", body);
     expect(await live()).toBe(249);
   });
 });

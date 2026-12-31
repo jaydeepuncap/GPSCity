@@ -1,6 +1,6 @@
 # RAM Mount Builder on the store: notes for staff
 
-For GPS City staff who look after the store. No code needed. The Builder is two
+For staff who look after a store with the app. No code needed. The Builder is two
 app blocks you add in the theme editor, like any other section:
 
 - **Mount Builder**: the Builder itself. Shoppers answer a few questions, or type a
@@ -15,7 +15,7 @@ Always try a change on an **unpublished copy** of the theme first.
 | To change | Go to |
 |---|---|
 | Start screen: headings, the two cards' text and pictures, part-number box | Theme editor → **Mount Builder** block → Start screen, Part-number box |
-| Phone number and help lines | The same block → **Help**. `[phone]` in a line becomes the phone link |
+| Phone number and help lines | The same block → **Help**. `[phone]` in a line becomes the phone link. Each store enters its own number; without one, no phone number or help line is shown |
 | The line under each part of a kit; the Contact us page | The same block → **Results screen** |
 | Words in the pop-ups (Restart, unticking a part, no drilling) | The same block → **Pop-ups and notes** |
 | The questions: wording, order, answer names, which answers are hidden | RAM Builder app → **Question flow** (then publish the changes) |
@@ -45,7 +45,7 @@ Good to know:
 ## Adding the blocks to a theme
 
 1. Online Store → Themes → the unpublished copy → **Customize**.
-2. Open the page with the Builder (on the test store: "Build a mount", template
+2. Open the page made for the Builder (on the test store: "Build a mount", template
    `mount-builder`).
 3. **Add section** → **Apps** → **Mount Builder**. Turn **Make section full width** off
    and save.
@@ -56,12 +56,33 @@ Good to know:
 
 To take a block off, remove its section. Nothing is left behind in the theme.
 
+## A new store: first set-up
+
+Each store does this once. The app's **Overview** shows the same steps in "Set up this
+store" for the first 14 days, and for as long as no product is matched.
+
+1. **Settings** → "RAM vendor name(s) in Shopify": the vendor name must be exactly what
+   the store's RAM products have in Shopify.
+2. **Overview** → **Read products from Shopify**. It takes a few minutes and changes
+   nothing in Shopify. After that the app keeps itself up to date.
+3. **Kit tester**: try a few devices and vehicles. The questions, the ranking and the
+   settings start with the standard ones; what you change is for this store only.
+4. Create a page for the Builder: Online Store → Pages → Add page. With the address
+   `build-a-mount`, the homepage buttons find it by themselves.
+5. Add the blocks to an unpublished copy of the theme (above): open that page in the theme
+   editor first, because Mount Builder is only offered on pages. A page template of its own
+   keeps it off your other pages. Enter the store's
+   **phone number** under **Help**.
+
+RAM's own data is shared: a RAM update, and the import limits in Settings, count for
+every store.
+
 ## When a shopper reports a problem
 
 | They see | It means | Do this |
 |---|---|---|
 | "Out of stock" and the button is off | At least one ticked part is sold out in Shopify | Check that part's stock. The Builder names it |
-| "… Please call us" | GPS City doesn't sell the part online, or it is hidden or discontinued | Sell or link the product in the app (Products), if it should be sold |
+| "… Please contact us" | The store doesn't sell the part online, or it is hidden or discontinued | Sell or link the product in the app (Products), if it should be sold |
 | A message with the phone number and **Try again** | The app or Shopify didn't answer | Try it yourself. If it stays, tell the developer |
 | "The kit in that link isn't one of the best options now" | An old link; the best kits have changed | Nothing: the current kits are shown below it |
 | "We couldn't use the choice in that link" | The link names a device or answer that no longer exists | Correct the link, if it is ours |

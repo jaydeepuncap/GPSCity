@@ -6,7 +6,7 @@ import { Hono } from "hono";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import type { HonoEnv } from "../env";
 import { runImport } from "../import/run";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { productRoutes } from "./products";
 
 const mf = (key: string, value: unknown) => ({ namespace: "ss_context", key, value });
@@ -39,7 +39,9 @@ const listPlaces = async (sku: string) => names((await get(`/api/products?search
 
 beforeAll(async () => {
   local = await openLocalDb();
+  await addStore(local.db);
   app = new Hono<HonoEnv>();
+  app.use("*", (c, next) => (c.set("shopId", "1"), next())); // the store signed in
   app.route("/api/products", productRoutes);
   const feed = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: products.length }, products });
   expect((await runImport(local.db, new Response(feed).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "schedule" })).status).toBe("live");
@@ -64,7 +66,7 @@ test("a kit with its own places keeps them", async () => {
 
 test("a staff correction on the part deep inside shows through on both screens", async () => {
   await local.db
-    .prepare("INSERT INTO corrections (id, sku, field, value_json, reason, created_by, created_at) VALUES ('c-1', 'BASE-1', 'locations', ?, 'made-up', 'test', 1)")
+    .prepare("INSERT INTO corrections (shop_id, id, sku, field, value_json, reason, created_by, created_at) VALUES ('1', 'c-1', 'BASE-1', 'locations', ?, 'made-up', 'test', 1)")
     .bind(JSON.stringify([{ area: "Boat", spot: "Console" }]))
     .run();
   expect(await pagePlaces("KIT-OUTER")).toEqual({ places: ["Boat > Console"], source: "inherited" });

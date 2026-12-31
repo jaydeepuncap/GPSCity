@@ -23,7 +23,7 @@ import Modal from "../components/ui/modal";
 import { useParams } from "react-router";
 import { TextField } from "../components/TextField";
 import { ErrorState, Loading, OutsideAdmin } from "../components/states";
-import { apiSend, showSaveBar } from "../lib/api";
+import { apiSend, LIST_ADDRESS_KEY, showSaveBar } from "../lib/api";
 import { hideModal, showModal } from "../lib/modal";
 import { useApi } from "../lib/useApi";
 import { roleText } from "./parts/types";
@@ -37,7 +37,6 @@ import type { RamProductDetail } from "./products/types";
 
 const SAVE_BAR_ID = "product-save-bar";
 /** The list's address (search, filters, page), kept by the Products list for "‹ Products". */
-export const LIST_ADDRESS_KEY = "products:list-address";
 
 export const listAddress = () => {
   try {

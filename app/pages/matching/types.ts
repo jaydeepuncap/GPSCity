@@ -46,10 +46,10 @@ export const METHOD_LABEL: Record<string, string> = { manual: "Staff link", mpn:
 export const PROBLEM_LABEL: Record<string, string> = {
   no_match: "No RAM product has this MPN or barcode",
   no_barcode: "No barcode",
-  duplicate_mpn: "Another GPS City product has the same MPN",
-  duplicate_barcode: "Another GPS City product has the same barcode",
+  duplicate_mpn: "Another product in your store has the same MPN",
+  duplicate_barcode: "Another product in your store has the same barcode",
   mpn_barcode_conflict: "MPN and barcode point to different RAM products (MPN used)",
-  ram_sku_linked_twice: "This RAM product is linked to two GPS City products: choose one",
+  ram_sku_linked_twice: "This RAM product is linked to two products in your store: choose one",
   manual_sku_not_in_feed: "Linked by staff to a SKU that's no longer in RAM's data",
 };
 

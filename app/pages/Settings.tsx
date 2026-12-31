@@ -199,13 +199,13 @@ export function Settings() {
                 onChange={(v) => set("assembledKits", v === "off" || v === "live" ? v : "tester_only")}
                 options={[
                   { value: "off", label: "Off" },
-                  { value: "tester_only", label: "Kit tester only (until GPS City approves the connection rules)" },
+                  { value: "tester_only", label: "Kit tester only (until the connection rules are approved)" },
                   { value: "live", label: "Also shown to shoppers" },
                 ]}
               />
               {builder.assembledKits === "live" && (
                 <s-banner tone="warning">
-                  <s-paragraph>Only show assembled kits to shoppers after GPS City's product team has approved the connection rules.</s-paragraph>
+                  <s-paragraph>Only show assembled kits to shoppers after your product team has approved the connection rules.</s-paragraph>
                 </s-banner>
               )}
             </s-stack>
@@ -246,7 +246,7 @@ export function Settings() {
                 <s-text color="subdued">
                   {d.ramApiKeySet
                     ? "The key is stored as a Cloudflare secret. It's never shown here. Test key asks RAM once whether it accepts it (RAM allows 10 requests a minute, shared with the nightly import)."
-                    : "When GPS City shares RAM's API key, a developer stores it as a Cloudflare secret. It's never typed into this screen, shown, or saved in the app's database."}
+                    : "Once RAM has given an API key, a developer stores it as a Cloudflare secret. It's never typed into this screen, shown, or saved in the app's database."}
                 </s-text>
               );
               return d.ramApiKeySet ? (

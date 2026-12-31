@@ -33,10 +33,10 @@ describe("export", () => {
     const r = await f.get("/api/products/export");
     expect(r.status).toBe(200);
     expect(r.headers.get("content-type")).toBe("text/csv; charset=utf-8");
-    expect(r.headers.get("content-disposition")).toMatch(/^attachment; filename="gps-city-products-\d{4}-\d{2}-\d{2}\.csv"$/);
+    expect(r.headers.get("content-disposition")).toMatch(/^attachment; filename="ram-products-\d{4}-\d{2}-\d{2}\.csv"$/);
     expect(r.headers.get("x-row-count")).toBe("70");
     // The UTF-8 mark is in the file (reading the reply as text drops it, so check the file itself).
-    expect((await exportProducts(f.local.db, {})).csv.startsWith("\uFEFF")).toBe(true);
+    expect((await exportProducts(f.local.db, "1", {})).csv.startsWith("\uFEFF")).toBe(true);
     const ls = lines(r.text);
     expect(ls[0]).toBe(EXPORT_COLUMNS.map((c) => `"${c}"`).join(","));
     expect(ls).toHaveLength(71); // 70 products: more than one 50-row page
@@ -53,16 +53,16 @@ describe("export", () => {
     expect(csvSkus).toEqual(["ARM-1", "BASE-1", "KIT-1"]);
   });
 
-  test("a product line has the values in use, the GPS City product and the flags", async () => {
-    await f.local.db.prepare("INSERT INTO corrections (id, sku, field, value_json, reason, created_by) VALUES ('c1', 'ARM-1', 'ballSize', '\"C\"', 'test', 'staff-1')").run();
-    await f.local.db.prepare("INSERT INTO pins_hides (id, kit_sku, action, reason, created_by) VALUES ('h1', 'ARM-1', 'hide', 'x', 'staff-1')").run();
+  test("a product line has the values in use, the store product and the flags", async () => {
+    await f.local.db.prepare("INSERT INTO corrections (shop_id, id, sku, field, value_json, reason, created_by) VALUES ('1', 'c1', 'ARM-1', 'ballSize', '\"C\"', 'test', 'staff-1')").run();
+    await f.local.db.prepare("INSERT INTO pins_hides (shop_id, id, kit_sku, action, reason, created_by) VALUES ('1', 'h1', 'ARM-1', 'hide', 'x', 'staff-1')").run();
     const ls = lines((await f.get("/api/products/export?search=GC-")).text);
     const kit = ls.find((l) => l.startsWith('"KIT-1"'));
     expect(kit).toBe('"KIT-1","Phone suction kit","Complete kit","","","Suction Cup","No","Car & Truck > Windshield","1","RAM suction kit","GC-100","By MPN","Sold","","",""');
     const arm = ls.find((l) => l.startsWith('"ARM-1"'));
     expect(arm).toBe('"ARM-1","Socket arm","Arm","C ball","","","Unknown","","0","RAM socket arm","GC-200","By MPN","Special order","","Yes","Everywhere"');
     const gpsOnly = ls.find((l) => l.includes("GC-300"));
-    expect(gpsOnly).toBe('"","Old swing arm","GPS City only","","","","","","","Old swing arm","GC-300","","No RAM match","","",""');
+    expect(gpsOnly).toBe('"","Old swing arm","Your store only","","","","","","","Old swing arm","GC-300","","No RAM match","","",""');
     await f.local.db.prepare("DELETE FROM corrections WHERE id = 'c1'").run();
     await f.local.db.prepare("DELETE FROM pins_hides WHERE id = 'h1'").run();
   });

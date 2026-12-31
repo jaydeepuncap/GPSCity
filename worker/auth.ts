@@ -59,19 +59,24 @@ export async function ensureInstalled(env: Env, shopDomain: string, sessionToken
   // If that renewal finishes meanwhile, use its token. If the marker stays
   // taken (a renewal hung), go ahead: staff mustn't be locked out.
   const shopify = getShopify(env);
-  type Got = { row: ShopRow } | { session: Awaited<ReturnType<typeof acquireExpiringOfflineToken>> };
-  const exchange = async (): Promise<Got> => {
+  // The row is saved before the marker is given back: the first open of a new
+  // store sends two requests at once, and the second must find the first's token.
+  const connect = async (): Promise<ShopRow> => {
     const latest = await db.query.shops.findFirst({ where: eq(shops.domain, shopDomain) });
-    if (latest && ready(latest)) return { row: latest };
-    return { session: await acquireExpiringOfflineToken(shopify, shopDomain, sessionToken) };
+    if (latest && ready(latest)) return latest;
+    return saveStore(env, shopDomain, await acquireExpiringOfflineToken(shopify, shopDomain, sessionToken), latest);
   };
-  const locked = await withTokenLock<Got>(env, shopDomain, exchange, async () => {
+  const locked = await withTokenLock<ShopRow>(env, shopDomain, connect, async () => {
     const latest = await db.query.shops.findFirst({ where: eq(shops.domain, shopDomain) });
-    return latest && ready(latest) ? { done: { row: latest } } : null;
+    return latest && ready(latest) ? { done: latest } : null;
   }, deps);
-  const got = "timedOut" in locked ? await exchange() : locked.result;
-  if ("row" in got) return got.row;
-  const session = got.session;
+  return "timedOut" in locked ? connect() : locked.result;
+}
+
+/** Save a new token set: on the store's row, or as a new store with its profile from Shopify. */
+async function saveStore(env: Env, shopDomain: string, session: Awaited<ReturnType<typeof acquireExpiringOfflineToken>>, existing: ShopRow | undefined): Promise<ShopRow> {
+  const db = getDb(env);
+  const shopify = getShopify(env);
   const tokens = await tokenFields(env, session); // encrypted
   const now = new Date();
 

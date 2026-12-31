@@ -1,9 +1,16 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import type { Env } from "./env";
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import type { Env, HonoEnv } from "./env";
 import { openLocalDb, type LocalDb } from "./test-support/local-db";
 import type { AdminGql } from "./matching/bulk";
 import { getLiveImportId } from "./import/write";
-import { isNightlyHour, NIGHTLY_LAST_KEY, runNightly } from "./nightly";
+import { installedStores, isNightlyHour, NIGHTLY_LAST_KEY, runNightly as runNight, type NightlyDeps } from "./nightly";
+
+/** Most tests here have at most one store: its result. */
+const runNightly = async (env: Env, d: NightlyDeps) => {
+  const all = await runNight(env, d);
+  expect(all).toHaveLength(1);
+  return all[0];
+};
 
 // Local D1 + R2, a SIMULATED RAM API and a simulated Shopify. Fake key.
 const KEY = "fake-ram-key-for-tests";
@@ -34,8 +41,7 @@ let local: LocalDb;
 let env: Env;
 beforeAll(async () => {
   local = await openLocalDb();
-  // 10.2: the app only serves the store in ALLOWED_SHOP_DOMAIN (the made-up dev store below).
-  env = { DB: local.db, RAM_FEEDS: local.feeds, RAM_API_KEY: KEY, ALLOWED_SHOP_DOMAIN: "gpscity-dev.myshopify.com" } as unknown as Env;
+  env = { DB: local.db, RAM_FEEDS: local.feeds, RAM_API_KEY: KEY } as unknown as Env;
 }, 60_000);
 afterAll(async () => {
   await local?.close();
@@ -125,7 +131,7 @@ describe("nightly job (simulated RAM and Shopify)", () => {
     expect(first.products).toEqual({ status: "started", message: "A product re-check from Shopify was started." });
     const second = await runNightly(env, deps(ram.fetchFn));
     expect(second.products).toEqual({ status: "checked", message: "A product read from Shopify is still running." });
-    const saved = await local.db.prepare("SELECT value_json FROM settings WHERE key = ?").bind(NIGHTLY_LAST_KEY).first<{ value_json: string }>();
+    const saved = await local.db.prepare("SELECT value_json FROM settings WHERE shop_id = '1' AND key = ?").bind(NIGHTLY_LAST_KEY).first<{ value_json: string }>();
     expect(JSON.parse(saved!.value_json).products.status).toBe("checked");
     expect(await local.db.prepare("SELECT count(*) n FROM audit_log WHERE action = 'nightly.run'").first()).toEqual({ n: 9 }); // 9 runs in this file
   });
@@ -136,7 +142,8 @@ describe("Overview shows last night's result", () => {
     const { Hono } = await import("hono");
     const { overviewRoutes } = await import("./routes/overview");
     await runNightly(env, deps(fakeRam({ name: "x", body: "", status: 401 }).fetchFn));
-    const app = new Hono();
+    const app = new Hono<HonoEnv>();
+    app.use("*", async (c, next) => (c.set("shopId", "1"), next()));
     app.route("/api/overview", overviewRoutes as never);
     const r = (await (await app.request("/api/overview", {}, env)).json()) as { attention: Array<{ level: string; text: string }>; nightly: { ram: { status: string } } };
     expect(r.nightly.ram.status).toBe("error");
@@ -148,11 +155,87 @@ describe("Overview shows last night's result", () => {
   });
 });
 
-describe("10.2: only GPS City's store", () => {
-  test("another installed store is never used for the product re-check", async () => {
-    const r = await runNightly({ ...env, ALLOWED_SHOP_DOMAIN: "other-store.myshopify.com" } as Env, deps(fakeRam({ name: "x", body: "", status: 304 }).fetchFn));
-    expect(r.products.status).toBe("no_shop");
-    const empty = await runNightly({ ...env, ALLOWED_SHOP_DOMAIN: "" } as Env, deps(fakeRam({ name: "x", body: "", status: 304 }).fetchFn));
-    expect(empty.products.status).toBe("no_shop");
+describe("several stores", () => {
+  const night = async (id: string) =>
+    JSON.parse((await local.db.prepare("SELECT value_json FROM settings WHERE shop_id = ? AND key = ?").bind(id, NIGHTLY_LAST_KEY).first<{ value_json: string }>())!.value_json).products;
+  const info = () => fakeRam({ name: "RAM-Shopify-Feed_1.json", body: feed(30) });
+  beforeAll(async () => {
+    for (const id of ["2", "3"]) await local.db.prepare("INSERT INTO shops (id, domain, access_token) VALUES (?, ?, 'v1:test')").bind(id, `store-${id}.myshopify.com`).run();
+  });
+  beforeEach(async () => {
+    await local.db.prepare("DELETE FROM product_syncs").run();
+    await local.db.prepare("DELETE FROM settings WHERE key = ?").bind(NIGHTLY_LAST_KEY).run();
+  });
+
+  test("one RAM update for all of them; a store that breaks is told so, and the others still get their turn", async () => {
+    const ram = info();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await runNight(env, {
+      ...deps(ram.fetchFn),
+      gqlFor: (s) => (s.id === "2" ? ((async () => { throw new Error("made-up Shopify failure"); }) as AdminGql) : fakeShopify),
+    });
+    log.mockRestore();
+    expect(ram.seen).toHaveLength(1);
+    expect(r.map((x) => x.products.status)).toEqual(["started", "error", "started"]);
+    expect([(await night("1")).status, (await night("2")).status, (await night("3")).status]).toEqual(["started", "error", "started"]);
+    expect(await local.db.prepare("SELECT count(DISTINCT shop_id) n FROM audit_log WHERE action = 'nightly.run' AND shop_id IN ('1', '2', '3')").first()).toEqual({ n: 3 });
+  });
+
+  test("a night cut off during one store: it says so, and the stores that were skipped go first next time", async () => {
+    const order = await installedStores(env);
+    let begun = () => {};
+    const started = new Promise<void>((r) => (begun = r));
+    // This store's Shopify call never answers: the night ends there, as when Cloudflare stops it.
+    void runNight(env, { ...deps(info().fetchFn), gqlFor: () => (() => (begun(), new Promise(() => {}))) as AdminGql });
+    await started;
+    expect(await night(order[0])).toEqual({ status: "error", message: "The product re-check started but didn't finish. It will be tried again on the next run." });
+    expect(await installedStores(env)).toEqual([order[1], order[2], order[0]]);
+  });
+
+  test("a store that uninstalls while another is being read is left alone, and nothing is saved for it", async () => {
+    const seen: string[] = [];
+    const r = await runNight(env, {
+      ...deps(info().fetchFn),
+      gqlFor: (s) => {
+        seen.push(s.id);
+        return (async (q: string) => {
+          if (s.id === "1") await local.db.prepare("UPDATE shops SET is_active = 0 WHERE id = '2'").run();
+          return fakeShopify(q);
+        }) as AdminGql;
+      },
+    });
+    expect(seen).toEqual(["1", "3"]);
+    expect(r).toHaveLength(2);
+    expect((await local.db.prepare("SELECT shop_id FROM settings WHERE key = ? ORDER BY shop_id").bind(NIGHTLY_LAST_KEY).all()).results).toEqual([{ shop_id: "1" }, { shop_id: "3" }]);
+  });
+
+  test("Shopify access renewed while another store is being read is used", async () => {
+    await local.db.prepare("UPDATE shops SET is_active = 1").run();
+    const used: string[] = [];
+    await runNight(env, {
+      ...deps(info().fetchFn),
+      gqlFor: (s) => {
+        used.push(s.accessToken);
+        return (async (q: string) => {
+          if (s.id === "1") await local.db.prepare("UPDATE shops SET access_token = 'v1:renewed' WHERE id = '2'").run();
+          return fakeShopify(q);
+        }) as AdminGql;
+      },
+    });
+    expect(used).toEqual(["v1:test", "v1:renewed", "v1:test"]);
+  });
+
+  test("the database refusing one store's result doesn't stop the next store", async () => {
+    await local.db.prepare("UPDATE shops SET is_active = 1").run();
+    await local.db.prepare("CREATE TRIGGER refuse_two BEFORE INSERT ON audit_log WHEN NEW.shop_id = '2' BEGIN SELECT RAISE(ABORT, 'made-up'); END").run();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await runNight(env, { ...deps(info().fetchFn) });
+      expect(log.mock.calls.flat().join(" ")).toMatch(/\[nightly store\]/);
+    } finally {
+      log.mockRestore();
+      await local.db.prepare("DROP TRIGGER refuse_two").run();
+    }
+    expect((await night("3")).status).toBe("started");
   });
 });

@@ -13,8 +13,9 @@
 
 import { Hono, type Context } from "hono";
 import type { HonoEnv } from "../env";
+import { auditStmt, shopIdOf } from "../lib/store";
 import { checkProductExport, makeAdminGql, startProductExport, type AdminGql } from "../matching/bulk";
-import { MATCHING_SUMMARY_KEY, relinkAll, RAM_VENDORS_KEY } from "../matching/relink";
+import { MATCHING_SUMMARY_KEY, ramVendors, relinkAll } from "../matching/relink";
 import { getLiveImportId } from "../import/write";
 import { historyStatements } from "../history/record";
 
@@ -37,13 +38,6 @@ const parseJson = <T>(s: string | null | undefined, fallback: T): T => {
 
 const staff = (c: Context<HonoEnv>) => c.get("staffUserId") ?? "staff";
 
-async function audit(db: D1Database, actor: string, action: string, target: string, details: unknown) {
-  await db
-    .prepare("INSERT INTO audit_log (id, actor, action, target, details_json, at) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(crypto.randomUUID(), actor, action, target, JSON.stringify(details), Date.now())
-    .run();
-}
-
 export interface MatchingRouteDeps {
   /** How to call Shopify's Admin API for this request (tests pass a simulated Shopify). */
   gqlFor: (c: Context<HonoEnv>) => AdminGql;
@@ -63,9 +57,10 @@ export function createMatchingRoutes(deps: MatchingRouteDeps = defaultDeps) {
 
   r.get("/summary", async (c) => {
     const db = c.env.DB;
-    const summaryRow = await db.prepare("SELECT value_json, updated_at FROM settings WHERE key = ?").bind(MATCHING_SUMMARY_KEY).first<{ value_json: string }>();
+    const summaryRow = await db.prepare("SELECT value_json, updated_at FROM settings WHERE shop_id = ? AND key = ?").bind(shopIdOf(c), MATCHING_SUMMARY_KEY).first<{ value_json: string }>();
     const lastSync = await db
-      .prepare("SELECT id, status, variants_saved, error, started_by, started_at, finished_at FROM product_syncs WHERE kind = 'bulk' ORDER BY started_at DESC LIMIT 1")
+      .prepare("SELECT id, status, variants_saved, error, started_by, started_at, finished_at FROM product_syncs WHERE shop_id = ? AND kind = 'bulk' ORDER BY started_at DESC LIMIT 1")
+      .bind(shopIdOf(c))
       .first<{ id: string; status: string; variants_saved: number | null; error: string | null; started_by: string | null; started_at: number; finished_at: number | null }>();
     return c.json({
       summary: parseJson(summaryRow?.value_json, null),
@@ -89,8 +84,8 @@ export function createMatchingRoutes(deps: MatchingRouteDeps = defaultDeps) {
     const page = Math.max(1, Math.min(10_000, Number.parseInt(c.req.query("page") ?? "1", 10) || 1));
     const search = (c.req.query("search") ?? "").trim().slice(0, 100);
 
-    const where: string[] = ["v.deleted = 0"];
-    const binds: unknown[] = [];
+    const where: string[] = ["l.shop_id = ?", "v.deleted = 0"];
+    const binds: unknown[] = [shopIdOf(c)];
     if (view === "matched") where.push("l.ram_sku IS NOT NULL");
     if (view === "unmatched") where.push("l.ram_sku IS NULL");
     if (view === "problems") where.push("l.problems <> ''");
@@ -148,8 +143,8 @@ export function createMatchingRoutes(deps: MatchingRouteDeps = defaultDeps) {
     if (!reason) return c.json({ error: "bad_request", message: "Please give a short reason." }, 400);
 
     const db = c.env.DB;
-    const known = await db.prepare("SELECT 1 AS x FROM shopify_variants WHERE variant_id = ? AND deleted = 0").bind(variantId).first();
-    if (!known) return c.json({ error: "not_found", message: "That GPS City product isn't known (or was deleted)." }, 404);
+    const known = await db.prepare("SELECT 1 AS x FROM shopify_variants WHERE variant_id = ? AND shop_id = ? AND deleted = 0").bind(variantId, shopIdOf(c)).first();
+    if (!known) return c.json({ error: "not_found", message: "That store product isn't known (or was deleted)." }, 404);
 
     if (ramSku !== null) {
       const liveId = await getLiveImportId(db, "shopify");
@@ -159,16 +154,17 @@ export function createMatchingRoutes(deps: MatchingRouteDeps = defaultDeps) {
       if (!inFeed) return c.json({ error: "bad_request", message: `${ramSku} isn't in RAM's live data, so it can't be linked.` }, 400);
     }
 
-    const before = await db.prepare("SELECT ram_sku, reason FROM manual_links WHERE variant_id = ?").bind(variantId).first<{ ram_sku: string | null; reason: string | null }>();
+    const before = await db.prepare("SELECT ram_sku, reason FROM manual_links WHERE variant_id = ? AND shop_id = ?").bind(variantId, shopIdOf(c)).first<{ ram_sku: string | null; reason: string | null }>();
     const now = Date.now();
     await db.batch([
       db
         .prepare(
-          `INSERT INTO manual_links (variant_id, ram_sku, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT(variant_id) DO UPDATE SET ram_sku = excluded.ram_sku, reason = excluded.reason, created_by = excluded.created_by, created_at = excluded.created_at`,
+          `INSERT INTO manual_links (variant_id, shop_id, ram_sku, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(variant_id) DO UPDATE SET ram_sku = excluded.ram_sku, reason = excluded.reason, created_by = excluded.created_by, created_at = excluded.created_at
+           WHERE manual_links.shop_id = excluded.shop_id`,
         )
-        .bind(variantId, ramSku, reason, staff(c), now),
-      ...historyStatements(db, [
+        .bind(variantId, shopIdOf(c), ramSku, reason, staff(c), now),
+      ...historyStatements(db, shopIdOf(c), [
         {
           at: now,
           kind: "manual_link",
@@ -180,9 +176,9 @@ export function createMatchingRoutes(deps: MatchingRouteDeps = defaultDeps) {
         },
       ]),
     ]);
-    await audit(db, staff(c), "matching.manual_link", variantId, { ramSku, reason, before });
-    const summary = await relinkAll(db, staff(c));
-    const link = await db.prepare("SELECT ram_sku, method, problems FROM product_links WHERE variant_id = ?").bind(variantId).first<{ ram_sku: string | null; method: string | null; problems: string }>();
+    await auditStmt(db, shopIdOf(c), staff(c), "matching.manual_link", variantId, { ramSku, reason, before }).run();
+    const summary = await relinkAll(db, shopIdOf(c), staff(c));
+    const link = await db.prepare("SELECT ram_sku, method, problems FROM product_links WHERE variant_id = ? AND shop_id = ?").bind(variantId, shopIdOf(c)).first<{ ram_sku: string | null; method: string | null; problems: string }>();
     return c.json({
       link: link ? { ramSku: link.ram_sku, method: link.method, problems: link.problems ? link.problems.split("|") : [] } : null,
       summary,
@@ -193,35 +189,34 @@ export function createMatchingRoutes(deps: MatchingRouteDeps = defaultDeps) {
     const variantId = c.req.param("variantId"); // already decoded once by Hono (10.4: decoding twice broke "%")
     if (!VARIANT_ID.test(variantId)) return c.json({ error: "not_found" }, 404);
     const db = c.env.DB;
-    const before = await db.prepare("SELECT ram_sku, reason FROM manual_links WHERE variant_id = ?").bind(variantId).first<{ ram_sku: string | null; reason: string | null }>();
+    const before = await db.prepare("SELECT ram_sku, reason FROM manual_links WHERE variant_id = ? AND shop_id = ?").bind(variantId, shopIdOf(c)).first<{ ram_sku: string | null; reason: string | null }>();
     if (!before) return c.json({ error: "not_found", message: "There is no manual link for that product." }, 404);
     await db.batch([
-      db.prepare("DELETE FROM manual_links WHERE variant_id = ?").bind(variantId),
-      ...historyStatements(db, [
+      db.prepare("DELETE FROM manual_links WHERE variant_id = ? AND shop_id = ?").bind(variantId, shopIdOf(c)),
+      ...historyStatements(db, shopIdOf(c), [
         { at: Date.now(), kind: "manual_link_removed", ramSku: before.ram_sku, variantId, actor: staff(c), summary: "Staff removed the manual link", details: { before } },
       ]),
     ]);
-    await audit(db, staff(c), "matching.manual_link_removed", variantId, { before });
-    const summary = await relinkAll(db, staff(c));
+    await auditStmt(db, shopIdOf(c), staff(c), "matching.manual_link_removed", variantId, { before }).run();
+    const summary = await relinkAll(db, shopIdOf(c), staff(c));
     return c.json({ removed: true, summary });
   });
 
   r.post("/sync", async (c) => {
     const db = c.env.DB;
     const running = await db
-      .prepare("SELECT id FROM product_syncs WHERE kind = 'bulk' AND status = 'running' AND started_at > ? LIMIT 1")
-      .bind(Date.now() - 6 * 60 * 60 * 1000)
+      .prepare("SELECT id FROM product_syncs WHERE shop_id = ? AND kind = 'bulk' AND status = 'running' AND started_at > ? LIMIT 1")
+      .bind(shopIdOf(c), Date.now() - 6 * 60 * 60 * 1000)
       .first<{ id: string }>();
     if (running) return c.json({ error: "busy", message: "A product read from Shopify is already running.", syncId: running.id }, 409);
 
-    const vendorsRow = await db.prepare("SELECT value_json FROM settings WHERE key = ?").bind(RAM_VENDORS_KEY).first<{ value_json: string }>();
-    const vendors = parseJson<unknown>(vendorsRow?.value_json, null);
     try {
       const started = await startProductExport(db, deps.gqlFor(c), {
+        shopId: shopIdOf(c),
         startedBy: staff(c),
-        vendors: Array.isArray(vendors) ? (vendors.filter((v) => typeof v === "string") as string[]) : undefined,
+        vendors: await ramVendors(db, shopIdOf(c)),
       });
-      await audit(db, staff(c), "matching.sync_started", started.syncId, { pricesIncluded: started.pricesIncluded });
+      await auditStmt(db, shopIdOf(c), staff(c), "matching.sync_started", started.syncId, { pricesIncluded: started.pricesIncluded }).run();
       return c.json({ syncId: started.syncId, status: "running", pricesIncluded: started.pricesIncluded });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -233,9 +228,9 @@ export function createMatchingRoutes(deps: MatchingRouteDeps = defaultDeps) {
   r.get("/sync/:id", async (c) => {
     const id = c.req.param("id");
     if (!/^[A-Za-z0-9-]{1,64}$/.test(id)) return c.json({ error: "not_found" }, 404);
-    const exists = await c.env.DB.prepare("SELECT 1 AS x FROM product_syncs WHERE id = ?").bind(id).first();
+    const exists = await c.env.DB.prepare("SELECT 1 AS x FROM product_syncs WHERE id = ? AND shop_id = ?").bind(id, shopIdOf(c)).first();
     if (!exists) return c.json({ error: "not_found" }, 404);
-    const result = await checkProductExport(c.env.DB, deps.gqlFor(c), id, deps.fetchFn);
+    const result = await checkProductExport(c.env.DB, deps.gqlFor(c), shopIdOf(c), id, deps.fetchFn);
     return c.json(result);
   });
 

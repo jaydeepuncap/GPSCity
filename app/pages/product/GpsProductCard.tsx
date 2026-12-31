@@ -76,7 +76,7 @@ export function ProductHeaderCard({ p, form, badges }: { p: RamProductDetail; fo
                 Select product
               </s-button>
               {link.kind === "keep" && p.gpsCity.length > 0 && (
-                <s-button icon="delete" tone="critical" accessibilityLabel="Remove the link to the GPS City product" onClick={() => form.set("link", { kind: "remove" })} data-action="remove-link" />
+                <s-button icon="delete" tone="critical" accessibilityLabel="Remove the link to the store product" onClick={() => form.set("link", { kind: "remove" })} data-action="remove-link" />
               )}
               {link.kind !== "keep" && (
                 <s-button variant="tertiary" onClick={() => form.set("link", { kind: "keep" })} data-action="keep-link">
@@ -88,12 +88,12 @@ export function ProductHeaderCard({ p, form, badges }: { p: RamProductDetail; fo
         </s-query-container>
         <s-divider />
         <s-stack gap="small-200" data-gps-city>
-          <s-heading>GPS City product</s-heading>
+          <s-heading>Store product</s-heading>
           {link.kind === "keep" &&
             (p.gpsCity.length ? (
               p.gpsCity.map((g) => <Linked key={g.variantId} g={g} openHere={p.gpsCity.length > 1} />)
             ) : (
-              <s-text color="subdued">Not sold by GPS City. Select the GPS City product that is this RAM product.</s-text>
+              <s-text color="subdued">Not sold in your store. Select the store product that is this RAM product.</s-text>
             ))}
           {link.kind === "pick" && (
             <s-banner tone="info" heading="Will be linked when you update" data-link-choice="pick">
@@ -106,7 +106,7 @@ export function ProductHeaderCard({ p, form, badges }: { p: RamProductDetail; fo
           )}
           {link.kind === "remove" && (
             <s-banner tone="warning" heading="The link will be removed when you update" data-link-choice="remove">
-              <s-paragraph>{p.gpsCity.map((g) => g.title ?? g.handle).join(", ")} will be marked “no RAM match” and show under GPS City only.</s-paragraph>
+              <s-paragraph>{p.gpsCity.map((g) => g.title ?? g.handle).join(", ")} will be marked “no RAM match” and show under “Your store only”.</s-paragraph>
             </s-banner>
           )}
           {error && (
@@ -133,7 +133,7 @@ function Linked({ g, openHere }: { g: LinkedDetail; openHere: boolean }) {
   const hasBadges = !!avail || !!g.status || g.availableForSale === false;
   return (
     <s-grid gridTemplateColumns="auto 1fr" gap="base" alignItems="start" data-linked={g.variantId}>
-      <s-thumbnail src={g.imageUrl ?? undefined} alt={g.title ?? g.handle ?? "GPS City product"} size="base" data-thumbnail={g.imageUrl ? "image" : "placeholder"} />
+      <s-thumbnail src={g.imageUrl ?? undefined} alt={g.title ?? g.handle ?? "Store product"} size="base" data-thumbnail={g.imageUrl ? "image" : "placeholder"} />
       <s-stack gap="small-200">
         <s-text type="strong">{g.title ?? g.handle}</s-text>
         <s-stack direction="inline" gap="small-200" alignItems="center">

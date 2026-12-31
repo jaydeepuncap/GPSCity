@@ -24,7 +24,7 @@ import { HttpResponseError, type Session } from "@shopify/shopify-api";
 import { EXPIRY_BUFFER_MS, getValidOfflineSession, type TokenDeps } from "../lib/tokens";
 import { logFailure } from "../lib/log";
 import { historyStatements, shopifyChanges, type HistoryEvent, type ShopifyFacts } from "../history/record";
-import { relinkSafely } from "./relink";
+import { DEFAULT_RAM_VENDORS, relinkSafely } from "./relink";
 
 /** Minimal Admin GraphQL caller, so tests can simulate Shopify. */
 export type AdminGql = <T>(query: string, variables?: Record<string, unknown>) => Promise<T>;
@@ -54,10 +54,10 @@ export function makeAdminGql(env: Env, shop: ShopRow, deps: TokenDeps = {}): Adm
   };
 }
 
-export const DEFAULT_RAM_VENDORS = ["RAM Mount"];
+export { DEFAULT_RAM_VENDORS };
 /** Don't mark products deleted if a complete export returns fewer than this share of what we have. */
 const MIN_SHARE_FOR_DELETIONS = 0.5;
-/** D1 takes at most 100 bound values per statement; rows per statement = 100 ÷ columns (products 9 → 11, variants 8 → 12). */
+/** D1 takes at most 100 bound values per statement; rows per statement = 100 ÷ columns (products and variants 10 → 10). */
 const MAX_BOUND_VALUES = 100;
 const ROWS_PER_BATCH = 70;
 
@@ -170,13 +170,13 @@ export interface StartResult {
 }
 
 /**
- * Start a bulk export of the RAM vendors' products. If Shopify refuses the
+ * Start a bulk export of one store's RAM vendors' products. If Shopify refuses the
  * market prices inside a bulk export, it retries once without them.
  */
 export async function startProductExport(
   db: D1Database,
   gql: AdminGql,
-  opts: { vendors?: string[]; startedBy: string; includePrices?: boolean },
+  opts: { shopId: string; vendors?: string[]; startedBy: string; includePrices?: boolean },
 ): Promise<StartResult> {
   const vendors = opts.vendors?.length ? opts.vendors : DEFAULT_RAM_VENDORS;
   let includePrices = opts.includePrices ?? true;
@@ -197,8 +197,8 @@ export async function startProductExport(
 
   const syncId = crypto.randomUUID();
   await db
-    .prepare("INSERT INTO product_syncs (id, kind, bulk_operation_id, status, error, started_by, started_at) VALUES (?, 'bulk', ?, 'running', ?, ?, ?)")
-    .bind(syncId, bulkOperation.id, note, opts.startedBy, Date.now())
+    .prepare("INSERT INTO product_syncs (id, shop_id, kind, bulk_operation_id, status, error, started_by, started_at) VALUES (?, ?, 'bulk', ?, 'running', ?, ?, ?)")
+    .bind(syncId, opts.shopId, bulkOperation.id, note, opts.startedBy, Date.now())
     .run();
   return { syncId, bulkOperationId: bulkOperation.id, pricesIncluded: includePrices };
 }
@@ -210,16 +210,17 @@ export interface CheckResult {
   message?: string;
 }
 
-/** Check an export; when it's COMPLETED, read and save the result. Safe to call repeatedly. */
+/** Check one of this store's exports (`gql` must be the same store's); when it's COMPLETED, read and save the result. Safe to call repeatedly. */
 export async function checkProductExport(
   db: D1Database,
   gql: AdminGql,
+  shopId: string,
   syncId: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<CheckResult> {
   const sync = await db
-    .prepare("SELECT bulk_operation_id, status, started_at, started_by, variants_saved FROM product_syncs WHERE id = ?")
-    .bind(syncId)
+    .prepare("SELECT bulk_operation_id, status, started_at, started_by, variants_saved FROM product_syncs WHERE id = ? AND shop_id = ?")
+    .bind(syncId, shopId)
     .first<{ bulk_operation_id: string | null; status: string; started_at: number; started_by: string | null; variants_saved: number | null }>();
   if (!sync || !sync.bulk_operation_id) throw new Error(`Product sync ${syncId} not found`);
   if (sync.status === "completed") return { status: "completed", variantsSaved: sync.variants_saved ?? 0 };
@@ -250,14 +251,14 @@ export async function checkProductExport(
     return finishFailed(db, syncId, EXPORT_FAILED);
   }
 
-  const ctx: SaveContext = { actor: sync.started_by ?? "system", syncId };
+  const ctx: SaveContext = { shopId, actor: sync.started_by ?? "system", syncId };
   const saved = await saveJsonl(db, res.body, sync.started_at, ctx);
   const deletion = await markMissingDeleted(db, sync.started_at, saved, ctx);
   await db
     .prepare("UPDATE product_syncs SET status = 'completed', object_count = ?, variants_saved = ?, error = coalesce(error, ?), finished_at = ? WHERE id = ?")
     .bind(objectCount, saved, deletion.note, Date.now(), syncId)
     .run();
-  await relinkSafely(db, ctx.actor); // new product data: recompute the links
+  await relinkSafely(db, shopId, ctx.actor); // new product data: recompute the links
   return { status: "completed", variantsSaved: saved, markedDeleted: deletion.marked, message: deletion.note ?? undefined };
 }
 
@@ -342,8 +343,8 @@ export const UPSERT_COLUMNS = [
   "variant_image_url", // the variant's own first picture
 ];
 
-const PRODUCT_COLUMNS = ["id", "numeric_id", "handle", "title", "vendor", "status", "mpn", "availability", "image_url"];
-const VARIANT_COLUMNS = ["variant_id", "product_id", "sku", "barcode", "available_for_sale", "price_us", "price_ca", "shopify_updated_at", "image_url"];
+const PRODUCT_COLUMNS = ["id", "shop_id", "numeric_id", "handle", "title", "vendor", "status", "mpn", "availability", "image_url"];
+const VARIANT_COLUMNS = ["variant_id", "shop_id", "product_id", "sku", "barcode", "available_for_sale", "price_us", "price_ca", "shopify_updated_at", "image_url"];
 
 /** "gid://shopify/Product/123" → "123" (for admin links); anything else → null. */
 export function numericProductId(id: string): string | null {
@@ -351,11 +352,16 @@ export function numericProductId(id: string): string | null {
   return m ? m[1] : null;
 }
 
+/**
+ * Insert or update rows. A row that belongs to another store is left as it is, and
+ * never changes store. One without a store (written by older code while the
+ * database was being changed) becomes this store's: Shopify's IDs are never shared.
+ */
 function upsertSql(db: D1Database, table: string, columns: string[], key: string, rows: unknown[][], syncedAt: number): D1PreparedStatement[] {
   const out: D1PreparedStatement[] = [];
   const rowSql = `(${columns.map(() => "?").join(",")},0,${syncedAt})`;
   const updates = columns
-    .filter((c) => c !== key)
+    .filter((c) => c !== key && c !== "shop_id")
     .map((c) => `${c} = excluded.${c}`)
     .join(", ");
   const perStatement = Math.floor(MAX_BOUND_VALUES / columns.length);
@@ -365,7 +371,8 @@ function upsertSql(db: D1Database, table: string, columns: string[], key: string
       db
         .prepare(
           `INSERT INTO ${table} (${columns.join(",")}, deleted, synced_at) VALUES ${chunk.map(() => rowSql).join(",")}
-           ON CONFLICT(${key}) DO UPDATE SET ${updates}, deleted = 0, synced_at = excluded.synced_at`,
+           ON CONFLICT(${key}) DO UPDATE SET ${updates}, deleted = 0, synced_at = excluded.synced_at, shop_id = excluded.shop_id
+           WHERE ${table}.shop_id = excluded.shop_id OR ${table}.shop_id IS NULL`,
         )
         .bind(...chunk.flat()),
     );
@@ -374,13 +381,13 @@ function upsertSql(db: D1Database, table: string, columns: string[], key: string
 }
 
 /** Products first (each once), then their variants, so every variant's link to its product holds. */
-function upsertStatements(db: D1Database, rows: unknown[][], syncedAt: number): D1PreparedStatement[] {
+function upsertStatements(db: D1Database, shopId: string, rows: unknown[][], syncedAt: number): D1PreparedStatement[] {
   const products = new Map<string, unknown[]>();
   const variants: unknown[][] = [];
   for (const r of rows) {
     const [variantId, productId, handle, title, vendor, status, sku, barcode, mpn, availability, afs, priceUs, priceCa, updatedAt, image, variantImage] = r;
-    products.set(String(productId), [productId, numericProductId(String(productId)), handle, title, vendor, status, mpn, availability, imageUrl(image)]);
-    variants.push([variantId, productId, sku, barcode, afs, priceUs, priceCa, updatedAt, imageUrl(variantImage)]);
+    products.set(String(productId), [productId, shopId, numericProductId(String(productId)), handle, title, vendor, status, mpn, availability, imageUrl(image)]);
+    variants.push([variantId, shopId, productId, sku, barcode, afs, priceUs, priceCa, updatedAt, imageUrl(variantImage)]);
   }
   return [
     ...upsertSql(db, "shopify_products", PRODUCT_COLUMNS, "id", [...products.values()], syncedAt),
@@ -390,19 +397,20 @@ function upsertStatements(db: D1Database, rows: unknown[][], syncedAt: number): 
 
 /**
  * A product counts as deleted only when every one of its variants is deleted.
- * Pass a product id to update just that product.
+ * Pass a product id to update just that product of the store.
  */
-export async function refreshProductDeleted(db: D1Database, productId?: string): Promise<void> {
+export async function refreshProductDeleted(db: D1Database, shopId: string, productId?: string): Promise<void> {
   const live = "EXISTS (SELECT 1 FROM shopify_variants v WHERE v.product_id = shopify_products.id AND v.deleted = 0)";
-  const sql = `UPDATE shopify_products SET deleted = CASE WHEN ${live} THEN 0 ELSE 1 END WHERE deleted <> CASE WHEN ${live} THEN 0 ELSE 1 END`;
-  if (productId) await db.prepare(`${sql} AND id = ?`).bind(productId).run();
-  else await db.prepare(sql).run();
+  const sql = `UPDATE shopify_products SET deleted = CASE WHEN ${live} THEN 0 ELSE 1 END WHERE shop_id = ? AND deleted <> CASE WHEN ${live} THEN 0 ELSE 1 END`;
+  if (productId) await db.prepare(`${sql} AND id = ?`).bind(shopId, productId).run();
+  else await db.prepare(sql).bind(shopId).run();
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
 
-/** Who/what is saving products, for the product history. */
+/** Whose products are being saved, and who/what is saving them (for the product history). */
 export interface SaveContext {
+  shopId: string;
   actor: string; // staff user id, "schedule", "system", "webhook", "cli:local"
   syncId?: string | null; // the product read (product_syncs) this came from
 }
@@ -420,9 +428,9 @@ async function shopifyHistory(db: D1Database, rows: unknown[][], syncedAt: numbe
   const stored = await db
     .prepare(
       `SELECT v.variant_id, v.deleted, v.sku, v.barcode, p.title, p.handle, p.vendor, p.status, p.mpn, p.availability
-       FROM shopify_variants v JOIN shopify_products p ON p.id = v.product_id WHERE v.variant_id IN (${ids.map(() => "?").join(",")})`,
+       FROM shopify_variants v JOIN shopify_products p ON p.id = v.product_id WHERE +v.shop_id = ? AND v.variant_id IN (${ids.map(() => "?").join(",")})`,
     )
-    .bind(...ids)
+    .bind(ctx.shopId, ...ids)
     .all<ShopifyFacts & { variant_id: string; deleted: number }>();
   const byId = new Map(stored.results.map((r) => [r.variant_id, r]));
   const events: HistoryEvent[] = [];
@@ -449,20 +457,20 @@ async function shopifyHistory(db: D1Database, rows: unknown[][], syncedAt: numbe
 async function saveBatch(db: D1Database, rows: unknown[][], syncedAt: number, ctx: SaveContext): Promise<void> {
   const events = await shopifyHistory(db, rows, syncedAt, ctx);
   // History after the upserts: a first-read line needs its variant row to exist.
-  await db.batch([...upsertStatements(db, rows, syncedAt), ...historyStatements(db, events)]);
+  await db.batch([...upsertStatements(db, ctx.shopId, rows, syncedAt), ...historyStatements(db, ctx.shopId, events)]);
 }
 
 /**
- * History line for every variant matched by `where` (on shopify_variants) that
+ * History line for every variant of the store matched by `where` (on shopify_variants) that
  * is about to be marked deleted. Put it BEFORE the UPDATE in the same batch.
  */
 export function deletedHistoryStmt(db: D1Database, where: string, binds: unknown[], at: number, ctx: SaveContext, summary: string): D1PreparedStatement {
   return db
     .prepare(
-      `INSERT INTO product_history (id, at, kind, variant_id, sync_id, actor, summary)
-       SELECT lower(hex(randomblob(16))), ?, 'shopify_deleted', variant_id, ?, ?, ? FROM shopify_variants WHERE ${where}`,
+      `INSERT INTO product_history (id, shop_id, at, kind, variant_id, sync_id, actor, summary)
+       SELECT lower(hex(randomblob(16))), shop_id, ?, 'shopify_deleted', variant_id, ?, ?, ? FROM shopify_variants WHERE shop_id = ? AND ${where}`,
     )
-    .bind(at, ctx.syncId ?? null, ctx.actor, summary, ...binds);
+    .bind(at, ctx.syncId ?? null, ctx.actor, summary, ctx.shopId, ...binds);
 }
 
 /**
@@ -470,14 +478,14 @@ export function deletedHistoryStmt(db: D1Database, where: string, binds: unknown
  * them seen at `syncedAt`, with their history lines. Also used by the local
  * GPS City CSV loader.
  */
-export async function upsertVariantRows(db: D1Database, rows: unknown[][], syncedAt: number, ctx: SaveContext = { actor: "system" }): Promise<void> {
+export async function upsertVariantRows(db: D1Database, rows: unknown[][], syncedAt: number, ctx: SaveContext): Promise<void> {
   for (let i = 0; i < rows.length; i += ROWS_PER_BATCH) {
     await saveBatch(db, rows.slice(i, i + ROWS_PER_BATCH), syncedAt, ctx);
   }
 }
 
 /** Stream the JSONL result and upsert every variant (joined to its product). Returns variants saved. */
-export async function saveJsonl(db: D1Database, body: ReadableStream<Uint8Array>, syncedAt: number, ctx: SaveContext = { actor: "system" }): Promise<number> {
+export async function saveJsonl(db: D1Database, body: ReadableStream<Uint8Array>, syncedAt: number, ctx: SaveContext): Promise<number> {
   const products = new Map<string, ProductLine>();
   let pending: unknown[][] = [];
   /** Rows not saved yet, by variant id, so a picture line that follows its variant fills it in. */
@@ -538,17 +546,17 @@ export async function saveJsonl(db: D1Database, body: ReadableStream<Uint8Array>
   }
   await flush();
   if (late.size) {
-    const stmts = [...late].map(([id, url]) => db.prepare("UPDATE shopify_variants SET image_url = ? WHERE variant_id = ? AND synced_at = ?").bind(url, id, syncedAt));
+    const stmts = [...late].map(([id, url]) => db.prepare("UPDATE shopify_variants SET image_url = ? WHERE variant_id = ? AND shop_id = ? AND synced_at = ?").bind(url, id, ctx.shopId, syncedAt));
     for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
   }
   return saved;
 }
 
-/** After a COMPLETE export: variants not seen in it are marked deleted, unless the export looks too small. */
+/** After a COMPLETE export: the store's variants not seen in it are marked deleted, unless the export looks too small. */
 async function markMissingDeleted(db: D1Database, syncedAt: number, saved: number, ctx: SaveContext): Promise<{ marked: number; note: string | null }> {
   const before = await db
-    .prepare("SELECT count(*) AS n FROM shopify_variants WHERE deleted = 0 AND synced_at < ?")
-    .bind(syncedAt)
+    .prepare("SELECT count(*) AS n FROM shopify_variants WHERE shop_id = ? AND deleted = 0 AND synced_at < ?")
+    .bind(ctx.shopId, syncedAt)
     .first<{ n: number }>();
   const missing = before?.n ?? 0;
   if (missing === 0) return { marked: 0, note: null };
@@ -561,8 +569,8 @@ async function markMissingDeleted(db: D1Database, syncedAt: number, saved: numbe
   }
   const [, r] = await db.batch([
     deletedHistoryStmt(db, "deleted = 0 AND synced_at < ?", [syncedAt], Date.now(), ctx, "Not among Shopify's RAM products any more (deleted, or its vendor changed)"),
-    db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE deleted = 0 AND synced_at < ?").bind(syncedAt),
+    db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE shop_id = ? AND deleted = 0 AND synced_at < ?").bind(ctx.shopId, syncedAt),
   ]);
-  await refreshProductDeleted(db);
+  await refreshProductDeleted(db, ctx.shopId);
   return { marked: r.meta.changes ?? missing, note: null };
 }

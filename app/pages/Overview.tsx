@@ -5,6 +5,7 @@ import { ago, IMPORT_STATUS, num, when, who } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { mostUrgentFirst } from "./overview/attention-order";
 import { ReadProductsButton, ReadProductsMessages, useReadProducts } from "./overview/ReadProducts";
+import { SetupCard } from "./overview/SetupCard";
 import { RunImport } from "./overview/RunImport";
 import type { AttentionItem, ImportInfo, OverviewData } from "./overview/types";
 
@@ -125,6 +126,10 @@ export function Overview() {
           const liveStatus = liveImport ? (IMPORT_STATUS[liveImport.status] ?? { label: liveImport.status, tone: "neutral" as const }) : null;
           return (
             <>
+              {data.data.setup && (
+                <SetupCard setup={data.data.setup} readButton={<ReadProductsButton rp={readProducts} />} readMessages={<ReadProductsMessages rp={readProducts} />} />
+              )}
+
               {attention.length > 0 && (
                 <s-section heading="Needs attention" subheading={thingsToLookAt(attention.length)}>
                   <s-stack gap="small">
@@ -167,22 +172,22 @@ export function Overview() {
                 subheading={
                   lastProductRead
                     ? `Products last read from Shopify ${when(lastProductRead.startedAt)} (${ago(lastProductRead.startedAt)}) by ${who(lastProductRead.startedBy)}: ${lastProductRead.status === "completed" ? `${num(lastProductRead.variantsSaved)} products` : lastProductRead.status}.`
-                    : "GPS City's products haven't been read from Shopify yet."
+                    : "Your store's products haven't been read from Shopify yet."
                 }
               >
                 <ReadProductsButton rp={readProducts} slot="accessory" />
                 <s-stack gap="base">
                   {matching ? (
                     <Facts>
-                      <Fact icon="store" label="GPS City RAM products" value={num(matching.gpsRamProducts)} />
+                      <Fact icon="store" label="RAM products in your store" value={num(matching.gpsRamProducts)} />
                       <Fact icon="link" label="Matched to RAM" value={num(matching.matched)} />
                       <Fact icon="product-unavailable" label="No RAM match" value={num(matching.unmatched)} />
-                      <Fact icon="check-circle" label="RAM products GPS City sells" value={num(matching.ramSkusCarried)} />
+                      <Fact icon="check-circle" label="RAM products you sell" value={num(matching.ramSkusCarried)} />
                     </Facts>
                   ) : (
-                    <s-paragraph>No products have been matched yet. Read GPS City's products from Shopify, and make sure RAM data is live.</s-paragraph>
+                    <s-paragraph>No products have been matched yet. Read your store's products from Shopify, and make sure RAM data is live.</s-paragraph>
                   )}
-                  <ReadProductsMessages rp={readProducts} />
+                  {!data.data.setup && <ReadProductsMessages rp={readProducts} />}
                 </s-stack>
               </s-section>
             </>

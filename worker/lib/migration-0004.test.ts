@@ -4,7 +4,7 @@
 // Local D1, MADE-UP data. The same check on the real files is run by hand
 // (see the P.1 notes): it needs the real files, which never go in this repo.
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { applyMigration, migrationFiles, openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, applyMigration, migrationFiles, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { relinkAll } from "../matching/relink";
 
 const M4 = migrationFiles().find((f) => f.startsWith("0004_"))!;
@@ -116,7 +116,9 @@ describe("migration 0004 on old-layout data (local D1, made-up data)", () => {
   });
 
   test("the app works on the copied data: links are worked out again, manual link still wins", async () => {
-    const s = await relinkAll(local.db);
+    await addStore(local.db); // the later migrations give every row to this one store
+    for (const later of migrationFiles().filter((m) => m > M4)) await applyMigration(local.db, later);
+    const s = await relinkAll(local.db, "1");
     expect(s).toMatchObject({ gpsRamProducts: 2, matched: 2, byMethod: { manual: 1, mpn: 1 } });
     expect(await all(local.db, "SELECT variant_id, ram_sku, method FROM product_links ORDER BY variant_id")).toEqual([
       { variant_id: V("11"), ram_sku: "RAM-A", method: "mpn" },

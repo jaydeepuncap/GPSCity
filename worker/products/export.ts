@@ -18,8 +18,8 @@ export const EXPORT_COLUMNS = [
   "Drilling",
   "Where it mounts",
   "Devices it fits",
-  "GPS City product",
-  "GPS City SKU",
+  "Store product",
+  "Store SKU",
   "How linked",
   "Availability",
   "Link problem",
@@ -74,10 +74,10 @@ export function exportLine(r: ProductRow): string {
 }
 
 /** The whole CSV text for a query, and how many products it holds. */
-export async function exportProducts(db: D1Database, q: ListQuery): Promise<{ csv: string; rows: number }> {
+export async function exportProducts(db: D1Database, shopId: string, q: ListQuery): Promise<{ csv: string; rows: number }> {
   const importId = await getLiveImportId(db, "shopify");
-  const keys = await selectKeys(db, importId, q);
-  const ctx = await contextForAll(db, importId);
+  const keys = await selectKeys(db, shopId, importId, q);
+  const ctx = await contextForAll(db, shopId, importId);
   const lines = [EXPORT_COLUMNS.map(csvCell).join(","), ...keys.map((k) => exportLine(toRow(k, ctx)))];
   return { csv: `\uFEFF${lines.join("\r\n")}\r\n`, rows: keys.length };
 }

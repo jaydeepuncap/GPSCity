@@ -55,7 +55,7 @@ describe("part-number search", () => {
     expect(searchPartNumbers(index, "ACME-201U").hits[0]).toMatchObject({ sku: "ACME-201U", ignoredFinalU: false });
   });
 
-  test("GPS City's own SKU finds the RAM part (results show RAM's number)", () => {
+  test("Your store's own SKU finds the RAM part (results show RAM's number)", () => {
     expect(searchPartNumbers(index, "gps 77001").hits).toEqual([{ sku: "ACME-201U", match: "exact", byGpsSku: true, ignoredFinalU: false }]);
   });
 

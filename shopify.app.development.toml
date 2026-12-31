@@ -10,7 +10,7 @@
 # release or `shopify app dev` would otherwise overwrite the LIVE app's
 # settings). The deploy commands refuse to run while this is a placeholder or
 # equals shopify.app.toml's client_id (scripts/check-deploy-config.mjs).
-client_id = "REPLACE_WITH_DEV_APP_CLIENT_ID"
+client_id = "3e73434da15e2e03d084e3af7967e0fb"
 name = "GPSCity (Dev)"
 application_url = "https://development-gpscity.uncap.workers.dev"
 embedded = true

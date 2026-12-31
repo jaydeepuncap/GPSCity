@@ -130,8 +130,8 @@ export async function withTokenLock<T>(
     const t = now();
     // Take the marker if it's free or stale, in one statement (no gap between check and take).
     const taken = await env.DB.prepare(
-      `INSERT INTO settings (key, value_json, updated_by, updated_at) VALUES (?1, ?2, 'system', ?3)
-       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
+      `INSERT INTO settings (shop_id, key, value_json, updated_by, updated_at) VALUES ('', ?1, ?2, 'system', ?3)
+       ON CONFLICT(shop_id, key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
        WHERE settings.updated_at < ?4`,
     )
       .bind(key, JSON.stringify(mine), t, t - LOCK_MS)
@@ -140,7 +140,7 @@ export async function withTokenLock<T>(
       try {
         return { result: await fn() };
       } finally {
-        await env.DB.prepare("DELETE FROM settings WHERE key = ? AND value_json = ?").bind(key, JSON.stringify(mine)).run();
+        await env.DB.prepare("DELETE FROM settings WHERE shop_id = '' AND key = ? AND value_json = ?").bind(key, JSON.stringify(mine)).run();
       }
     }
     if (now() - start >= LOCK_WAIT_MS) return { timedOut: true };

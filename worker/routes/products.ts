@@ -17,6 +17,7 @@
 
 import { Hono } from "hono";
 import type { HonoEnv } from "../env";
+import { shopIdOf } from "../lib/store";
 import { FILTERS, listProducts, parseGroups, type Filter, type ListQuery } from "../products/list";
 import { exportProducts } from "../products/export";
 import { parseUpdate, updateRamProduct } from "../products/update";
@@ -42,17 +43,17 @@ productRoutes.get("/", async (c) => {
   const q = readQuery((n) => c.req.query(n));
   if ("error" in q) return c.json({ error: "bad_request", message: q.error }, 400);
   const page = Number.parseInt(c.req.query("page") ?? "1", 10) || 1;
-  return c.json(await listProducts(c.env.DB, { ...q.query, page }));
+  return c.json(await listProducts(c.env.DB, shopIdOf(c), { ...q.query, page }));
 });
 
 productRoutes.get("/export", async (c) => {
   const q = readQuery((n) => c.req.query(n));
   if ("error" in q) return c.json({ error: "bad_request", message: q.error }, 400);
-  const { csv, rows } = await exportProducts(c.env.DB, q.query);
+  const { csv, rows } = await exportProducts(c.env.DB, shopIdOf(c), q.query);
   const day = new Date().toISOString().slice(0, 10);
   return c.body(csv, 200, {
     "Content-Type": "text/csv; charset=utf-8",
-    "Content-Disposition": `attachment; filename="gps-city-products-${day}.csv"`,
+    "Content-Disposition": `attachment; filename="ram-products-${day}.csv"`,
     "Cache-Control": "no-store",
     "X-Row-Count": String(rows),
   });
@@ -61,7 +62,7 @@ productRoutes.get("/export", async (c) => {
 productRoutes.get("/ram/:sku", async (c) => {
   const sku = c.req.param("sku"); // already decoded once by Hono (10.4: decoding twice broke "%")
   if (!SKU.test(sku)) return c.json({ error: "not_found" }, 404);
-  const detail = await ramProductDetail(c.env.DB, sku);
+  const detail = await ramProductDetail(c.env.DB, shopIdOf(c), sku);
   if (!detail) return c.json({ error: "not_found", message: `${sku} isn't in RAM's live data.` }, 404);
   return c.json({ product: detail });
 });
@@ -72,15 +73,15 @@ productRoutes.post("/ram/:sku/update", async (c) => {
   const parsed = parseUpdate(await c.req.json().catch(() => null));
   if ("error" in parsed) return c.json({ error: "bad_request", message: parsed.error }, 400);
   const db = c.env.DB;
-  const result = await updateRamProduct(db, sku, parsed.request, c.get("staffUserId") ?? "staff");
+  const result = await updateRamProduct(db, shopIdOf(c), sku, parsed.request, c.get("staffUserId") ?? "staff");
   if (!result.ok) return c.json({ error: result.status === 404 ? "not_found" : "bad_request", message: result.message }, result.status);
-  return c.json({ updateId: result.updateId, changes: result.changes, product: await ramProductDetail(db, sku) });
+  return c.json({ updateId: result.updateId, changes: result.changes, product: await ramProductDetail(db, shopIdOf(c), sku) });
 });
 
 productRoutes.get("/ram/:sku/hide-impact", async (c) => {
   const sku = c.req.param("sku"); // already decoded once by Hono (10.4: decoding twice broke "%")
   if (!SKU.test(sku)) return c.json({ error: "not_found" }, 404);
-  const impact = await hideImpact(c.env.DB, sku);
+  const impact = await hideImpact(c.env.DB, shopIdOf(c), sku);
   if (!impact) return c.json({ error: "not_found", message: `${sku} isn't in RAM's live data.` }, 404);
   return c.json(impact);
 });
@@ -88,8 +89,8 @@ productRoutes.get("/ram/:sku/hide-impact", async (c) => {
 productRoutes.get("/gps/:variantId", async (c) => {
   const variantId = c.req.param("variantId"); // already decoded once by Hono (10.4: decoding twice broke "%")
   if (!VARIANT_ID.test(variantId)) return c.json({ error: "not_found" }, 404);
-  const detail = await gpsProductDetail(c.env.DB, variantId);
-  if (!detail) return c.json({ error: "not_found", message: "That GPS City product isn't known, was deleted, or is linked to a RAM product." }, 404);
+  const detail = await gpsProductDetail(c.env.DB, shopIdOf(c), variantId);
+  if (!detail) return c.json({ error: "not_found", message: "That store product isn't known, was deleted, or is linked to a RAM product." }, 404);
   return c.json(detail);
 });
 
@@ -98,7 +99,7 @@ productRoutes.get("/history", async (c) => {
   const variantId = c.req.query("variantId");
   const before = c.req.query("before") ?? null;
   if (before !== null && !CURSOR.test(before)) return c.json({ error: "bad_request", message: "before must be a cursor from a previous page." }, 400);
-  if (ramSku && SKU.test(ramSku)) return c.json(await historyFor(c.env.DB, { ramSku }, before));
-  if (variantId && VARIANT_ID.test(variantId)) return c.json(await historyFor(c.env.DB, { variantId }, before));
+  if (ramSku && SKU.test(ramSku)) return c.json(await historyFor(c.env.DB, shopIdOf(c), { ramSku }, before));
+  if (variantId && VARIANT_ID.test(variantId)) return c.json(await historyFor(c.env.DB, shopIdOf(c), { variantId }, before));
   return c.json({ error: "bad_request", message: "Give a ramSku or a variantId." }, 400);
 });

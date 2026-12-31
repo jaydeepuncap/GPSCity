@@ -3,7 +3,7 @@ import { Readable } from "node:stream";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { HonoEnv } from "../env";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { upsertVariantRows } from "../matching/bulk";
 import { clearEngineCache, runBuilder } from "../builder/engine-data";
@@ -32,6 +32,7 @@ function appFor(local: LocalDb) {
   const app = new Hono<HonoEnv>();
   app.use("*", async (c, next) => {
     c.set("staffUserId", "staff-42");
+    c.set("shopId", "1");
     await next();
   });
   app.route("/api/overview", overviewRoutes);
@@ -55,6 +56,7 @@ describe("Overview, Kit tester and file list routes (made-up data)", () => {
   let api: ReturnType<typeof appFor>;
   beforeAll(async () => {
     local = await openLocalDb();
+    await addStore(local.db);
     clearEngineCache();
     api = appFor(local);
   }, 60_000);
@@ -69,14 +71,15 @@ describe("Overview, Kit tester and file list routes (made-up data)", () => {
     expect(r.json).toMatchObject({ liveImport: null, lastImport: null, matching: null, lastProductRead: null });
     expect(r.json.attention.map((a: any) => a.text)).toEqual([
       "RAM's product data hasn't been imported yet, so the Builder has nothing to show.",
-      "GPS City's products haven't been read from Shopify yet, so nothing can be matched.",
+      "Your store's products haven't been read from Shopify yet, so nothing can be matched.",
       "Whether products are sold in Canada isn't known yet (open decision), so the Builder doesn't check the market.",
     ]);
+    expect(r.json.setup).toEqual({ vendors: ["RAM Mount"], read: false, products: 0, matched: 0 });
     expect((await api.get("/api/tester/choices")).json).toEqual({ liveImportId: null, devices: [], deviceTypes: [], vehicles: [], locations: [] });
   });
 
   test("after an import: the live import and its counts; a rejected import is flagged while yesterday's data stays live", async () => {
-    await upsertVariantRows(local.db, [["gid://shopify/ProductVariant/1", "gid://shopify/Product/1", "h1", "Kit A", "RAM Mount", "ACTIVE", "G1", null, "KIT-A", null, 1, "20", "25", null]], Date.now());
+    await upsertVariantRows(local.db, [["gid://shopify/ProductVariant/1", "gid://shopify/Product/1", "h1", "Kit A", "RAM Mount", "ACTIVE", "G1", null, "KIT-A", null, 1, "20", "25", null]], Date.now(), { shopId: "1", actor: "system" });
     await runImport(local.db, new Response(feed(40)).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
     let r = await api.get("/api/overview");
     expect(r.json.liveImport).toMatchObject({ status: "live", productsTotal: 41, counts: { products: 41, kits: 1 } });
@@ -91,6 +94,39 @@ describe("Overview, Kit tester and file list routes (made-up data)", () => {
       text: "The last import was rejected: Products dropped from 41 to 6 (−85.4%), more than the 5% allowed. Yesterday's data is still live.",
       screen: "imports",
     });
+  });
+
+  test("set-up card: shown to a new store, and for as long as nothing is matched; gone from a store that is set up", async () => {
+    const installed = (daysAgo: number) => local.db.prepare("UPDATE shops SET installed_at = ? WHERE id = '1'").bind(Date.now() - daysAgo * 86_400_000).run();
+    const setup = async () => (await api.get("/api/overview")).json.setup;
+    await installed(1);
+    expect(await setup()).toEqual({ vendors: ["RAM Mount"], read: false, products: 1, matched: 1 });
+    await installed(15);
+    expect((await setup()).read).toBe(false); // one product arrived by itself; they were never all read
+    await local.db.prepare("INSERT INTO product_syncs (id, shop_id, kind, status, variants_saved, started_by, started_at) VALUES ('first', '1', 'bulk', 'completed', 1, 'staff-42', ?)").bind(Date.now() - 1000).run();
+    expect(await setup()).toBeNull();
+    const saved = await local.db.prepare("SELECT value_json FROM settings WHERE shop_id = '1' AND key = 'matching_summary'").first<{ value_json: string }>();
+    await local.db.prepare("UPDATE settings SET value_json = ? WHERE shop_id = '1' AND key = 'matching_summary'").bind(JSON.stringify({ ...JSON.parse(saved!.value_json), matched: 0 })).run();
+    expect(await setup()).toEqual({ vendors: ["RAM Mount"], read: true, products: 1, matched: 0 });
+    await local.db.prepare("UPDATE settings SET value_json = ? WHERE shop_id = '1' AND key = 'matching_summary'").bind(saved!.value_json).run();
+    await local.db.prepare("DELETE FROM product_syncs WHERE id = 'first'").run();
+  });
+
+  test("a read that found no products says to check the vendor name", async () => {
+    await local.db.prepare("INSERT INTO product_syncs (id, shop_id, kind, status, variants_saved, started_by, started_at) VALUES ('empty', '1', 'bulk', 'completed', 0, 'staff-42', ?)").bind(Date.now()).run();
+    const texts = async () => (await api.get("/api/overview")).json.attention.filter((a: any) => /no products with the vendor/.test(a.text));
+    expect(await texts()).toEqual([{ level: "warning", screen: "settings", text: "Shopify found no products with the vendor “RAM Mount”. Check “RAM vendor name(s) in Shopify” in Settings, then read the products again." }]);
+    // The name was corrected after that read: don't blame the new name.
+    await local.db.prepare("INSERT INTO settings (shop_id, key, value_json, updated_by, updated_at) VALUES ('1', 'ram_vendors', '[\"RAM Mounts\"]', 'staff-42', ?)").bind(Date.now() + 5000).run();
+    expect(await texts()).toEqual([]);
+    expect((await api.get("/api/overview")).json.attention).toContainEqual({ level: "warning", screen: "matching", text: "The RAM vendor name was changed after the last read, which found no products. Read the products from Shopify again." });
+    await local.db.prepare("DELETE FROM settings WHERE shop_id = '1' AND key = 'ram_vendors'").run();
+    await local.db.prepare("UPDATE shops SET installed_at = ? WHERE id = '1'").bind(Date.now()).run();
+    expect((await api.get("/api/overview")).json.setup.read).toBe(false);
+    await local.db.prepare("UPDATE product_syncs SET variants_saved = 3 WHERE id = 'empty'").run();
+    expect((await api.get("/api/overview")).json.setup.read).toBe(true);
+    expect(await texts()).toEqual([]);
+    await local.db.prepare("DELETE FROM product_syncs WHERE id = 'empty'").run();
   });
 
   test("tester choices come from the live import, with counts", async () => {
@@ -108,7 +144,7 @@ describe("Overview, Kit tester and file list routes (made-up data)", () => {
     const answers = { path: "device", device: { make: "Acme", model: "Phone 11" }, location: { area: "Car & Truck", spot: "Windshield" }, drillingOk: false, market: "US" };
     const r = await api.post("/api/tester/run", answers);
     expect(r.status).toBe(200);
-    const direct = await runBuilder(local.db, answers as never, "tester");
+    const direct = await runBuilder(local.db, "1", answers as never, "tester");
     expect(r.json.options.map((o: any) => o.sku)).toEqual(direct.options.map((o) => o.sku));
     expect(r.json.options[0]).toMatchObject({ label: "Best Option", sku: "KIT-A", source: "sold_as_kit" });
     expect(r.json.answers).toEqual(answers);
@@ -173,11 +209,12 @@ describe("Kit tester: question by question (made-up data)", () => {
 
   beforeAll(async () => {
     local = await openLocalDb();
+    await addStore(local.db);
     clearEngineCache();
     clearFactsCache();
     clearQuestionFlowCache();
     api = appFor(local);
-    await upsertVariantRows(local.db, products.map((x, i) => variant(i + 1, x.variants[0].sku)) as never, Date.now());
+    await upsertVariantRows(local.db, products.map((x, i) => variant(i + 1, x.variants[0].sku)) as never, Date.now(), { shopId: "1", actor: "system" });
     const feedText = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: products.length }, products });
     const r = await runImport(local.db, new Response(feedText).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
     expect(r.status).toBe("live");
@@ -223,7 +260,7 @@ describe("Kit tester: question by question (made-up data)", () => {
     expect(r.json.step.status).toBe("results");
     expect(r.json.step.kitSkus).toEqual(["KIT-1", "KIT-2"]);
     expect(r.json.results.ranked.map((k: any) => k.sku).sort()).toEqual(["KIT-1", "KIT-2"]);
-    const direct = await runBuilder(local.db, r.json.step.builderAnswers[0], "shopper");
+    const direct = await runBuilder(local.db, "1", r.json.step.builderAnswers[0], "shopper");
     const directSkus = [...direct.ranked.map((k) => k.sku), ...direct.duplicates.map((d) => d.sku)];
     for (const k of r.json.results.ranked) expect(directSkus).toContain(k.sku);
     expect(r.json.parts).toBeNull();
@@ -279,7 +316,7 @@ describe("Kit tester: question by question (made-up data)", () => {
     const draft = structuredClone((await import("../../engine/questions/flow")).defaultFlow());
     draft.paths[0].questions.find((q) => q.id === "spot")!.shown = false;
     await local.db
-      .prepare("INSERT INTO question_flow_draft (id, flow_json, based_on_version, revision, updated_by, updated_at) VALUES (1, ?, 1, 3, 'staff-7', 0)")
+      .prepare("INSERT INTO question_flow_draft (shop_id, id, flow_json, based_on_version, revision, updated_by, updated_at) VALUES ('1', 1, ?, 1, 3, 'staff-7', 0)")
       .bind(JSON.stringify(draft))
       .run();
     const answers = { model: "phone-11", spot: "car-and-truck--windshield" };
@@ -328,6 +365,7 @@ describe.skipIf(!ramFile || !existsSync(ramFile))("tester choices from RAM's rea
     "every device and device brand listed (answers in the private file); vehicles and locations listed",
     async () => {
       const local = await openLocalDb();
+      await addStore(local.db);
       clearEngineCache();
       try {
         await runImport(local.db, Readable.toWeb(createReadStream(ramFile!)) as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });

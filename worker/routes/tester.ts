@@ -21,6 +21,7 @@
 
 import { Hono } from "hono";
 import type { HonoEnv } from "../env";
+import { shopIdOf } from "../lib/store";
 import { getLiveImportId } from "../import/write";
 import { runBuilder } from "../builder/engine-data";
 import { getFactsData } from "../builder/question-facts-data";
@@ -148,7 +149,7 @@ testerRoutes.post("/run", async (c) => {
   const parsed = parseAnswers(await c.req.json().catch(() => null));
   if ("error" in parsed) return c.json({ error: "bad_request", message: parsed.error }, 400);
   const started = Date.now();
-  const result = await runBuilder(c.env.DB, parsed.answers, "tester");
+  const result = await runBuilder(c.env.DB, shopIdOf(c), parsed.answers, "tester");
   return c.json({ answers: parsed.answers, ...result, tookMs: Date.now() - started });
 });
 
@@ -218,7 +219,7 @@ testerRoutes.post("/step", async (c) => {
   if ("error" in parsed) return c.json({ error: "bad_request", message: parsed.error }, 400);
   const started = Date.now();
   const db = c.env.DB;
-  const [published, data, draft] = await Promise.all([getPublishedFlow(db), getFactsData(db), parsed.flow === "draft" ? getDraft(db) : null]);
+  const [published, data, draft] = await Promise.all([getPublishedFlow(db, shopIdOf(c)), getFactsData(db, shopIdOf(c)), parsed.flow === "draft" ? getDraft(db, shopIdOf(c)) : null]);
   if (parsed.flow === "draft" && !draft?.draft) return c.json({ error: "no_draft", message: "There's no saved draft to try." }, 409);
   const flow = parsed.flow === "draft" ? draft!.draft!.flow : published.flow;
   const input = { flow, path: parsed.path, facts: data.facts[parsed.market], enabledPaths: data.settings.enabledPaths };
@@ -243,7 +244,7 @@ testerRoutes.post("/step", async (c) => {
   const step = nextStep({ ...input, chosen });
 
   // At the end: what a shopper would get (shared with the storefront: builder/shopper-view.ts).
-  const { results, parts } = await stepResults(db, step, parsed.path, data.facts[parsed.market]);
+  const { results, parts } = await stepResults(db, shopIdOf(c), step, parsed.path, data.facts[parsed.market]);
 
   return c.json({
     request: parsed,
@@ -283,10 +284,10 @@ testerRoutes.post("/options", async (c) => {
   const parsed = parseOptionsRequest(await c.req.json().catch(() => null));
   if ("error" in parsed) return c.json({ error: "bad_request", message: parsed.error }, 400);
   const db = c.env.DB;
-  const [published, data] = await Promise.all([getPublishedFlow(db), getFactsData(db)]);
+  const [published, data] = await Promise.all([getPublishedFlow(db, shopIdOf(c)), getFactsData(db, shopIdOf(c))]);
   const facts = data.facts[parsed.market];
   const step = nextStep({ flow: published.flow, path: parsed.path, facts, chosen: parsed.chosen, enabledPaths: data.settings.enabledPaths });
-  const out = await otherOptionsFor(db, step, facts, parsed.kit, parsed.part, "tester");
+  const out = await otherOptionsFor(db, shopIdOf(c), step, facts, parsed.kit, parsed.part, "tester");
   if (out.kind === "not_results") return c.json({ error: "not_results", message: "These answers don't end with results yet." }, 409);
   if (out.kind === "kit_not_shown") return c.json({ error: "kit_not_found", message: `${parsed.kit} isn't in the results for these answers.` }, 404);
   if (out.kind === "unavailable") {

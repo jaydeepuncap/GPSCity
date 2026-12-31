@@ -58,7 +58,7 @@ export function gpsVariantsFromCsv(text: string): GpsVariant[] {
   const header = rows[0] ?? [];
   const col = (name: string) => {
     const i = header.indexOf(name);
-    if (i === -1) throw new Error(`GPS City product file has no "${name}" column`);
+    if (i === -1) throw new Error(`Product file has no "${name}" column`);
     return i;
   };
   const idx = Object.fromEntries(Object.entries(GPS_COLUMNS).map(([k, name]) => [k, col(name)])) as Record<keyof typeof GPS_COLUMNS, number>;

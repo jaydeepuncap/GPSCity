@@ -1,23 +1,24 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Candidate, Reason } from "../../engine/types";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { shopperReasons, toShopperKit } from "./shopper-view";
 import { storeProducts, type StoreProduct } from "./store-products";
 
 // Made-up data.
 
-describe("GPS City's product for a RAM part", () => {
+describe("Your store's product for a RAM part", () => {
   let local: LocalDb;
   const add = async (n: number, sku: string, { status = "ACTIVE", availability = null as string | null, image = null as string | null, variantImage = null as string | null, deleted = 0 } = {}) => {
     await local.db.batch([
       local.db.prepare("INSERT OR IGNORE INTO ram_products (sku) VALUES (?)").bind(sku),
-      local.db.prepare("INSERT INTO shopify_products (id, handle, title, status, availability, image_url) VALUES (?, ?, ?, ?, ?, ?)").bind(`p${n}`, `handle-${n}`, ` Name ${n} `, status, availability, image),
-      local.db.prepare("INSERT INTO shopify_variants (variant_id, product_id, image_url, deleted) VALUES (?, ?, ?, ?)").bind(`v${n}`, `p${n}`, variantImage, deleted),
-      local.db.prepare("INSERT INTO product_links (variant_id, ram_sku) VALUES (?, ?)").bind(`v${n}`, sku),
+      local.db.prepare("INSERT INTO shopify_products (shop_id, id, handle, title, status, availability, image_url) VALUES ('1', ?, ?, ?, ?, ?, ?)").bind(`p${n}`, `handle-${n}`, ` Name ${n} `, status, availability, image),
+      local.db.prepare("INSERT INTO shopify_variants (shop_id, variant_id, product_id, image_url, deleted) VALUES ('1', ?, ?, ?, ?)").bind(`v${n}`, `p${n}`, variantImage, deleted),
+      local.db.prepare("INSERT INTO product_links (shop_id, variant_id, ram_sku) VALUES ('1', ?, ?)").bind(`v${n}`, sku),
     ]);
   };
   beforeAll(async () => {
     local = await openLocalDb();
+    await addStore(local.db);
     await add(1, "PLAIN", { image: "https://cdn.example.test/p.jpg" });
     await add(2, "OWN-PICTURE", { image: "https://cdn.example.test/p.jpg", variantImage: "https://cdn.example.test/v.jpg" });
     await add(3, "DRAFT", { status: "DRAFT" });
@@ -30,35 +31,35 @@ describe("GPS City's product for a RAM part", () => {
   afterAll(async () => local?.close());
 
   test("name, address, picture and variant; the variant's own picture first", async () => {
-    const found = await storeProducts(local.db, ["PLAIN", "OWN-PICTURE", "PLAIN"]);
+    const found = await storeProducts(local.db, "1", ["PLAIN", "OWN-PICTURE", "PLAIN"]);
     expect(found.get("PLAIN")).toEqual({ title: "Name 1", handle: "handle-1", image: "https://cdn.example.test/p.jpg", variantId: "v1", labels: [] });
     expect(found.get("OWN-PICTURE")!.image).toBe("https://cdn.example.test/v.jpg");
   });
   test("nothing for a part that isn't on sale, is unknown, or is linked twice", async () => {
-    expect([...(await storeProducts(local.db, ["DRAFT", "DELETED", "TWICE", "UNKNOWN"])).keys()]).toEqual([]);
+    expect([...(await storeProducts(local.db, "1", ["DRAFT", "DELETED", "TWICE", "UNKNOWN"])).keys()]).toEqual([]);
   });
   test("special order gets its label; a discontinued part can't be bought on its own", async () => {
-    const found = await storeProducts(local.db, ["SPECIAL", "GONE"]);
+    const found = await storeProducts(local.db, "1", ["SPECIAL", "GONE"]);
     expect(found.get("SPECIAL")).toMatchObject({ variantId: "v7", labels: ["Special order"] });
     expect(found.get("GONE")).toMatchObject({ variantId: null, handle: "handle-8" });
   });
   test("a product in several lengths: its name doesn't say which one, so none is given", async () => {
     await add(9, "SHORT");
-    await local.db.prepare("INSERT INTO shopify_variants (variant_id, product_id) VALUES ('v9-long', 'p9')").run();
-    expect((await storeProducts(local.db, ["SHORT"])).get("SHORT")).toMatchObject({ title: null, handle: "handle-9", variantId: "v9" });
+    await local.db.prepare("INSERT INTO shopify_variants (shop_id, variant_id, product_id) VALUES ('1', 'v9-long', 'p9')").run();
+    expect((await storeProducts(local.db, "1", ["SHORT"])).get("SHORT")).toMatchObject({ title: null, handle: "handle-9", variantId: "v9" });
     await local.db.prepare("UPDATE shopify_variants SET deleted = 1 WHERE variant_id = 'v9-long'").run();
-    expect((await storeProducts(local.db, ["SHORT"])).get("SHORT")!.title).toBe("Name 9");
+    expect((await storeProducts(local.db, "1", ["SHORT"])).get("SHORT")!.title).toBe("Name 9");
   });
   test("works for more parts than one query can ask for", async () => {
     const many = Array.from({ length: 200 }, (_, i) => `NONE-${i}`);
-    expect((await storeProducts(local.db, [...many, "PLAIN"])).size).toBe(1);
-    expect((await storeProducts(local.db, [])).size).toBe(0);
+    expect((await storeProducts(local.db, "1", [...many, "PLAIN"])).size).toBe(1);
+    expect((await storeProducts(local.db, "1", [])).size).toBe(0);
   });
 });
 
 describe("why this fits, in words for shoppers", () => {
   const reasons: Reason[] = [
-    { rule: "sold_as_kit", text: "GPS City sells this RAM kit as one product." },
+    { rule: "sold_as_kit", text: "Your store sells this RAM kit as one product." },
     { rule: "device", text: "Lists the Acme Phone 11 (taken from its holder), marked best fit by RAM." },
     { rule: "location", text: "Mounts on Car & Truck › Dashboard (staff correction)." },
     { rule: "drilling", text: "Drilling is OK (mounting: Drill-Down)." },

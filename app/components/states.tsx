@@ -37,5 +37,5 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 }
 
 export function OutsideAdmin() {
-  return <s-banner tone="info">Open this app from the Shopify admin to see GPS City's data.</s-banner>;
+  return <s-banner tone="info">Open this app from the Shopify admin to see your store's data.</s-banner>;
 }

@@ -100,7 +100,7 @@ export function BasicCard({ p }: { p: RamProductDetail }) {
     ["In RAM's data", p.firstSeenAt ? `Yes, since ${day(p.firstSeenAt)}` : "Yes"],
     ["Last RAM update", p.ramDataAt ? day(p.ramDataAt) : "—"],
     ["RAM group", p.solutionType ?? "—"],
-    ["Sold by GPS City", p.soldByGpsCity ? "Yes" : "No"],
+    ["Sold in your store", p.soldByGpsCity ? "Yes" : "No"],
   ];
   return (
     <s-section heading="Basic information" subheading="From RAM's data. These can't be changed here.">

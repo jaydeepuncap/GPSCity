@@ -72,7 +72,7 @@ describe("check before add to cart (made-up data)", () => {
   const kit = (over: Record<string, unknown> = {}) => ({ kind: "kit", path: "device", market: "US", chosen, kit: "KIT-1", ...over });
   const setAssembled = async (mode: string) => {
     await local.db
-      .prepare("INSERT INTO settings (key, value_json, updated_by, updated_at) VALUES (?, ?, 'test', 0) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json")
+      .prepare("INSERT INTO settings (shop_id, key, value_json, updated_by, updated_at) VALUES ('1', ?, ?, 'test', 0) ON CONFLICT(shop_id, key) DO UPDATE SET value_json = excluded.value_json")
       .bind(ENGINE_SETTINGS_KEY, JSON.stringify({ assembledKits: mode }))
       .run();
     clearEngineCache();
@@ -86,11 +86,11 @@ describe("check before add to cart (made-up data)", () => {
     clearFactsCache();
     clearQuestionFlowCache();
     clearPartSearchCache();
-    env = { DB: local.db, SHOPIFY_API_SECRET: SECRET, ALLOWED_SHOP_DOMAIN: SHOP } as unknown as Env;
-    await upsertVariantRows(local.db, linked.map(variant) as never, Date.now());
+    env = { DB: local.db, SHOPIFY_API_SECRET: SECRET } as unknown as Env;
+    await local.db.prepare("INSERT INTO shops (id, domain, access_token) VALUES ('1', ?, 'v1:made-up')").bind(SHOP).run();
+    await upsertVariantRows(local.db, linked.map(variant) as never, Date.now(), { shopId: "1", actor: "system" });
     const feedText = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: products.length }, products });
     expect((await runImport(local.db, new Response(feedText).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" })).status).toBe("live");
-    await local.db.prepare("INSERT INTO shops (id, domain, access_token) VALUES ('1', ?, 'v1:made-up')").bind(SHOP).run();
     cartDeps.live = () => async (ids) => {
       liveCalls.push(ids);
       if (shopifyDown) throw new Error("made-up network failure");
@@ -223,8 +223,8 @@ describe("check before add to cart (made-up data)", () => {
 
   test("a part from search: one line without a _kit label; Call us rules as in search", async () => {
     expect((await check({ kind: "part", sku: "ARM-3" })).json).toEqual({ ok: true, lines: [{ id: 6, variantId: gid("ARM-3"), sku: "ARM-3", quantity: 1 }] });
-    expect((await check({ kind: "part", sku: "ARM-NOTSOLD" })).json.message).toBe("ARM-NOTSOLD isn't sold online. Please call us.");
-    expect((await check({ kind: "part", sku: "ZZZ-1" })).json.message).toBe("ZZZ-1 isn't a part number we know. Please call us.");
+    expect((await check({ kind: "part", sku: "ARM-NOTSOLD" })).json.message).toBe("ARM-NOTSOLD isn't sold online. Please contact us.");
+    expect((await check({ kind: "part", sku: "ZZZ-1" })).json.message).toBe("ZZZ-1 isn't a part number we know. Please contact us.");
   });
 
   test("Shopify can't be asked: 'try again', nothing added unchecked", async () => {

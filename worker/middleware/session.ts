@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import type { HonoEnv } from "../env";
-import { getShopify, isAllowedShop, isValidShopDomain } from "../lib/shopify";
+import { getShopify, isValidShopDomain } from "../lib/shopify";
 import { ensureInstalled } from "../auth";
 
 /**
@@ -37,13 +37,8 @@ export const sessionAuth: MiddlewareHandler<HonoEnv> = async (c, next) => {
     return c.json({ error: "unauthorized", message: "Invalid session token" }, 401);
   }
 
-  // Single-store app: only the store in ALLOWED_SHOP_DOMAIN gets in (and is
-  // installed). Any other store, or every store when the setting is empty, is
-  // refused before anything is stored for it.
-  if (!isAllowedShop(c.env, shopDomain)) {
-    return c.json({ error: "shop_not_allowed", message: "This app is only for GPS City's store." }, 403);
-  }
-
+  // Which stores can install the app is decided in Shopify (custom distribution,
+  // one organization): only then does Shopify sign a token for them and exchange it.
   let shop;
   try {
     shop = await ensureInstalled(c.env, shopDomain, token);

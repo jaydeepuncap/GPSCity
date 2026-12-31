@@ -59,6 +59,8 @@ export interface StartImportOptions {
   fileGeneratedAt?: string | null;
   fileBytes?: number | null;
   startedBy: string; // "schedule" or staff user id
+  /** The store `startedBy` is staff of; leave out for the nightly job and the command line */
+  staffOf?: string;
   /** For tests; defaults to a random id */
   importId?: string;
 }
@@ -99,7 +101,7 @@ function insertMany(
 }
 
 export async function getLiveImportId(db: D1Database, feedType: string): Promise<string | null> {
-  const row = await db.prepare("SELECT value_json FROM settings WHERE key = ?").bind(LIVE_IMPORT_KEY(feedType)).first<{ value_json: string }>();
+  const row = await db.prepare("SELECT value_json FROM settings WHERE shop_id = '' AND key = ?").bind(LIVE_IMPORT_KEY(feedType)).first<{ value_json: string }>();
   if (!row) return null;
   try {
     const v = JSON.parse(row.value_json);

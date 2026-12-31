@@ -11,23 +11,15 @@
 
 import { LIVE_IMPORT_KEY, getLiveImportId } from "./write";
 import { ramHistoryStatements } from "../history/ram-events";
+import { APP_WIDE, auditStmt, saveSettingStmt } from "../lib/store";
+
+/** Who switched, and of which store that person is staff (null: automatic, or the command line). RAM's data itself is common to every store. */
+export interface Switcher {
+  actor: string;
+  shopId: string | null;
+}
 
 const now = () => Date.now();
-
-function auditStmt(db: D1Database, actor: string, action: string, target: string, details: unknown) {
-  return db
-    .prepare("INSERT INTO audit_log (id, actor, action, target, details_json, at) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(crypto.randomUUID(), actor, action, target, JSON.stringify(details), now());
-}
-
-function pointerStmt(db: D1Database, feedType: string, importId: string, actor: string) {
-  return db
-    .prepare(
-      `INSERT INTO settings (key, value_json, updated_by, updated_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
-    )
-    .bind(LIVE_IMPORT_KEY(feedType), JSON.stringify(importId), actor, now());
-}
 
 async function importInfo(db: D1Database, importId: string) {
   return db.prepare("SELECT id, feed_type, status FROM feed_imports WHERE id = ?").bind(importId).first<{ id: string; feed_type: string; status: string }>();
@@ -52,7 +44,7 @@ async function historyFor(
 }
 
 /** Make a validated import live; the previous live import becomes "archived". */
-export async function goLive(db: D1Database, importId: string, actor: string, warnings: string[] = []): Promise<void> {
+export async function goLive(db: D1Database, importId: string, { actor, shopId }: Switcher, warnings: string[] = []): Promise<void> {
   const imp = await importInfo(db, importId);
   if (!imp) throw new Error(`Import ${importId} not found`);
   if (imp.status !== "validating") throw new Error(`Import ${importId} is "${imp.status}", not ready to go live`);
@@ -61,8 +53,8 @@ export async function goLive(db: D1Database, importId: string, actor: string, wa
   await db.batch([
     db.prepare("UPDATE feed_imports SET status = 'archived' WHERE feed_type = ? AND status = 'live' AND id <> ?").bind(imp.feed_type, importId),
     db.prepare("UPDATE feed_imports SET status = 'live', finished_at = ? WHERE id = ?").bind(at, importId),
-    pointerStmt(db, imp.feed_type, importId, actor),
-    auditStmt(db, actor, "import.live", importId, { feedType: imp.feed_type, warnings }),
+    saveSettingStmt(db, APP_WIDE, LIVE_IMPORT_KEY(imp.feed_type), importId, actor),
+    auditStmt(db, shopId, actor, "import.live", importId, { feedType: imp.feed_type, warnings }),
     ...history,
   ]);
 }
@@ -73,11 +65,11 @@ export async function rejectImport(
   importId: string,
   status: "rejected" | "failed",
   problems: string[],
-  actor: string,
+  { actor, shopId }: Switcher,
 ): Promise<void> {
   await db.batch([
     db.prepare("UPDATE feed_imports SET status = ?, problems_json = ?, finished_at = ? WHERE id = ?").bind(status, JSON.stringify(problems), now(), importId),
-    auditStmt(db, actor, `import.${status}`, importId, { problems }),
+    auditStmt(db, shopId, actor, `import.${status}`, importId, { problems }),
   ]);
 }
 
@@ -86,7 +78,7 @@ export async function rejectImport(
  * (status "archived" or "rolled_back") can be restored; the import being
  * replaced is marked "rolled_back".
  */
-export async function rollBack(db: D1Database, targetImportId: string, actor: string): Promise<void> {
+export async function rollBack(db: D1Database, targetImportId: string, { actor, shopId }: Switcher): Promise<void> {
   const target = await importInfo(db, targetImportId);
   if (!target) throw new Error(`Import ${targetImportId} not found`);
   if (target.status !== "archived" && target.status !== "rolled_back") {
@@ -97,8 +89,8 @@ export async function rollBack(db: D1Database, targetImportId: string, actor: st
   await db.batch([
     db.prepare("UPDATE feed_imports SET status = 'rolled_back' WHERE feed_type = ? AND status = 'live'").bind(target.feed_type),
     db.prepare("UPDATE feed_imports SET status = 'live' WHERE id = ?").bind(targetImportId),
-    pointerStmt(db, target.feed_type, targetImportId, actor),
-    auditStmt(db, actor, "import.rollback", targetImportId, { feedType: target.feed_type, from: currentId }),
+    saveSettingStmt(db, APP_WIDE, LIVE_IMPORT_KEY(target.feed_type), targetImportId, actor),
+    auditStmt(db, shopId, actor, "import.rollback", targetImportId, { feedType: target.feed_type, from: currentId }),
     ...history,
   ]);
 }

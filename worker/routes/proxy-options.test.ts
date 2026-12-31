@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Env, HonoEnv } from "../env";
 import worker from "../index";
 import { parseRawQuery, signedString } from "../lib/app-proxy";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { upsertVariantRows } from "../matching/bulk";
 import { clearEngineCache, ENGINE_SETTINGS_KEY } from "../builder/engine-data";
@@ -44,7 +44,7 @@ describe("See other options (made-up data)", () => {
   const json = { "Content-Type": "application/json" };
   let chosen: Array<{ question: string; option: string }> = [];
   const staff = new Hono<HonoEnv>();
-  staff.use("*", async (c, next) => (c.set("staffUserId", "staff-1"), next()));
+  staff.use("*", async (c, next) => (c.set("staffUserId", "staff-1"), c.set("shopId", "1"), next()));
   staff.route("/api/tester", testerRoutes);
 
   const shopper = async (path: string, body: unknown) => {
@@ -58,7 +58,7 @@ describe("See other options (made-up data)", () => {
   };
   const setAssembled = async (mode: "off" | "tester_only" | "live") => {
     await local.db
-      .prepare("INSERT INTO settings (key, value_json, updated_by, updated_at) VALUES (?, ?, 'test', 0) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json")
+      .prepare("INSERT INTO settings (shop_id, key, value_json, updated_by, updated_at) VALUES ('1', ?, ?, 'test', 0) ON CONFLICT(shop_id, key) DO UPDATE SET value_json = excluded.value_json")
       .bind(ENGINE_SETTINGS_KEY, JSON.stringify({ assembledKits: mode }))
       .run();
     clearEngineCache();
@@ -68,11 +68,12 @@ describe("See other options (made-up data)", () => {
 
   beforeAll(async () => {
     local = await openLocalDb();
+    await addStore(local.db, "1", SHOP);
     clearEngineCache();
     clearFactsCache();
     clearQuestionFlowCache();
-    env = { DB: local.db, SHOPIFY_API_SECRET: SECRET, ALLOWED_SHOP_DOMAIN: SHOP } as unknown as Env;
-    await upsertVariantRows(local.db, products.map((x, i) => variant(i + 1, x.variants[0].sku)) as never, Date.now());
+    env = { DB: local.db, SHOPIFY_API_SECRET: SECRET } as unknown as Env;
+    await upsertVariantRows(local.db, products.map((x, i) => variant(i + 1, x.variants[0].sku)) as never, Date.now(), { shopId: "1", actor: "system" });
     const feedText = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: products.length }, products });
     const r = await runImport(local.db, new Response(feedText).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
     expect(r.status).toBe("live");
@@ -130,7 +131,7 @@ describe("See other options (made-up data)", () => {
 
   test("other parts of the kit: base and holder", async () => {
     const base = await shopper("options", ask({ part: "BASE-1" }));
-    expect(base.json).toMatchObject({ status: "options", replaces: "BASE-1", options: [], message: "No other part GPS City sells is proven to fit in place of BASE-1." });
+    expect(base.json).toMatchObject({ status: "options", replaces: "BASE-1", options: [], message: "No other part we sell is proven to fit in place of BASE-1." });
   });
 
   test("only kits the shopper was shown, and only their parts", async () => {

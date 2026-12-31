@@ -22,9 +22,9 @@ const QUESTION_ID = "check-one-question";
 const STEP_HELP: Record<string, string> = {
   pinned: "Kits staff pinned (in \u201cPins and hides\u201d below) come first, in their pinned position.",
   source: "A boxed RAM kit beats the same kit bought as separate parts, which beats a kit the Builder puts together.",
-  in_stock: "Options GPS City can ship now come first, then unknown stock, then out of stock. For parts, every part must be in stock.",
+  in_stock: "Options your store can ship now come first, then unknown stock, then out of stock. For parts, every part must be in stock.",
   ram_best_fit: "Kits RAM marks as the best fit for the shopper's device come first.",
-  lower_price: "Cheaper first, using GPS City's price in the shopper's market (US or Canada). For parts, their prices are added up.",
+  lower_price: "Cheaper first, using your store's price in the shopper's market (US or Canada). For parts, their prices are added up.",
 };
 
 /**

@@ -75,7 +75,7 @@ describe("part-number search: kits and (Legacy) products (made-up data)", () => 
     ).json()) as any;
   const setSettings = async (value: unknown) => {
     await local.db
-      .prepare("INSERT INTO settings (key, value_json, updated_by, updated_at) VALUES (?, ?, 'test', 0) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json")
+      .prepare("INSERT INTO settings (shop_id, key, value_json, updated_by, updated_at) VALUES ('1', ?, ?, 'test', 0) ON CONFLICT(shop_id, key) DO UPDATE SET value_json = excluded.value_json")
       .bind(ENGINE_SETTINGS_KEY, JSON.stringify(value))
       .run();
     clearPartSearchCache();
@@ -84,12 +84,12 @@ describe("part-number search: kits and (Legacy) products (made-up data)", () => 
   beforeAll(async () => {
     local = await openLocalDb();
     clearEngineCache();
-    env = { DB: local.db, SHOPIFY_API_SECRET: SECRET, ALLOWED_SHOP_DOMAIN: SHOP } as unknown as Env;
-    await upsertVariantRows(local.db, variants as never, Date.now());
+    env = { DB: local.db, SHOPIFY_API_SECRET: SECRET } as unknown as Env;
+    await local.db.prepare("INSERT INTO shops (id, domain, access_token) VALUES ('1', ?, 'v1:made-up')").bind(SHOP).run();
+    await upsertVariantRows(local.db, variants as never, Date.now(), { shopId: "1", actor: "system" });
     const feedText = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: products.length }, products });
     expect((await runImport(local.db, new Response(feedText).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" })).status).toBe("live");
-    await local.db.prepare("INSERT INTO shops (id, domain, access_token) VALUES ('1', ?, 'v1:made-up')").bind(SHOP).run();
-    await local.db.prepare("INSERT INTO pins_hides (id, kit_sku, action, reason, created_by) VALUES ('h1', 'PT-HIDDEN', 'hide', 'note', 'staff-9')").run();
+    await local.db.prepare("INSERT INTO pins_hides (shop_id, id, kit_sku, action, reason, created_by) VALUES ('1', 'h1', 'PT-HIDDEN', 'hide', 'note', 'staff-9')").run();
     clearPartSearchCache();
     cartDeps.live = () => async (ids) => new Map(ids.map((x): [string, LiveVariant] => [x, { exists: true, active: true, availableForSale: x !== soldOut }]));
   }, 60_000);
@@ -138,11 +138,11 @@ describe("part-number search: kits and (Legacy) products (made-up data)", () => 
       const r = await one(sku);
       expect([r.callUs, r.variantId, r.lines, r.soldAs], sku).toEqual([true, null, [], null]);
       expect(r.parts, sku).toHaveLength(2);
-      expect((await cart(sku)).message, sku).toBe(`${sku} isn't sold online. Please call us.`);
+      expect((await cart(sku)).message, sku).toBe(`${sku} isn't sold online. Please contact us.`);
     }
   });
 
-  test("a part lists up to 5 kits GPS City sells that contain it (one product first, in stock first) and how many more", async () => {
+  test("a part lists up to 5 kits your store sells that contain it (one product first, in stock first) and how many more", async () => {
     const r = await one("PT-ARM");
     expect(r.usedIn.kits.map((k: any) => `${k.sku} ${k.soldAs}`)).toEqual(["KT-ONE-2 kit", "KT-ONE-3 kit", "KT-ONE-4 kit", "KT-ONE-5 kit", "KT-ONE-6 kit"]);
     expect(r.usedIn.more).toBe(4); // KT-ONE-1 (sold out), KT-DRAFT, KT-NESTED, KT-PARTS; never KT-MISSING, -USESHIDDEN, -USESDISC or the Legacy kit
@@ -154,7 +154,7 @@ describe("part-number search: kits and (Legacy) products (made-up data)", () => 
   test("(Legacy) products are hidden in search and the cart; the newer part number is found instead", async () => {
     expect(await search("KT-OLD")).toMatchObject({ status: "not_found", results: [], callUs: true });
     expect((await search("PT-OLD")).results.map((x: any) => x.sku)).toEqual(["PT-OLDU"]);
-    for (const sku of ["KT-OLD", "PT-OLD"]) expect(await cart(sku), sku).toMatchObject({ ok: false, message: `${sku} isn't a part number we know. Please call us.` });
+    for (const sku of ["KT-OLD", "PT-OLD"]) expect(await cart(sku), sku).toMatchObject({ ok: false, message: `${sku} isn't a part number we know. Please contact us.` });
   });
 
   test("(Legacy) products show when Settings doesn't hide them", async () => {

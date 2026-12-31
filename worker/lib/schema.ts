@@ -56,6 +56,18 @@ export const shops = sqliteTable(
 );
 
 /**
+ * Which store a row belongs to: shops.id (several stores of one organization
+ * share this database, each with its own data). Null = RAM's data, common to
+ * all stores (e.g. "added by a RAM update"). Every save of a store's row names
+ * the store (lib/store.ts).
+ *
+ * Deliberately NOT a database link to shops: erasing a store deletes its rows
+ * table by table (webhook-handlers.ts), so no change to the shops table can
+ * ever take other rows with it.
+ */
+const shopId = () => text("shop_id");
+
+/**
  * One row per Shopify webhook delivery, used to skip duplicates.
  * id = X-Shopify-Webhook-Id; (topic, event_id) is unique so a second delivery
  * of the same change (X-Shopify-Event-Id) is skipped too.
@@ -84,7 +96,7 @@ export const webhookEvents = sqliteTable(
 /* ===================================================================
  * RAM Mount Builder: nightly RAM feed import (R1) and staff corrections (R8).
  *
- * This is a single-store custom app, so RAM data is not split per shop.
+ * RAM's data is common to every store, so it is not split per shop.
  *
  * Versioning: every distinct version of a RAM product is stored ONCE in
  * ram_product_versions, keyed by a content fingerprint (hash of its clean
@@ -262,6 +274,7 @@ export const corrections = sqliteTable(
   "corrections",
   {
     id: text("id").primaryKey(),
+    shopId: shopId(),
     sku: text("sku")
       .notNull()
       .references(() => ramProducts.sku),
@@ -275,24 +288,34 @@ export const corrections = sqliteTable(
     undoneBy: text("undone_by"),
     undoneAt: integer("undone_at", { mode: "timestamp_ms" }),
   },
-  (t) => [index("corrections_sku_field_idx").on(t.sku, t.field)],
+  (t) => [index("corrections_sku_field_idx").on(t.sku, t.field), index("corrections_shop_idx").on(t.shopId, t.sku)],
 );
 
-/** App settings as key/value JSON, including "live_import:<feed>" pointers. */
-export const settings = sqliteTable("settings", {
-  key: text("key").primaryKey(),
-  valueJson: text("value_json").notNull(),
-  updatedBy: text("updated_by"),
-  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
-    .notNull()
-    .default(sql`(unixepoch() * 1000)`),
-});
+/**
+ * Settings as key/value JSON, one set per store. shop_id "" = for the whole app:
+ * RAM's data ("live_import:<feed>", "ram_etag:<feed>", "import_limits") and the
+ * token-renewal markers ("token_lock:<store address>").
+ */
+export const settings = sqliteTable(
+  "settings",
+  {
+    shopId: text("shop_id").notNull().default(""), // "" = for the whole app
+    key: text("key").notNull(),
+    valueJson: text("value_json").notNull(),
+    updatedBy: text("updated_by"),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (t) => [primaryKey({ columns: [t.shopId, t.key] })],
+);
 
 /** Who changed what in the admin, and when. */
 export const auditLog = sqliteTable(
   "audit_log",
   {
     id: text("id").primaryKey(),
+    shopId: shopId(), // null = automatic, for no store (e.g. a nightly RAM update)
     actor: text("actor").notNull(), // staff user id, or "schedule"/"system"
     action: text("action").notNull(), // e.g. "correction.add", "import.rollback"
     target: text("target"), // e.g. SKU or import id
@@ -301,7 +324,7 @@ export const auditLog = sqliteTable(
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
   },
-  (t) => [index("audit_log_at_idx").on(t.at), index("audit_log_target_idx").on(t.target)],
+  (t) => [index("audit_log_at_idx").on(t.at), index("audit_log_target_idx").on(t.target), index("audit_log_shop_idx").on(t.shopId, t.at)],
 );
 
 /* ===================================================================
@@ -317,6 +340,7 @@ export const shopifyProducts = sqliteTable(
   "shopify_products",
   {
     id: text("id").primaryKey(), // gid://shopify/Product/<id> (or "csv:<handle>" from the local CSV loader)
+    shopId: shopId(),
     // The number at the end of the GID: Shopify admin links use it
     // (shopify:admin/products/<number>). Null for local CSV rows.
     numericId: text("numeric_id"),
@@ -338,6 +362,7 @@ export const shopifyProducts = sqliteTable(
     index("shopify_products_mpn_idx").on(t.mpn),
     index("shopify_products_vendor_idx").on(t.vendor),
     index("shopify_products_handle_idx").on(t.handle),
+    index("shopify_products_shop_idx").on(t.shopId),
   ],
 );
 
@@ -346,6 +371,7 @@ export const shopifyVariants = sqliteTable(
   "shopify_variants",
   {
     variantId: text("variant_id").primaryKey(), // gid://shopify/ProductVariant/<id>
+    shopId: shopId(),
     productId: text("product_id")
       .notNull()
       .references(() => shopifyProducts.id, { onDelete: "cascade" }),
@@ -370,6 +396,7 @@ export const shopifyVariants = sqliteTable(
     index("shopify_variants_product_idx").on(t.productId),
     index("shopify_variants_barcode_idx").on(t.barcode),
     index("shopify_variants_sku_idx").on(t.sku),
+    index("shopify_variants_shop_idx").on(t.shopId),
   ],
 );
 
@@ -380,6 +407,7 @@ export const productLinks = sqliteTable(
     variantId: text("variant_id")
       .primaryKey()
       .references(() => shopifyVariants.variantId, { onDelete: "cascade" }),
+    shopId: shopId(),
     ramSku: text("ram_sku").references(() => ramProducts.sku), // null = not matched
     method: text("method"), // manual | mpn | barcode | null
     problems: text("problems").notNull().default(""), // "|"-joined problem codes (worker/matching/match.ts)
@@ -387,27 +415,33 @@ export const productLinks = sqliteTable(
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
   },
-  (t) => [index("product_links_ram_sku_idx").on(t.ramSku)],
+  (t) => [index("product_links_ram_sku_idx").on(t.ramSku), index("product_links_shop_idx").on(t.shopId, t.ramSku)],
 );
 
 /** Staff's manual choices; they beat MPN and barcode and survive every sync. History: product_history. */
-export const manualLinks = sqliteTable("manual_links", {
-  variantId: text("variant_id")
-    .primaryKey()
-    .references(() => shopifyVariants.variantId, { onDelete: "cascade" }),
-  ramSku: text("ram_sku").references(() => ramProducts.sku), // null = staff confirmed "no RAM match"
-  reason: text("reason"),
-  createdBy: text("created_by").notNull(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
-    .notNull()
-    .default(sql`(unixepoch() * 1000)`),
-});
+export const manualLinks = sqliteTable(
+  "manual_links",
+  {
+    variantId: text("variant_id")
+      .primaryKey()
+      .references(() => shopifyVariants.variantId, { onDelete: "cascade" }),
+    shopId: shopId(),
+    ramSku: text("ram_sku").references(() => ramProducts.sku), // null = staff confirmed "no RAM match"
+    reason: text("reason"),
+    createdBy: text("created_by").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (t) => [index("manual_links_shop_idx").on(t.shopId)],
+);
 
 /** Each read of GPS City's products from Shopify (bulk export), for the Overview screen. */
 export const productSyncs = sqliteTable(
   "product_syncs",
   {
     id: text("id").primaryKey(),
+    shopId: shopId(),
     kind: text("kind").notNull(), // "bulk" (full read) | "webhook" (one product)
     bulkOperationId: text("bulk_operation_id"), // gid://shopify/BulkOperation/<id>
     status: text("status").notNull().default("running"), // running | completed | failed
@@ -420,7 +454,7 @@ export const productSyncs = sqliteTable(
       .default(sql`(unixepoch() * 1000)`),
     finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
   },
-  (t) => [index("product_syncs_started_idx").on(t.startedAt), index("product_syncs_bulk_idx").on(t.bulkOperationId)],
+  (t) => [index("product_syncs_started_idx").on(t.startedAt), index("product_syncs_bulk_idx").on(t.bulkOperationId), index("product_syncs_shop_idx").on(t.shopId, t.startedAt)],
 );
 
 /**
@@ -432,6 +466,7 @@ export const pinsHides = sqliteTable(
   "pins_hides",
   {
     id: text("id").primaryKey(),
+    shopId: shopId(),
     kitSku: text("kit_sku").notNull(), // RAM kit SKU (or an assembled kit's part list)
     action: text("action").notNull(), // pin | hide
     deviceMake: text("device_make"), // null = everywhere
@@ -443,7 +478,7 @@ export const pinsHides = sqliteTable(
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
   },
-  (t) => [index("pins_hides_kit_idx").on(t.kitSku)],
+  (t) => [index("pins_hides_kit_idx").on(t.kitSku), index("pins_hides_shop_idx").on(t.shopId, t.kitSku)],
 );
 
 /**
@@ -456,6 +491,7 @@ export const productHistory = sqliteTable(
   "product_history",
   {
     id: text("id").primaryKey(),
+    shopId: shopId(), // null = a line about RAM's data (ram_added, ram_changed, ram_removed, ram_back)
     at: integer("at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
@@ -475,61 +511,75 @@ export const productHistory = sqliteTable(
     index("product_history_ram_sku_idx").on(t.ramSku, t.at),
     index("product_history_variant_idx").on(t.variantId, t.at),
     index("product_history_at_idx").on(t.at),
+    index("product_history_shop_idx").on(t.shopId, t.at),
   ],
 );
 
 /**
  * Question flow (R4a, R14): each PUBLISHED version of the Builder's question
  * list (engine/questions/flow.ts). Never edited or deleted, so any version can
- * be restored. The highest version number is the one shoppers get; Restore
+ * be restored. The store's highest version number is the one shoppers get; Restore
  * makes a draft, and publishing it adds a new version.
  */
-export const questionFlowVersions = sqliteTable("question_flow_versions", {
-  version: integer("version").primaryKey(), // 1, 2, 3...
-  flowJson: text("flow_json").notNull(),
-  summary: text("summary").notNull(), // plain English: what changed
-  publishedBy: text("published_by").notNull(), // Shopify staff user id (ID token "sub"), or "system"
-  publishedAt: integer("published_at", { mode: "timestamp_ms" })
-    .notNull()
-    .default(sql`(unixepoch() * 1000)`),
-  restoredFrom: integer("restored_from"), // version it was restored from, if any
-});
+export const questionFlowVersions = sqliteTable(
+  "question_flow_versions",
+  {
+    shopId: text("shop_id").notNull().default(""),
+    version: integer("version").notNull(), // 1, 2, 3... for each store
+    flowJson: text("flow_json").notNull(),
+    summary: text("summary").notNull(), // plain English: what changed
+    publishedBy: text("published_by").notNull(), // Shopify staff user id (ID token "sub"), or "system"
+    publishedAt: integer("published_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    restoredFrom: integer("restored_from"), // version it was restored from, if any
+  },
+  (t) => [primaryKey({ columns: [t.shopId, t.version] })],
+);
 
 /**
- * The one draft of the question list staff are editing (row id 1). Shoppers
+ * The one draft of the question list each store's staff are editing. Shoppers
  * never see it. `revision` goes up by one on every save, so two people can't
  * overwrite each other's changes without noticing.
  */
-export const questionFlowDraft = sqliteTable("question_flow_draft", {
-  id: integer("id").primaryKey(), // always 1
-  flowJson: text("flow_json").notNull(),
-  basedOnVersion: integer("based_on_version").notNull(),
-  revision: integer("revision").notNull().default(1),
-  updatedBy: text("updated_by").notNull(),
-  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
-    .notNull()
-    .default(sql`(unixepoch() * 1000)`),
-  restoredFrom: integer("restored_from"), // the version Restore copied in, if any (kept until published or discarded)
-});
+export const questionFlowDraft = sqliteTable(
+  "question_flow_draft",
+  {
+    shopId: text("shop_id").notNull().default("").primaryKey(),
+    id: integer("id").notNull().default(1), // always 1
+    flowJson: text("flow_json").notNull(),
+    basedOnVersion: integer("based_on_version").notNull(),
+    revision: integer("revision").notNull().default(1),
+    updatedBy: text("updated_by").notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    restoredFrom: integer("restored_from"), // the version Restore copied in, if any (kept until published or discarded)
+  },
+);
 
 /**
- * The last dead-end check (row id 1). Publish reuses it only when it was run
+ * Each store's last dead-end check. Publish reuses it only when it was run
  * on exactly the same list (flow_hash), the same RAM and GPS City data
  * (data_fingerprint) and the same switched-on paths; otherwise Publish runs
  * the check again.
  */
-export const questionFlowChecks = sqliteTable("question_flow_checks", {
-  id: integer("id").primaryKey(), // always 1
-  flowHash: text("flow_hash").notNull(), // SHA-256 of the list checked
-  dataFingerprint: text("data_fingerprint").notNull(),
-  enabledPaths: text("enabled_paths").notNull(), // JSON array
-  ok: integer("ok", { mode: "boolean" }).notNull(),
-  reportJson: text("report_json").notNull(),
-  checkedBy: text("checked_by").notNull(),
-  checkedAt: integer("checked_at", { mode: "timestamp_ms" })
-    .notNull()
-    .default(sql`(unixepoch() * 1000)`),
-});
+export const questionFlowChecks = sqliteTable(
+  "question_flow_checks",
+  {
+    shopId: text("shop_id").notNull().default("").primaryKey(),
+    id: integer("id").notNull().default(1), // always 1
+    flowHash: text("flow_hash").notNull(), // SHA-256 of the list checked
+    dataFingerprint: text("data_fingerprint").notNull(),
+    enabledPaths: text("enabled_paths").notNull(), // JSON array
+    ok: integer("ok", { mode: "boolean" }).notNull(),
+    reportJson: text("report_json").notNull(),
+    checkedBy: text("checked_by").notNull(),
+    checkedAt: integer("checked_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+);
 
 // P4: RAM's API allows 10 requests a minute per key. The nightly import and
 // the Settings "Test key" button share this count: one row per call to RAM,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { apiDownload, apiGet, apiSend, ApiError, PICK_ONE_VARIANT, pickPictureId, pickVariant, PLAIN_ERRORS, variantFromPicked } from "./api";
+import { apiDownload, apiGet, apiSend, ApiError, LIST_ADDRESS_KEY, PICK_ONE_VARIANT, pickPictureId, pickVariant, PLAIN_ERRORS, variantFromPicked } from "./api";
 
 // 10.5 (S5): the app never shows the browser's own technical text ("Failed to
 // fetch", "signal timed out", "Request failed (500)"). It shows a plain
@@ -124,5 +124,35 @@ describe("Shopify's file picker (made-up answers)", () => {
     expect((await failure(pickPictureId())).message).toBe("Shopify's file picker couldn't be opened. Try again.");
     vi.stubGlobal("window", {});
     expect((await failure(pickPictureId())).message).toMatch(/inside the Shopify admin/);
+  });
+});
+
+describe("one browser tab, several stores", () => {
+  test("the product list's address is kept for the same store and forgotten when another store opens", async () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+    const token = (shop: string) => `x.${Buffer.from(JSON.stringify({ dest: `https://${shop}` })).toString("base64url")}.x`;
+    let shop = "one-made-up.myshopify.com";
+    withAdmin((async () => Response.json({})) as typeof fetch, async () => token(shop));
+    // Opening the app (for any store) loads the page, and this file, afresh.
+    const open = async () => {
+      vi.resetModules();
+      return (await import("./api")).apiGet;
+    };
+    await (await open())("/shop");
+    kept.set(LIST_ADDRESS_KEY, "/products?search=abc");
+    await (await open())("/shop");
+    expect(kept.get(LIST_ADDRESS_KEY)).toBe("/products?search=abc");
+    shop = "two-made-up.myshopify.com";
+    await (await open())("/shop");
+    expect(kept.has(LIST_ADDRESS_KEY)).toBe(false);
+
+    // The other store opened straight on a search: that search is its own, and stays.
+    kept.set(LIST_ADDRESS_KEY, "/products?search=abc");
+    shop = "one-made-up.myshopify.com";
+    const get = await open();
+    kept.set(LIST_ADDRESS_KEY, "/products?search=own");
+    await get("/shop");
+    expect(kept.get(LIST_ADDRESS_KEY)).toBe("/products?search=own");
   });
 });

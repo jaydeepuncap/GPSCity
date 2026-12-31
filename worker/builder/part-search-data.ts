@@ -1,13 +1,14 @@
 // P10: part-number search on the stored data, for the storefront.
-// The search list (RAM's live import, GPS City's own SKUs from the saved links,
-// what GPS City sells, staff hides) is kept in memory for up to a minute, so
+// Each store's search list (RAM's live import, the store's own SKUs from the saved
+// links, what it sells, its staff's hides) is kept in memory for up to a minute, so
 // each search is a quick scan, not a database read.
 
 import { buildSearchIndex, searchKits, searchPartNumbers, type SearchEntry } from "../../engine/part-search";
 import { buildCatalog } from "../../engine/catalog";
 import type { Candidate, CartLine, EngineSettings, Role, SaleInfo } from "../../engine/types";
 import { getLiveImportId } from "../import/write";
-import { ENGINE_SETTINGS_KEY, loadCore, loadCorrections, loadPins, loadSales, mergeSettings, setting } from "./engine-data";
+import { storeSetting } from "../lib/store";
+import { ENGINE_SETTINGS_KEY, loadCore, loadCorrections, loadPins, loadSales, mergeSettings } from "./engine-data";
 import { storeProducts } from "./store-products";
 
 const MAX_AGE_MS = 60_000;
@@ -40,27 +41,38 @@ interface KitOffer {
 }
 const toOffer = (k: Candidate): KitOffer => ({ title: k.title, soldAs: k.source === "sold_as_kit" ? "kit" : "parts", lines: k.lines, labels: k.labels });
 
-let cache: SearchData | null = null;
-/** For tests: forget the cached list. */
+/** Stores whose search list stays in memory (the least recently used one goes). */
+const MAX_STORES = 4;
+const cache = new Map<string, SearchData>();
+function keep(key: string, data: SearchData): SearchData {
+  cache.delete(key);
+  cache.set(key, data);
+  while (cache.size > MAX_STORES) cache.delete(cache.keys().next().value!);
+  return data;
+}
+/** For tests: forget the cached lists. */
 export function clearPartSearchCache() {
-  cache = null;
+  cache.clear();
 }
 
-async function getSearchData(db: D1Database, now: number): Promise<SearchData | null> {
+async function getSearchData(db: D1Database, shopId: string | null, now: number): Promise<SearchData | null> {
   const importId = await getLiveImportId(db, "shopify");
   if (!importId) return null;
-  if (cache && cache.importId === importId && now - cache.builtAt < MAX_AGE_MS) return cache;
+  const key = shopId ?? "";
+  const known = cache.get(key);
+  if (known && known.importId === importId && now - known.builtAt < MAX_AGE_MS) return keep(key, known);
   const [core, corrections, sales, pins, settings, gps] = await Promise.all([
     loadCore(db, importId),
-    loadCorrections(db),
-    loadSales(db),
-    loadPins(db),
-    setting<Partial<EngineSettings>>(db, ENGINE_SETTINGS_KEY).then(mergeSettings),
+    loadCorrections(db, shopId),
+    loadSales(db, shopId),
+    loadPins(db, shopId),
+    storeSetting<Partial<EngineSettings>>(db, shopId, ENGINE_SETTINGS_KEY).then(mergeSettings),
     db
       .prepare(
         `SELECT l.ram_sku AS ram_sku, v.sku AS sku FROM product_links l JOIN shopify_variants v ON v.variant_id = l.variant_id
-         WHERE l.ram_sku IS NOT NULL AND v.deleted = 0 AND v.sku IS NOT NULL AND trim(v.sku) <> ''`,
+         WHERE l.shop_id = ? AND l.ram_sku IS NOT NULL AND v.deleted = 0 AND v.sku IS NOT NULL AND trim(v.sku) <> ''`,
       )
+      .bind(shopId)
       .all<{ ram_sku: string; sku: string }>(),
   ]);
   const gpsSkus = new Map<string, string[]>();
@@ -72,7 +84,7 @@ async function getSearchData(db: D1Database, now: number): Promise<SearchData | 
   const partsOf = (sku: string): KitPart[] =>
     (catalog.kits.get(sku)?.leaves ?? []).map((s) => ({ sku: s, title: catalog.parts.get(s)?.title ?? null, roles: catalog.parts.get(s)?.roles ?? [] }));
   const entries: SearchEntry[] = shown.map((p) => ({ sku: p.sku, gpsSkus: gpsSkus.get(p.sku) ?? [] }));
-  cache = {
+  return keep(key, {
     importId,
     index: buildSearchIndex(entries),
     info: new Map(shown.map((p) => [p.sku, { title: p.title, kind: p.isKit ? "kit" : "part", parts: p.isKit ? partsOf(p.sku) : [] }])),
@@ -82,8 +94,7 @@ async function getSearchData(db: D1Database, now: number): Promise<SearchData | 
     hidden: new Set(pins.filter((p) => p.action === "hide" && !p.device).map((p) => p.kitSku)),
     settings,
     builtAt: now,
-  };
-  return cache;
+  });
 }
 
 /**
@@ -94,16 +105,16 @@ async function getSearchData(db: D1Database, now: number): Promise<SearchData | 
 function whyCallUs(data: SearchData, sku: string): string | null {
   if (data.info.get(sku)?.kind !== "kit") return whyNotSold(data, sku);
   if (data.offered.has(sku)) return null;
-  return whyNotSold(data, sku) ?? `${sku} isn't sold online. Please call us.`;
+  return whyNotSold(data, sku) ?? `${sku} isn't sold online. Please contact us.`;
 }
 
 function whyNotSold(data: SearchData, sku: string): string | null {
   const s = data.sales.get(sku);
-  if (!s || !s.variantIds.length) return `${sku} isn't sold online. Please call us.`;
-  if (s.variantIds.length > 1) return `${sku} can't be added online right now. Please call us.`; // linked twice: staff must choose
-  if (s.availability === "discontinued") return `${sku} is discontinued. Please call us.`;
-  if (s.availability === "special_order" && data.settings.specialOrder === "hide") return `${sku} is special order. Please call us.`;
-  if (data.hidden.has(sku)) return `${sku} isn't sold online. Please call us.`;
+  if (!s || !s.variantIds.length) return `${sku} isn't sold online. Please contact us.`;
+  if (s.variantIds.length > 1) return `${sku} can't be added online right now. Please contact us.`; // linked twice: staff must choose
+  if (s.availability === "discontinued") return `${sku} is discontinued. Please contact us.`;
+  if (s.availability === "special_order" && data.settings.specialOrder === "hide") return `${sku} is special order. Please contact us.`;
+  if (data.hidden.has(sku)) return `${sku} isn't sold online. Please contact us.`;
   return null;
 }
 
@@ -113,11 +124,12 @@ function whyNotSold(data: SearchData, sku: string): string | null {
  */
 export async function searchPartForCart(
   db: D1Database,
+  shopId: string | null,
   sku: string,
   now: number = Date.now(),
 ): Promise<{ ok: true; lines: CartLine[]; soldAs: "kit" | "parts" | null } | { ok: false; reason: string }> {
-  const data = await getSearchData(db, now);
-  if (!data || !data.info.has(sku)) return { ok: false, reason: `${sku} isn't a part number we know. Please call us.` };
+  const data = await getSearchData(db, shopId, now);
+  if (!data || !data.info.has(sku)) return { ok: false, reason: `${sku} isn't a part number we know. Please contact us.` };
   const why = whyCallUs(data, sku);
   if (why) return { ok: false, reason: why };
   const kit = data.offered.get(sku);
@@ -161,7 +173,7 @@ export interface ShopperSearch {
 }
 
 export const SEARCH_TOO_SHORT = "Type at least 3 characters of the part number.";
-export const SEARCH_NOT_FOUND = "We couldn't find that part number. Call us and we'll help.";
+export const SEARCH_NOT_FOUND = "We couldn't find that part number. Contact us and we'll help.";
 
 function usedIn(data: SearchData, sku: string): NonNullable<ShopperSearchResult["usedIn"]> {
   const all = data.usedIn.get(sku) ?? [];
@@ -173,12 +185,12 @@ function usedIn(data: SearchData, sku: string): NonNullable<ShopperSearchResult[
 }
 
 /** Search by part number. Only safe fields: product names, addresses and pictures; no prices, no GPS City SKUs, no staff reasons. */
-export async function searchParts(db: D1Database, query: string, now: number = Date.now()): Promise<ShopperSearch> {
-  const data = await getSearchData(db, now);
+export async function searchParts(db: D1Database, shopId: string | null, query: string, now: number = Date.now()): Promise<ShopperSearch> {
+  const data = await getSearchData(db, shopId, now);
   const found = data ? searchPartNumbers(data.index, query) : { hits: [], total: 0, tooShort: false };
   if (found.tooShort) return { status: "too_short", results: [], more: false, callUs: false, message: SEARCH_TOO_SHORT };
   if (!data || !found.hits.length) return { status: "not_found", results: [], more: false, callUs: true, message: SEARCH_NOT_FOUND };
-  const store = await storeProducts(db, found.hits.flatMap((h) => [h.sku, ...(data.offered.get(h.sku)?.lines ?? []).map((l) => l.sku)]));
+  const store = await storeProducts(db, shopId, found.hits.flatMap((h) => [h.sku, ...(data.offered.get(h.sku)?.lines ?? []).map((l) => l.sku)]));
   const results = found.hits.map((h): ShopperSearchResult => {
     const info = data.info.get(h.sku)!;
     const s = data.sales.get(h.sku);

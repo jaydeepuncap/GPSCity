@@ -30,6 +30,7 @@ export function who(startedBy: string | null | undefined): string {
   if (startedBy.startsWith("cli")) return "Developer (command line)";
   if (startedBy === "test") return "Automated test";
   if (startedBy === "staff") return "Staff member";
+  if (startedBy === "other-store") return "Staff of another store";
   if (/^\d+$/.test(startedBy)) return `Staff member #${startedBy}`;
   return startedBy;
 }

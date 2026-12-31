@@ -89,7 +89,7 @@ describe("one Update, one reason", () => {
   });
 
   test("back to RAM's value and show again; a hide for one device is left alone", async () => {
-    await f.local.db.prepare("INSERT INTO pins_hides (id, kit_sku, action, device_make, device_model, reason, created_by) VALUES ('d1', 'ARM-1', 'hide', 'Acme', 'Phone 11', 'x', 'staff-1')").run();
+    await f.local.db.prepare("INSERT INTO pins_hides (shop_id, id, kit_sku, action, device_make, device_model, reason, created_by) VALUES ('1', 'd1', 'ARM-1', 'hide', 'Acme', 'Phone 11', 'x', 'staff-1')").run();
     const r = await update("ARM-1", { reason: "RAM was right", fields: { ballSize: null }, showInBuilder: true });
     expect(r.status).toBe(200);
     expect(r.json.changes).toEqual(["ballSize: back to RAM's value", "shown"]);
@@ -110,8 +110,8 @@ describe("one Update, one reason", () => {
   });
 });
 
-describe("GPS City product from Shopify's picker", () => {
-  test("link a RAM product that GPS City doesn't sell yet", async () => {
+describe("Store product from Shopify's picker", () => {
+  test("link a RAM product that your store doesn't sell yet", async () => {
     expect(await linkOf(V(7))).toMatchObject({ ram_sku: null });
     const r = await update("KIT-2", { reason: "Same kit, sold under our own name", link: { variantId: V(7) } });
     expect(r.status).toBe(200);
@@ -125,7 +125,7 @@ describe("GPS City product from Shopify's picker", () => {
     expect(list.json.rows.map((x: any) => x.variantId)).not.toContain(V(7));
   });
 
-  test("replace a link: the old GPS City product becomes 'no RAM match', so the SKU stays linked once", async () => {
+  test("replace a link: the old store product becomes 'no RAM match', so the SKU stays linked once", async () => {
     expect(await linkOf(V(1))).toMatchObject({ ram_sku: "KIT-1", method: "mpn" });
     const r = await update("KIT-1", { reason: "New listing", link: { variantId: V(8) } });
     expect(r.status).toBe(200);
@@ -155,20 +155,20 @@ describe("GPS City product from Shopify's picker", () => {
     expect(other.status).toBe(400);
     expect(other.json.message).toBe("That product's vendor is “Other Brand”. Only products from a RAM vendor (RAM Mount) can be linked.");
     const unknown = await update("KIT-2", { reason: "x", link: { variantId: V(999) } });
-    expect(unknown.json.message).toMatch(/doesn't know that GPS City product/);
+    expect(unknown.json.message).toMatch(/doesn't know that store product/);
     const deleted = await update("KIT-2", { reason: "x", link: { variantId: V(5) } });
-    expect(deleted.json.message).toMatch(/doesn't know that GPS City product/);
+    expect(deleted.json.message).toMatch(/doesn't know that store product/);
     expect(await linkOf(V(7))).toMatchObject({ ram_sku: "KIT-2" }); // unchanged
   });
 
   test("the vendor list comes from Settings", async () => {
-    await f.local.db.prepare("INSERT INTO settings (key, value_json, updated_by, updated_at) VALUES ('ram_vendors', '[\"RAM Mount\",\"Other Brand\"]', 'staff-1', 0)").run();
+    await f.local.db.prepare("INSERT INTO settings (shop_id, key, value_json, updated_by, updated_at) VALUES ('1', 'ram_vendors', '[\"RAM Mount\",\"Other Brand\"]', 'staff-1', 0)").run();
     const r = await update("PLATE-1", { reason: "Stand listed under the other brand", link: { variantId: V(6) } });
     expect(r.status).toBe(200);
     await f.local.db.prepare("DELETE FROM settings WHERE key = 'ram_vendors'").run();
   });
 
-  test("remove the link: the GPS City product becomes 'no RAM match'", async () => {
+  test("remove the link: the store product becomes 'no RAM match'", async () => {
     const r = await update("KIT-2", { reason: "Wrong product", link: { remove: true } });
     expect(r.status).toBe(200);
     expect(r.json.changes).toEqual(["unlinked"]);

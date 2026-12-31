@@ -80,11 +80,11 @@ export function tidy(field: CorrectableField, value: unknown): unknown {
   }
 }
 
-/** The value the Builder uses now for one field: the active staff edit, else RAM's value from the live import. */
-export async function valueInUse(db: D1Database, importId: string, sku: string, field: string): Promise<unknown> {
+/** The value this store's Builder uses now for one field: the store's active staff edit, else RAM's value from the live import. */
+export async function valueInUse(db: D1Database, shopId: string, importId: string, sku: string, field: string): Promise<unknown> {
   const prev = await db
-    .prepare("SELECT value_json FROM corrections WHERE sku = ? AND field = ? AND undone_at IS NULL ORDER BY created_at DESC LIMIT 1")
-    .bind(sku, field)
+    .prepare("SELECT value_json FROM corrections WHERE shop_id = ? AND sku = ? AND field = ? AND undone_at IS NULL ORDER BY created_at DESC LIMIT 1")
+    .bind(shopId, sku, field)
     .first<{ value_json: string }>();
   if (prev) return JSON.parse(prev.value_json);
   return ramValue(db, importId, sku, field);

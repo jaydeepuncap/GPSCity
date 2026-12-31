@@ -64,7 +64,7 @@ export function ProductTableHeader() {
       <s-table-header listSlot="labeled">Connects &amp; mounting</s-table-header>
       <s-table-header listSlot="labeled">Where it mounts</s-table-header>
       <s-table-header listSlot="labeled">Fits</s-table-header>
-      <s-table-header listSlot="labeled">GPS City product</s-table-header>
+      <s-table-header listSlot="labeled">Store product</s-table-header>
       <s-table-header listSlot="inline">Status</s-table-header>
       <s-table-header listSlot="inline">Actions</s-table-header>
     </s-table-header-row>
@@ -80,7 +80,7 @@ export interface RowActions {
 
 export function ProductTableRow({ row, actions }: { row: ProductRow; actions: RowActions }) {
   const ram = row.kind === "ram";
-  const name = ram ? row.sku! : row.title ?? "this GPS City product";
+  const name = ram ? row.sku! : row.title ?? "this store product";
   const viewTip = `tip-${useId().replace(/:/g, "")}`;
   const hideTip = `tip-${useId().replace(/:/g, "")}`;
   const openId = `open-${useId().replace(/:/g, "")}`;
@@ -240,7 +240,7 @@ function GpsProduct({ row, href }: { row: ProductRow; href: string }) {
   const lines = [
     first.title ?? "—",
     [first.gpsSku ? `SKU ${first.gpsSku}` : null, how].filter(Boolean).join(" · ") || null,
-    more > 0 ? `+ ${plural(more, "more GPS City product")}` : null,
+    more > 0 ? `+ ${plural(more, "more store product")}` : null,
     ...linkWarnings(row.linked),
   ].filter((l): l is string => !!l);
   // No picture here (approved): the GPS City product's picture is on the product page.

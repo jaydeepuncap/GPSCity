@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { HonoEnv } from "../env";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { upsertVariantRows } from "../matching/bulk";
 import { clearEngineCache, runBuilder } from "../builder/engine-data";
@@ -39,18 +39,20 @@ const call = async (method: string, path: string, body?: unknown) => {
   const r = await app.request(path, { method, headers: body === undefined ? {} : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }, env());
   return { status: r.status, json: (await r.json()) as any };
 };
-const order = async () => (await runBuilder(local.db, ask, "tester")).options.map((o) => o.sku);
+const order = async () => (await runBuilder(local.db, "1", ask, "tester")).options.map((o) => o.sku);
 
 beforeAll(async () => {
   local = await openLocalDb();
+  await addStore(local.db);
   clearEngineCache();
   app = new Hono<HonoEnv>();
   app.use("*", async (c, next) => {
     c.set("staffUserId", "staff-42");
+    c.set("shopId", "1");
     await next();
   });
   app.route("/api/rules", rulesRoutes);
-  await upsertVariantRows(local.db, [row(1, "KIT-A", "50"), row(2, "KIT-B", "20"), row(3, "HOLDER-1", "5"), row(4, "ARM-1", "5"), row(5, "BASE-3", "5")], Date.now());
+  await upsertVariantRows(local.db, [row(1, "KIT-A", "50"), row(2, "KIT-B", "20"), row(3, "HOLDER-1", "5"), row(4, "ARM-1", "5"), row(5, "BASE-3", "5")], Date.now(), { shopId: "1", actor: "system" });
   await runImport(local.db, new Response(feed).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
 }, 60_000);
 afterAll(async () => {
@@ -65,7 +67,7 @@ describe("Rules and ranking routes", () => {
     expect(r.json.rules[0].description).toMatch(/same ball size/);
     expect(r.json.ranking.map((x: any) => x.id)).toEqual(["pinned", "source", "in_stock", "ram_best_fit", "lower_price"]);
     expect(r.json.rankingIsDefault).toBe(true);
-    expect(r.json.rankingNote).toMatch(/isn't yet approved by GPS City/);
+    expect(r.json.rankingNote).toMatch(/isn't yet approved/);
     expect(r.json.pins).toEqual([]);
     // Default: sold as a kit first (A, B), then by price: B ($20) before A ($50); then C (parts).
     expect(await order()).toEqual(["KIT-B", "KIT-A", "KIT-C"]);
@@ -115,7 +117,7 @@ describe("Rules and ranking routes", () => {
   });
 
   test("switching off a connection rule changes the join explanations", async () => {
-    const reasons = async () => (await runBuilder(local.db, ask, "tester")).ranked.find((c) => c.sku === "KIT-B")!.reasons.map((x) => x.text);
+    const reasons = async () => (await runBuilder(local.db, "1", ask, "tester")).ranked.find((c) => c.sku === "KIT-B")!.reasons.map((x) => x.text);
     expect(await reasons()).toContain("Holder HOLDER-2 joins plate PLATE-2 by the shared AMPS 4-Hole pattern.");
     expect((await call("PUT", "/api/rules", { rules: { hole_pattern: false } })).json.rules).toEqual({ ball_size: true, hole_pattern: false, holder_parts: true });
     const off = await reasons();
@@ -163,12 +165,12 @@ describe("Rules and ranking routes", () => {
     // Start clean: remove any pin or hide an earlier test left behind.
     for (const x of (await call("GET", "/api/rules")).json.pins) await call("DELETE", `/api/rules/pins/${x.id}`);
     expect(await order()).toEqual(["KIT-B", "KIT-A", "KIT-C"]);
-    const impact = await hideImpact(local.db, "BASE-3");
+    const impact = await hideImpact(local.db, "1", "BASE-3");
     expect(impact).toEqual({ sku: "BASE-3", isKit: false, kits: [{ sku: "KIT-C", title: "Title KIT-C" }], partOf: [] });
 
     const hide = await call("POST", "/api/rules/pins", { kitSku: "BASE-3", action: "hide", reason: "Recalled by RAM" });
     expect(hide.status).toBe(200);
-    const after = await runBuilder(local.db, ask, "tester");
+    const after = await runBuilder(local.db, "1", ask, "tester");
     expect(after.options.map((o) => o.sku)).toEqual(["KIT-B", "KIT-A"]);
     expect(after.rejected.find((r) => r.sku === "KIT-C")?.reasons.map((x) => x.text)).toEqual(["Hidden by staff: uses BASE-3, which is hidden."]);
     // The warning's list is exactly what the Builder hid.
@@ -184,12 +186,12 @@ describe("Rules and ranking routes", () => {
   });
 
   test("a part used by every kit, hidden for one device only, hides them all for that device and none for another", async () => {
-    const impact = await hideImpact(local.db, "ARM-1");
+    const impact = await hideImpact(local.db, "1", "ARM-1");
     expect(impact?.kits.map((k) => k.sku)).toEqual(["KIT-A", "KIT-B", "KIT-C"]);
     const other = await call("POST", "/api/rules/pins", { kitSku: "ARM-1", action: "hide", device: { make: "Acme", model: "Other" }, reason: "x" });
     expect(await order()).toEqual(["KIT-B", "KIT-A", "KIT-C"]);
     const mine = await call("POST", "/api/rules/pins", { kitSku: "ARM-1", action: "hide", device: { make: "Acme", model: "Phone 11" }, reason: "x" });
-    const r = await runBuilder(local.db, ask, "tester");
+    const r = await runBuilder(local.db, "1", ask, "tester");
     expect(r.options).toEqual([]);
     expect(r.rejected.find((x) => x.sku === "KIT-A")?.reasons[0].text).toBe("Hidden by staff: uses ARM-1, which is hidden for the Acme Phone 11.");
     await call("DELETE", `/api/rules/pins/${other.json.id}`);
@@ -201,7 +203,7 @@ describe("Rules and ranking routes", () => {
     expect((await call("POST", "/api/rules/pins", { kitSku: "ARM-1", action: "pin", reason: "x" })).json.message).toBe(
       "ARM-1 is a part, not a complete kit. Only kits can be pinned; a part can be hidden.",
     );
-    expect(await hideImpact(local.db, "KIT-A")).toEqual({ sku: "KIT-A", isKit: true, kits: [], partOf: [] });
-    expect(await hideImpact(local.db, "NOPE-1")).toBeNull();
+    expect(await hideImpact(local.db, "1", "KIT-A")).toEqual({ sku: "KIT-A", isKit: true, kits: [], partOf: [] });
+    expect(await hideImpact(local.db, "1", "NOPE-1")).toBeNull();
   });
 });

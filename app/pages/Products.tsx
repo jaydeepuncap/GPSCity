@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { TextField } from "../components/TextField";
 import { ErrorState, OutsideAdmin } from "../components/states";
 import Modal from "../components/ui/modal";
-import { apiGet, apiSend, inShopifyAdmin, toast } from "../lib/api";
+import { apiGet, apiSend, inShopifyAdmin, LIST_ADDRESS_KEY, toast } from "../lib/api";
 import { hideModal, showModal } from "../lib/modal";
 import { ReadProducts } from "./overview/ReadProducts";
 import { RunImport } from "./overview/RunImport";
@@ -12,7 +12,6 @@ import { FilterButton, FilterChips } from "./products/FilterPopover";
 import { HideForm } from "./products/HideForm";
 import { PageBar, QuickViews } from "./products/ListControls";
 import { GROUP_ORDER, LEGACY_FILTER, NO_GROUPS } from "./products/labels";
-import { LIST_ADDRESS_KEY } from "./ProductPage";
 import { productHref } from "./product/cards";
 import { ProductTableHeader, ProductTableRow } from "./products/ProductRows";
 import type { Filter, FilterGroup, GroupChoices, ProductList } from "./products/types";
@@ -196,7 +195,7 @@ export function Products() {
         {error && <ErrorState message={error} onRetry={retry} />}
         {noRamData && (
           <s-banner tone="info" heading="RAM's product data hasn't been imported yet">
-            <s-paragraph>Use “Run RAM update” first. GPS City products with no RAM match are still listed below.</s-paragraph>
+            <s-paragraph>Use “Run RAM update” first. Store products with no RAM match are still listed below.</s-paragraph>
           </s-banner>
         )}
         {/* One card, in the Uncap Quote app's list style: tabs, then search · Filter · Export,
@@ -400,7 +399,7 @@ function SearchField({ value, onChange }: { value: string; onChange: (v: string)
       ref={ref}
       label="Search products"
       labelAccessibilityVisibility="exclusive"
-      placeholder="Search RAM SKU, title, GPS City SKU, MPN, barcode or device"
+      placeholder="Search RAM SKU, title, store SKU, MPN, barcode or device"
       value={value}
     />
   );

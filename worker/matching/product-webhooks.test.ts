@@ -26,6 +26,7 @@ beforeAll(async () => {
     local.db,
     [["gid://shopify/ProductVariant/10", "gid://shopify/Product/1", "ram-a", "RAM A", "RAM Mount", "ACTIVE", "RAMA1", "111", "RAM-A-1U", null, 1, null, null, null]],
     Date.now() - 1000,
+    { shopId: "1", actor: "system" },
   );
 }, 60_000);
 afterAll(async () => {
@@ -75,14 +76,14 @@ describe("product webhooks", () => {
 
   test("a stock-only update re-reads and saves the product but does NOT relink", async () => {
     const shop = shopifyWith(productA({ available: false }));
-    const r = await handleProductWebhook(local.db, shop.gql, "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" });
+    const r = await handleProductWebhook(local.db, shop.gql, "1", "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" });
     expect(r).toEqual({ action: "saved", productId: "gid://shopify/Product/1", relinkNeeded: false });
     expect(shop.calls()).toBe(1);
     expect(await variant(10)).toEqual({ mpn: "RAM-A-1U", available_for_sale: 0, price_us: "19.99", deleted: 0 });
   });
 
   test("a changed MPN DOES ask for a relink", async () => {
-    const r = await handleProductWebhook(local.db, shopifyWith(productA({ mpn: "RAM-B-1U" })).gql, "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" });
+    const r = await handleProductWebhook(local.db, shopifyWith(productA({ mpn: "RAM-B-1U" })).gql, "1", "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" });
     expect(r).toMatchObject({ action: "saved", relinkNeeded: true });
     expect(await variant(10)).toMatchObject({ mpn: "RAM-B-1U" });
   });
@@ -97,14 +98,14 @@ describe("product webhooks", () => {
       return { product: image("https://cdn.example.test/made-up.jpg?width=160") } as T;
     };
     const lines = await historyLines();
-    expect(await handleProductWebhook(local.db, gql, "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" })).toMatchObject({ action: "saved", relinkNeeded: false });
+    expect(await handleProductWebhook(local.db, gql, "1", "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" })).toMatchObject({ action: "saved", relinkNeeded: false });
     expect(shop.calls[0]).toContain("featuredMedia { preview { image { url(transform: { maxWidth: 160, maxHeight: 160 }) } } }");
     expect(await imageOf()).toEqual({ image_url: "https://cdn.example.test/made-up.jpg?width=160" });
     expect(await historyLines()).toBe(lines);
     // Image removed in Shopify → back to no image; a non-https link is never saved.
-    await handleProductWebhook(local.db, shopifyWith(image(null)).gql, "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" });
+    await handleProductWebhook(local.db, shopifyWith(image(null)).gql, "1", "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" });
     expect(await imageOf()).toEqual({ image_url: null });
-    await handleProductWebhook(local.db, shopifyWith(image("javascript:alert(1)")).gql, "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" });
+    await handleProductWebhook(local.db, shopifyWith(image("javascript:alert(1)")).gql, "1", "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" });
     expect(await imageOf()).toEqual({ image_url: null });
   });
 
@@ -120,46 +121,46 @@ describe("product webhooks", () => {
       calls.push(query);
       return { product: withVariantPicture("https://cdn.example.test/variant-10.jpg") } as T;
     };
-    expect(await handleProductWebhook(local.db, gql, "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" })).toMatchObject({ action: "saved", relinkNeeded: false });
+    expect(await handleProductWebhook(local.db, gql, "1", "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" })).toMatchObject({ action: "saved", relinkNeeded: false });
     expect(calls[0]).toContain("media(first: 1) { nodes { preview { image { url(transform: { maxWidth: 160, maxHeight: 160 }) } } } }");
     expect(await variantImage()).toEqual({ image_url: "https://cdn.example.test/variant-10.jpg" });
-    await handleProductWebhook(local.db, shopifyWith(withVariantPicture(null)).gql, "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" });
+    await handleProductWebhook(local.db, shopifyWith(withVariantPicture(null)).gql, "1", "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" });
     expect(await variantImage()).toEqual({ image_url: null });
   });
 
   test("an update to an unknown non-RAM product is ignored without calling Shopify", async () => {
     const shop = shopifyWith(null);
-    const r = await handleProductWebhook(local.db, shop.gql, "PRODUCTS_UPDATE", { id: 999, vendor: "Garmin" });
+    const r = await handleProductWebhook(local.db, shop.gql, "1", "PRODUCTS_UPDATE", { id: 999, vendor: "Garmin" });
     expect(r).toEqual({ action: "ignored", reason: "not a RAM product" });
     expect(shop.calls()).toBe(0);
   });
 
   test("a new RAM product is saved; a variant removed in Shopify is marked deleted", async () => {
-    await handleProductWebhook(local.db, shopifyWith(productA({ variants: [10, 11] })).gql, "PRODUCTS_CREATE", { id: 1, vendor: "RAM Mount" });
+    await handleProductWebhook(local.db, shopifyWith(productA({ variants: [10, 11] })).gql, "1", "PRODUCTS_CREATE", { id: 1, vendor: "RAM Mount" });
     expect(await variant(11)).toMatchObject({ deleted: 0 });
-    const r = await handleProductWebhook(local.db, shopifyWith(productA({ variants: [10] })).gql, "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" });
+    const r = await handleProductWebhook(local.db, shopifyWith(productA({ variants: [10] })).gql, "1", "PRODUCTS_UPDATE", { id: 1, vendor: "RAM Mount" });
     expect(r).toMatchObject({ relinkNeeded: true });
     expect(await variant(11)).toMatchObject({ deleted: 1 });
   });
 
   test("products/delete marks the product's variants deleted (not removed)", async () => {
-    const r = await handleProductWebhook(local.db, shopifyWith(null).gql, "PRODUCTS_DELETE", { id: 1 });
+    const r = await handleProductWebhook(local.db, shopifyWith(null).gql, "1", "PRODUCTS_DELETE", { id: 1 });
     expect(r).toEqual({ action: "deleted", productId: "gid://shopify/Product/1", relinkNeeded: true });
     expect(await variant(10)).toMatchObject({ deleted: 1 });
   });
 
   test("bulk_operations/finish for a sync we don't know is ignored", async () => {
-    expect(await handleBulkFinishWebhook(local.db, shopifyWith(null).gql, { admin_graphql_api_id: "gid://shopify/BulkOperation/404" })).toBe(
+    expect(await handleBulkFinishWebhook(local.db, shopifyWith(null).gql, "1", { admin_graphql_api_id: "gid://shopify/BulkOperation/404" })).toBe(
       "ignored: not one of our product syncs",
     );
-    expect(await handleBulkFinishWebhook(local.db, shopifyWith(null).gql, {})).toBe("ignored: no bulk operation id");
+    expect(await handleBulkFinishWebhook(local.db, shopifyWith(null).gql, "1", {})).toBe("ignored: no bulk operation id");
   });
 
-  test("shop/redact erases GPS City's product data and links, but keeps RAM's feed data", async () => {
+  test("shop/redact erases your store's product data and links, but keeps RAM's feed data", async () => {
     await local.db
       .prepare("INSERT INTO shops (id, domain, access_token) VALUES ('1', 'gpscity-dev.myshopify.com', 'REVOKED')")
       .run();
-    await local.db.prepare("INSERT INTO manual_links (variant_id, ram_sku, created_by) VALUES ('gid://shopify/ProductVariant/10', 'RAM-A-1U', 'staff-1')").run();
+    await local.db.prepare("INSERT INTO manual_links (shop_id, variant_id, ram_sku, created_by) VALUES ('1', 'gid://shopify/ProductVariant/10', 'RAM-A-1U', 'staff-1')").run();
     const shop = (await getDb({ DB: local.db }).query.shops.findFirst()) as ShopRow;
     await handleWebhook(getDb({ DB: local.db }), "SHOP_REDACT", shop);
     const count = async (t: string) => (await local.db.prepare(`SELECT count(*) n FROM ${t}`).first<{ n: number }>())!.n;

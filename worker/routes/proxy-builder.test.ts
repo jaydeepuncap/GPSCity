@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Env, HonoEnv } from "../env";
 import worker from "../index";
 import { parseRawQuery, signedString } from "../lib/app-proxy";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { runImport } from "../import/run";
 import { upsertVariantRows } from "../matching/bulk";
 import { gpsVariantsFromCsv } from "../matching/gps-csv";
@@ -45,10 +45,10 @@ function signed(customer = ""): string {
 
 type Chosen = Array<{ question: string; option: string }>;
 function apis(local: LocalDb) {
-  const env = { DB: local.db, SHOPIFY_API_SECRET: SECRET, ALLOWED_SHOP_DOMAIN: SHOP } as unknown as Env;
+  const env = { DB: local.db, SHOPIFY_API_SECRET: SECRET } as unknown as Env;
   const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
   const staff = new Hono<HonoEnv>();
-  staff.use("*", async (c, next) => (c.set("staffUserId", STAFF), next()));
+  staff.use("*", async (c, next) => (c.set("staffUserId", STAFF), c.set("shopId", "1"), next()));
   staff.route("/api/tester", testerRoutes);
   const json = { "Content-Type": "application/json" };
   return {
@@ -124,7 +124,7 @@ async function walk(
       if (k.soldAs !== "kit") expect(k.parts.map((x: any) => `${x.sku} ${x.variantId}`).sort(), where).toEqual(k.lines.map((l: any) => `${l.sku} ${l.variantId}`).sort());
       expect(k.labels, where).toEqual(expected[i].labels);
       // Only why it fits: nothing about how GPS City sells it, and no staff wording.
-      expect(k.whyItFits.join(" "), where).not.toMatch(/GPS City|cart lines|staff|taken from/i);
+      expect(k.whyItFits.join(" "), where).not.toMatch(/GPS City|your store|cart lines|staff|taken from/i);
       expect(k.whyItFits.length, where).toBeGreaterThan(0);
       expect(k.lines.length, `${where}: every kit has cart lines`).toBeGreaterThan(0);
     });
@@ -156,24 +156,25 @@ describe("storefront Builder answers (made-up data)", () => {
 
   beforeAll(async () => {
     local = await openLocalDb();
+    await addStore(local.db, "1", SHOP);
     clearEngineCache();
     clearFactsCache();
     clearQuestionFlowCache();
     api = apis(local);
-    await upsertVariantRows(local.db, products.map((x, i) => variant(i + 1, x.variants[0].sku)) as never, Date.now());
+    await upsertVariantRows(local.db, products.map((x, i) => variant(i + 1, x.variants[0].sku)) as never, Date.now(), { shopId: "1", actor: "system" });
     const feedText = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: products.length }, products });
     const r = await runImport(local.db, new Response(feedText).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
     expect(r.status).toBe("live");
     // Staff work that must never reach shoppers: a pin with a note, a hide, a draft question list.
     await local.db
-      .prepare("INSERT INTO pins_hides (id, kit_sku, action, position, reason, created_by) VALUES ('pin-1', 'KIT-7', 'pin', 1, ?, ?), ('hide-1', 'KIT-2', 'hide', NULL, 'MADE-UP hide note', ?)")
+      .prepare("INSERT INTO pins_hides (shop_id, id, kit_sku, action, position, reason, created_by) VALUES ('1', 'pin-1', 'KIT-7', 'pin', 1, ?, ?), ('1', 'hide-1', 'KIT-2', 'hide', NULL, 'MADE-UP hide note', ?)")
       .bind(PIN_NOTE, STAFF, STAFF)
       .run();
-    const live = await getPublishedFlow(local.db);
+    const live = await getPublishedFlow(local.db, "1");
     const draftFlow = structuredClone(live.flow);
     const model = draftFlow.paths.find((x) => x.id === "device")!.questions.find((q) => q.id === "model")!;
     model.title = { en: DRAFT_TITLE };
-    const saved = await saveDraft(local.db, { flow: draftFlow, expectedRevision: (await getDraft(local.db)).revision, staffId: STAFF });
+    const saved = await saveDraft(local.db, "1", { flow: draftFlow, expectedRevision: (await getDraft(local.db, "1")).revision, staffId: STAFF });
     expect(saved.status).toBe("saved");
     clearEngineCache();
   }, 60_000);
@@ -188,7 +189,7 @@ describe("storefront Builder answers (made-up data)", () => {
     const r = await api.paths();
     expect(r.status).toBe(200);
     expect(r.json.paths.map((x: any) => x.id)).toEqual(["device", "vehicle"]);
-    expect(r.json.showCounts).toBe((await getPublishedFlow(local.db)).flow.settings.showCounts);
+    expect(r.json.showCounts).toBe((await getPublishedFlow(local.db, "1")).flow.settings.showCounts);
     expect([...keysOf(r.json)].filter((k) => !ALLOWED_KEYS.has(k))).toEqual([]);
   });
 
@@ -253,14 +254,14 @@ describe("storefront Builder answers (made-up data)", () => {
   test("pictures staff chose: shoppers get them once published, never from the draft", async () => {
     const url = "https://cdn.shopify.com/s/files/1/0001/files/windshield.png?v=1";
     const ask = () => api.shopper({ path: "device", market: "US", chosen: [{ question: "model", option: "phone-11" }] });
-    const { flow, version } = await getPublishedFlow(local.db);
+    const { flow, version } = await getPublishedFlow(local.db, "1");
     const next = structuredClone(flow);
     next.paths.find((x) => x.id === "device")!.questions.find((one) => one.id === "spot")!.answers.pictures = { Windshield: { id: "gid://shopify/MediaImage/1", url } };
-    const saved = await saveDraft(local.db, { flow: next, expectedRevision: (await getDraft(local.db)).revision, staffId: STAFF });
+    const saved = await saveDraft(local.db, "1", { flow: next, expectedRevision: (await getDraft(local.db, "1")).revision, staffId: STAFF });
     expect(saved.status).toBe("saved");
     clearQuestionFlowCache();
     expect((await ask()).text).not.toContain("windshield.png");
-    const done = await publishDraft(local.db, { expectedRevision: (await getDraft(local.db)).revision, staffId: STAFF, summary: "MADE-UP", liveVersion: version });
+    const done = await publishDraft(local.db, "1", { expectedRevision: (await getDraft(local.db, "1")).revision, staffId: STAFF, summary: "MADE-UP", liveVersion: version });
     expect(done.status).toBe("published");
     clearQuestionFlowCache();
     const r = await ask();
@@ -272,7 +273,7 @@ describe("storefront Builder answers (made-up data)", () => {
   test("answers must be sent as JSON", async () => {
     const res = await worker.fetch(
       new Request(`https://app.example.test/proxy/v1/builder/step?${signed()}`, { method: "POST", body: "path=device" }),
-      { DB: local.db, SHOPIFY_API_SECRET: SECRET, ALLOWED_SHOP_DOMAIN: SHOP } as unknown as Env,
+      { DB: local.db, SHOPIFY_API_SECRET: SECRET } as unknown as Env,
       { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext,
     );
     expect([res.status, ((await res.json()) as any).message]).toEqual([400, "Send the answers as JSON."]);
@@ -287,6 +288,7 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
   let api: ReturnType<typeof apis>;
   beforeAll(async () => {
     local = await openLocalDb();
+    await addStore(local.db, "1", SHOP);
     clearEngineCache();
     clearFactsCache();
     clearQuestionFlowCache();
@@ -295,6 +297,7 @@ describe.skipIf(!ramFile || !existsSync(ramFile) || !gpsFile || !existsSync(gpsF
       local.db,
       variants.map((v) => [`csv:${v.variantId}`, `csv:${v.productId}`, v.handle, v.title, v.vendor, v.status, v.sku, v.barcode, v.mpn, v.availability, null, null, null, null]),
       Date.now(),
+      { shopId: "1", actor: "system" },
     );
     const r = await runImport(local.db, Readable.toWeb(createReadStream(ramFile!)) as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
     expect(r.status).toBe("live");

@@ -139,7 +139,7 @@ describe("ranking and the final answer (made-up data)", () => {
     expect(none.options).toEqual([]);
     expect(none.noMatch).toBe("No RAM kit lists the Acme Radio 9, and no kit could be assembled with every connection proven.");
     const drillOnly = runEngine({ catalog, sales: new Map(), answers: ask, audience: "shopper" });
-    expect(drillOnly.noMatch).toBe("5 RAM kits list the Acme Phone 11, but none can be offered: 5 include parts GPS City doesn't sell.");
+    expect(drillOnly.noMatch).toBe("5 RAM kits list the Acme Phone 11, but none can be offered: 5 include parts your store doesn't sell.");
   });
 
   test("every option carries reasons", () => {

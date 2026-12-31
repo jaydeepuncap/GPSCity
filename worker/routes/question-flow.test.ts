@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import type { HonoEnv } from "../env";
-import { openLocalDb, type LocalDb } from "../test-support/local-db";
+import { addStore, openLocalDb, type LocalDb } from "../test-support/local-db";
 import { defaultFlow } from "../../engine/questions/flow";
 import { clearQuestionFlowCache, getPublishedFlow } from "../builder/question-flow-store";
 import { clearFactsCache } from "../builder/question-facts-data";
@@ -18,6 +18,7 @@ let local: LocalDb;
 const app = new Hono<HonoEnv>();
 app.use("*", async (c, next) => {
   c.set("staffUserId", c.req.header("x-test-staff") ?? "101");
+  c.set("shopId", "1");
   await next();
 });
 app.route("/api/question-flow", questionFlowRoutes);
@@ -39,7 +40,8 @@ const edited = (title: string) => {
 describe("question list admin API (made-up edits)", () => {
   beforeAll(async () => {
     local = await openLocalDb();
-  });
+    await addStore(local.db);
+  }, 60_000);
   afterAll(async () => {
     await local?.close();
   });
@@ -68,10 +70,10 @@ describe("question list admin API (made-up edits)", () => {
   });
 
   test("saving a draft never changes what shoppers see", async () => {
-    const before = await getPublishedFlow(local.db);
+    const before = await getPublishedFlow(local.db, "1");
     await call("PUT", "/api/question-flow/draft", { flow: edited("Pick your device type"), expectedRevision: 0 });
     clearQuestionFlowCache();
-    const after = await getPublishedFlow(local.db);
+    const after = await getPublishedFlow(local.db, "1");
     expect(after.version).toBe(before.version);
     expect(after.flow).toEqual(defaultFlow());
   });
@@ -120,7 +122,7 @@ describe("question list admin API (made-up edits)", () => {
   });
 
   test("a stored draft that fails the checker is reported, never used, and can be saved over", async () => {
-    await local.db.prepare("INSERT INTO question_flow_draft (id, flow_json, based_on_version, revision, updated_by) VALUES (1, '{\"broken\":true}', 1, 3, '101')").run();
+    await local.db.prepare("INSERT INTO question_flow_draft (shop_id, id, flow_json, based_on_version, revision, updated_by) VALUES ('1', 1, '{\"broken\":true}', 1, 3, '101')").run();
     const r = await call("GET", "/api/question-flow");
     expect(r.json.draft).toBeNull();
     expect(r.json.draftProblems.length).toBeGreaterThan(0);
@@ -153,10 +155,11 @@ describe("answers of one question (made-up import)", () => {
 
   beforeAll(async () => {
     local = await openLocalDb();
+    await addStore(local.db);
     clearEngineCache();
     clearFactsCache();
     clearQuestionFlowCache();
-    await upsertVariantRows(local.db, [...products.slice(0, 3), ...parts.slice(0, 3)].map((x, i) => variant(i + 1, x.variants[0].sku)) as never, Date.now());
+    await upsertVariantRows(local.db, [...products.slice(0, 3), ...parts.slice(0, 3)].map((x, i) => variant(i + 1, x.variants[0].sku)) as never, Date.now(), { shopId: "1", actor: "system" });
     const all = [...products, ...parts];
     const feedText = JSON.stringify({ metadata: { generated_at: "2026-12-18T02:00:00-08:00", total_products: all.length }, products: all });
     const r = await runImport(local.db, new Response(feedText).body as ReadableStream<Uint8Array>, { feedType: "shopify", source: "file", startedBy: "test" });
@@ -207,7 +210,7 @@ describe("answers of one question (made-up import)", () => {
     // The Component path is off by default: a quieter note.
     let r = await call("GET", "/api/overview");
     expect(r.json.attention).toContainEqual({ level: "info", text: `${text} This matters once the Component path is switched on.`, screen: "question-flow" });
-    await local.db.prepare("INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('engine_settings', ?, 0)").bind(JSON.stringify({ enabledPaths: ["device", "component"] })).run();
+    await local.db.prepare("INSERT OR REPLACE INTO settings (shop_id, key, value_json, updated_at) VALUES ('1', 'engine_settings', ?, 0)").bind(JSON.stringify({ enabledPaths: ["device", "component"] })).run();
     r = await call("GET", "/api/overview");
     expect(r.json.attention).toContainEqual({ level: "warning", text, screen: "question-flow" });
     await local.db.prepare("DELETE FROM settings WHERE key = 'engine_settings'").run();

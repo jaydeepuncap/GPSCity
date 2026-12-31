@@ -129,7 +129,7 @@ describe("the kit facts list (made-up data)", () => {
     expect(unknownMarket.notes[0]).toMatch(/Market not checked/);
   });
 
-  test("lists the loose parts GPS City sells for the Component path, without Legacy or hidden parts", () => {
+  test("lists the loose parts your store sells for the Component path, without Legacy or hidden parts", () => {
     expect(facts().components.map((c) => c.sku)).toEqual(["ARM-1", "BASE-1", "HOLDER-P"]);
     expect(facts().components[0]).toMatchObject({ partTypes: ["Socket Arm"], ballSize: "B", armLength: "Medium" });
   });

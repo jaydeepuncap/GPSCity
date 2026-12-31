@@ -26,6 +26,7 @@ import type { CorrectableField } from "../../engine/types";
 import { FIELD_LABELS, correctionSummary, historyStatements, type HistoryEvent } from "../history/record";
 import { getLiveImportId } from "../import/write";
 import { ramVendors, relinkSafely } from "../matching/relink";
+import { auditStmt } from "../lib/store";
 import { CORRECTABLE, sizeProblem, tidy, valueInUse } from "./corrections";
 
 export const VARIANT_ID = /^(gid:\/\/shopify\/ProductVariant\/\d{1,20}|csv:[a-z0-9][a-z0-9-]{0,254})$/;
@@ -80,11 +81,12 @@ export function parseUpdate(v: unknown): { request: UpdateRequest } | { error: s
   return { request: { reason, fields, showInBuilder: b.showInBuilder as boolean | undefined, link } };
 }
 
-const MANUAL_UPSERT = `INSERT INTO manual_links (variant_id, ram_sku, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?)
-  ON CONFLICT(variant_id) DO UPDATE SET ram_sku = excluded.ram_sku, reason = excluded.reason, created_by = excluded.created_by, created_at = excluded.created_at`;
+const MANUAL_UPSERT = `INSERT INTO manual_links (variant_id, shop_id, ram_sku, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)
+  ON CONFLICT(variant_id) DO UPDATE SET ram_sku = excluded.ram_sku, reason = excluded.reason, created_by = excluded.created_by, created_at = excluded.created_at
+  WHERE manual_links.shop_id = excluded.shop_id`;
 
-/** Apply one Update to a RAM product. */
-export async function updateRamProduct(db: D1Database, sku: string, req: UpdateRequest, who: string): Promise<UpdateResult> {
+/** Apply one store's Update to a RAM product. */
+export async function updateRamProduct(db: D1Database, shopId: string, sku: string, req: UpdateRequest, who: string): Promise<UpdateResult> {
   const importId = await getLiveImportId(db, "shopify");
   const product = importId
     ? await db
@@ -109,23 +111,23 @@ export async function updateRamProduct(db: D1Database, sku: string, req: UpdateR
     const value = req.fields[field];
     const label = FIELD_LABELS[field] ?? field;
     const active = await db
-      .prepare("SELECT id FROM corrections WHERE sku = ? AND field = ? AND undone_at IS NULL ORDER BY created_at DESC LIMIT 1")
-      .bind(sku, field)
+      .prepare("SELECT id FROM corrections WHERE shop_id = ? AND sku = ? AND field = ? AND undone_at IS NULL ORDER BY created_at DESC LIMIT 1")
+      .bind(shopId, sku, field)
       .first<{ id: string }>();
     if (value === null) {
       if (!active) continue; // already RAM's value
-      statements.push(db.prepare("UPDATE corrections SET undone_at = ?, undone_by = ? WHERE sku = ? AND field = ? AND undone_at IS NULL").bind(now, who, sku, field));
+      statements.push(db.prepare("UPDATE corrections SET undone_at = ?, undone_by = ? WHERE shop_id = ? AND sku = ? AND field = ? AND undone_at IS NULL").bind(now, who, shopId, sku, field));
       event({ kind: "correction_undone", summary: `Staff undid the edit to ${label}` }, { correctionId: active.id, field });
       changes.push(`${field}: back to RAM's value`);
       continue;
     }
-    const before = await valueInUse(db, importId, sku, field);
+    const before = await valueInUse(db, shopId, importId, sku, field);
     if (JSON.stringify(before ?? null) === JSON.stringify(value)) continue; // no change
     const id = crypto.randomUUID();
     statements.push(
       // The previous correction of this field is replaced (kept in the history).
-      db.prepare("UPDATE corrections SET undone_at = ?, undone_by = ? WHERE sku = ? AND field = ? AND undone_at IS NULL").bind(now, who, sku, field),
-      db.prepare("INSERT INTO corrections (id, sku, field, value_json, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, sku, field, JSON.stringify(value), reason, who, now),
+      db.prepare("UPDATE corrections SET undone_at = ?, undone_by = ? WHERE shop_id = ? AND sku = ? AND field = ? AND undone_at IS NULL").bind(now, who, shopId, sku, field),
+      db.prepare("INSERT INTO corrections (id, shop_id, sku, field, value_json, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, shopId, sku, field, JSON.stringify(value), reason, who, now),
     );
     event({ kind: "correction_added", summary: correctionSummary(field, before, value) }, { correctionId: id, field, from: before, to: value });
     changes.push(`${field}: changed`);
@@ -135,20 +137,20 @@ export async function updateRamProduct(db: D1Database, sku: string, req: UpdateR
   if (req.showInBuilder !== undefined) {
     const what = product.st === "Complete kits" ? "kit" : "part";
     const everywhere = (
-      await db.prepare("SELECT id FROM pins_hides WHERE kit_sku = ? AND action = 'hide' AND device_make IS NULL").bind(sku).all<{ id: string }>()
+      await db.prepare("SELECT id FROM pins_hides WHERE shop_id = ? AND kit_sku = ? AND action = 'hide' AND device_make IS NULL").bind(shopId, sku).all<{ id: string }>()
     ).results;
     if (req.showInBuilder === false && everywhere.length === 0) {
       const id = crypto.randomUUID();
       statements.push(
         db
-          .prepare("INSERT INTO pins_hides (id, kit_sku, action, device_make, device_model, position, reason, created_by, created_at) VALUES (?, ?, 'hide', NULL, NULL, NULL, ?, ?, ?)")
-          .bind(id, sku, reason, who, now),
+          .prepare("INSERT INTO pins_hides (id, shop_id, kit_sku, action, device_make, device_model, position, reason, created_by, created_at) VALUES (?, ?, ?, 'hide', NULL, NULL, NULL, ?, ?, ?)")
+          .bind(id, shopId, sku, reason, who, now),
       );
       event({ kind: "hidden", summary: what === "kit" ? "Staff hid this kit" : "Staff hid this part, and every kit that uses it" }, { pinId: id, device: null, position: null });
       changes.push("hidden");
     } else if (req.showInBuilder === true && everywhere.length > 0) {
       for (const h of everywhere) {
-        statements.push(db.prepare("DELETE FROM pins_hides WHERE id = ?").bind(h.id));
+        statements.push(db.prepare("DELETE FROM pins_hides WHERE id = ? AND shop_id = ?").bind(h.id, shopId));
         event({ kind: "unhidden", summary: `Staff unhid this ${what}` }, { pinId: h.id });
       }
       changes.push("shown");
@@ -160,8 +162,8 @@ export async function updateRamProduct(db: D1Database, sku: string, req: UpdateR
   if (req.link) {
     const current = (
       await db
-        .prepare("SELECT l.variant_id FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0 WHERE l.ram_sku = ? ORDER BY l.variant_id")
-        .bind(sku)
+        .prepare("SELECT l.variant_id FROM product_links l JOIN shopify_variants sv ON sv.variant_id = l.variant_id AND sv.deleted = 0 WHERE l.shop_id = ? AND l.ram_sku = ? ORDER BY l.variant_id")
+        .bind(shopId, sku)
         .all<{ variant_id: string }>()
     ).results.map((r) => r.variant_id);
     let keep: string | null = null;
@@ -169,19 +171,19 @@ export async function updateRamProduct(db: D1Database, sku: string, req: UpdateR
       const picked = await db
         .prepare(
           `SELECT p.vendor, p.title, l.ram_sku AS linked_to FROM shopify_variants sv JOIN shopify_products p ON p.id = sv.product_id
-           LEFT JOIN product_links l ON l.variant_id = sv.variant_id WHERE sv.variant_id = ? AND sv.deleted = 0`,
+           LEFT JOIN product_links l ON l.variant_id = sv.variant_id WHERE sv.shop_id = ? AND sv.variant_id = ? AND sv.deleted = 0`,
         )
-        .bind(req.link.variantId)
+        .bind(shopId, req.link.variantId)
         .first<{ vendor: string | null; title: string | null; linked_to: string | null }>();
-      if (!picked) return bad("The app doesn't know that GPS City product yet, or it was deleted. Run “Read products from Shopify”, then try again.");
-      const vendors = await ramVendors(db);
+      if (!picked) return bad("The app doesn't know that store product yet, or it was deleted. Run “Read products from Shopify”, then try again.");
+      const vendors = await ramVendors(db, shopId);
       const vendor = (picked.vendor ?? "").trim();
       if (!vendors.some((v) => v.trim().toLowerCase() === vendor.toLowerCase())) {
         return bad(`That product's vendor is “${vendor || "empty"}”. Only products from a RAM vendor (${vendors.join(", ")}) can be linked.`);
       }
       keep = req.link.variantId;
       if (!(current.length === 1 && current[0] === keep)) {
-        statements.push(db.prepare(MANUAL_UPSERT).bind(keep, sku, reason, who, now));
+        statements.push(db.prepare(MANUAL_UPSERT).bind(keep, shopId, sku, reason, who, now));
         event(
           { kind: "manual_link", variantId: keep, summary: `Staff linked this product to ${sku}` },
           { before: picked.linked_to && picked.linked_to !== sku ? { ramSku: picked.linked_to } : null },
@@ -192,7 +194,7 @@ export async function updateRamProduct(db: D1Database, sku: string, req: UpdateR
     }
     for (const v of current) {
       if (v === keep) continue;
-      statements.push(db.prepare(MANUAL_UPSERT).bind(v, null, reason, who, now));
+      statements.push(db.prepare(MANUAL_UPSERT).bind(v, shopId, null, reason, who, now));
       event({ kind: "manual_link", variantId: v, summary: `Staff removed this product's link to ${sku}: no RAM match now` }, { before: { ramSku: sku } });
       changes.push("unlinked");
       linkChanged = true;
@@ -201,13 +203,10 @@ export async function updateRamProduct(db: D1Database, sku: string, req: UpdateR
 
   if (!changes.length) return bad("Nothing changed, so there is nothing to update.");
 
-  await db.batch([...statements, ...historyStatements(db, events)]);
-  await db
-    .prepare("INSERT INTO audit_log (id, actor, action, target, details_json, at) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(crypto.randomUUID(), who, "products.update", sku, JSON.stringify({ updateId, reason, changes, request: req }), Date.now())
-    .run();
+  await db.batch([...statements, ...historyStatements(db, shopId, events)]);
+  await auditStmt(db, shopId, who, "products.update", sku, { updateId, reason, changes, request: req }).run();
   // Links are recomputed from the staff choices; a failure here is logged and
   // the nightly check repairs it, the saved choices stay.
-  if (linkChanged) await relinkSafely(db, who);
+  if (linkChanged) await relinkSafely(db, shopId, who);
   return { ok: true, updateId, changes, linkChanged };
 }
