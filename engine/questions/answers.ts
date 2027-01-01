@@ -5,7 +5,7 @@
 
 import type { FactsList } from "./facts";
 import { FACTS, type FactId, type QuestionFlow, type SortMode } from "./flow";
-import { allAnswers, slug } from "./next-step";
+import { allAnswers, modelChoices, slug, type ModelChoice } from "./next-step";
 
 export interface AdminAnswer {
   /** The id shoppers' answers use ("" for an answer with no kits right now) */
@@ -43,6 +43,8 @@ export interface AdminAnswers {
   answers: AdminAnswer[];
   /** Other spellings counted as one answer, e.g. Fishfinder → Fish Finder */
   sameAs: Record<string, string>;
+  /** Device type, on a path that asks make and model: what they change right now, for each type (its RAM value) */
+  makeModel?: Array<{ ramValue: string } & ModelChoice>;
 }
 
 const canon = (s: string) => s.trim().toLowerCase();
@@ -109,11 +111,18 @@ export function adminAnswers(flow: QuestionFlow, pathId: string, questionId: str
 
   sortAnswers(answers, s.sort);
 
+  const choices = q.uses === "device.type" ? modelChoices(flow, pathId, facts) : null;
+  const makeModel = answers.flatMap((a) => {
+    const choice = a.noValue || a.noKits ? undefined : choices?.get(canon(a.ramValue));
+    return choice ? [{ ramValue: a.ramValue, ...choice }] : [];
+  });
+
   return {
     question: { id: q.id, title: q.title.en, fact: q.uses, factName: fact.name, list: fact.list, sort: s.sort, notSure: q.notSure, fixed: !!fact.fixedValues },
     items: all.items,
     answers,
     sameAs: { ...(s.sameAs ?? {}) },
+    ...(makeModel.length ? { makeModel } : {}),
   };
 }
 

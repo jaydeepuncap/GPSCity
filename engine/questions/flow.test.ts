@@ -262,3 +262,16 @@ describe("changes that are refused, with a plain reason", () => {
     });
   });
 });
+
+describe("make and model only when needed", () => {
+  it("is a list of device types, on Device type only", () => {
+    const f = flow();
+    path(f, "device").questions[0].answers.modelWhenNeeded = ["Radio (Handheld)"];
+    expect(problems(f)).toEqual([]);
+    path(f, "device").questions[0].answers.modelWhenNeeded = ["Phone", "Phone"];
+    expect(problems(f).join()).toContain('lists "Phone" twice');
+    const g = flow();
+    path(g, "device").questions.find((x) => x.id === "where")!.answers.modelWhenNeeded = ["Boat"];
+    expect(problems(g).join()).toContain('Only "Device type" can say when make and model are asked.');
+  });
+});

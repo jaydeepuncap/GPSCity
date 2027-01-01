@@ -61,6 +61,11 @@ export interface AnswerSettings {
   sameAs?: Record<string, string>;
   /** Device type only: an answer for devices RAM gives no type for. Leave out to not offer one. */
   noValueOption?: Text;
+  /**
+   * Device type only: RAM values whose make and model are asked ONLY when they
+   * change the kits. For every other type they are always asked.
+   */
+  modelWhenNeeded?: string[];
   /** RAM value → the picture on that answer's card (short lists only) */
   pictures?: Record<string, AnswerPicture>;
   /** Device type only: the picture for the "no type" answer */
@@ -383,7 +388,7 @@ export function checkFlow(input: unknown): CheckResult {
   function checkAnswers(a: unknown, fact: FactId, where: string) {
     const rule = FACTS[fact];
     if (!isObj(a)) return say(where, "its answer settings are missing.");
-    unknownKeys(a, ["sort", "pinned", "hidden", "labels", "sameAs", "noValueOption", "pictures", "noValuePicture"], where);
+    unknownKeys(a, ["sort", "pinned", "hidden", "labels", "sameAs", "noValueOption", "modelWhenNeeded", "pictures", "noValuePicture"], where);
 
     const sorts = rule.list === "short" ? SORTS_SHORT : fact === "vehicle.year" ? [...SORTS_LONG, "newest_year" as SortMode] : SORTS_LONG;
     if (!sorts.includes(a.sort as SortMode)) say(where, `the answer order can't be "${String(a.sort)}" here.`);
@@ -423,6 +428,10 @@ export function checkFlow(input: unknown): CheckResult {
     if (a.noValueOption !== undefined) {
       if (fact !== "device.type") say(where, 'Only "Device type" can have an answer for devices with no type.');
       else text(a.noValueOption, where, "The wording for devices with no type", LIMITS.label);
+    }
+    if (a.modelWhenNeeded !== undefined) {
+      if (fact !== "device.type") say(where, 'Only "Device type" can say when make and model are asked.');
+      else stringList(a.modelWhenNeeded, where, "Device types whose make and model are asked only when needed");
     }
     if (a.noValuePicture !== undefined) {
       if (a.noValueOption === undefined) say(where, "There's a picture for devices with no type, but no answer for them.");

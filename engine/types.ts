@@ -98,6 +98,8 @@ export interface Answers {
   device?: { make: string; model: string } | null;
   /** A device type when there is no model list, e.g. "Laptop" */
   deviceType?: string | null;
+  /** The shopper wasn't asked for a make and model: every model the kits on offer list for this device type gets the same kits */
+  anyModelOf?: string | null;
   vehicle?: { year: number; make: string; model: string } | null;
   /** Mounting location, e.g. { area: "Car & Truck", spot: "Dashboard" }; spot null = whole area */
   location?: { area: string; spot: string | null } | null;

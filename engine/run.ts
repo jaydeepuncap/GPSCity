@@ -34,6 +34,8 @@ export interface EngineInput {
   rules?: ConnectionRules;
   ranking?: RankCriterion[];
   pins?: PinHide[];
+  /** Only these RAM kits may be offered (the ones the questions ended with) */
+  onlyKits?: Set<string>;
   audience: Audience;
 }
 
@@ -93,7 +95,10 @@ export function runEngine(input: EngineInput): EngineOutput {
   const rules = input.rules ?? DEFAULT_RULES;
   const ranking = (input.ranking ?? DEFAULT_RANKING).filter((c, i, all) => all.indexOf(c) === i);
 
-  const selected = selectCandidates(input.catalog, input.sales, input.answers, settings, rules);
+  const found = selectCandidates(input.catalog, input.sales, input.answers, settings, rules);
+  // Before near-duplicates are removed: a kit outside the list must not push out one that is in it.
+  const only = input.onlyKits;
+  const selected = only ? { ...found, eligible: found.eligible.filter((c) => only.has(c.sku)) } : found;
   const assembledAllowed =
     settings.assembledKits === "live" || (settings.assembledKits === "tester_only" && input.audience === "tester");
   // Staff hides apply before deciding whether fewer than three RAM kits remain.

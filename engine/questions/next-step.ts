@@ -18,6 +18,11 @@
 //    vehicles its laptop kits fit, so Laptop is followed by the vehicle's year,
 //    make and model (worded as on the Vehicle path), or "Skip selection".
 //
+// Make and model of the device (approved by Nil, 31 Dec 2026): always asked,
+// unless staff chose "only when it changes the kits" for that device type AND
+// no model makes a difference (see modelChoice). Worked out from the data each
+// time, so the questions come back by themselves when RAM's data changes.
+//
 // Two rules for vehicles (approved by Nil, 29 Dec 2026):
 //  - The vehicle's model is always asked, even with few kits left or only one
 //    model in RAM's data: "the only model we have" isn't "your model".
@@ -184,6 +189,8 @@ interface State {
   dev: { type?: string; make?: string; model?: string; withCase?: boolean };
   /** Vehicle path, and Laptop on the Device path: a device type answer, in the Builder's "device type only" sense */
   vehicleDeviceType?: string;
+  /** Make and model weren't asked: every model of the device type gets the same kits */
+  anyModel?: boolean;
   vehicle: { year?: number; make?: string; model?: string };
   /** "Skip selection" for the vehicle: only kits RAM ties to no vehicle */
   anyVehicle?: boolean;
@@ -215,6 +222,10 @@ interface Ctx {
   typeSig: string;
   /** Staff hides for one device: device (make + model) → kit and part SKUs hidden for it */
   hidden: Map<string, Set<string>>;
+  /** Devices (make + model) with a staff pin of their own */
+  pinned: Set<string>;
+  /** Device types whose make and model are asked only when they change the kits */
+  modelWhenNeeded: Set<string>;
 }
 
 const NO_SAME = new Map<string, string>();
@@ -316,6 +327,48 @@ function hiddenForDevices(kit: KitFacts, devices: PrepDevice[], ctx: Ctx): boole
     const skus = ctx.hidden.get(p.key);
     return !!skus && (skus.has(kit.sku) || kit.parts.some((x) => skus.has(x)));
   });
+}
+
+export interface ModelChoice {
+  /** Makes and models the kits on offer list for the device type */
+  models: number;
+  /**
+   * What a shopper's model changes: which kits they get, or which comes first
+   * (RAM's best-fit mark, or a staff pin for one model). Null: nothing.
+   */
+  changes: "kits" | "best_fit" | "pin" | null;
+}
+
+/** Does it matter which make and model of this device type a shopper has? */
+function modelChoice(items: Item[], type: string, ctx: Ctx): ModelChoice {
+  const st: State = { dev: { type }, vehicle: {}, component: {} };
+  const all = new Set<string>();
+  const perKit: number[] = [];
+  let best = false;
+  for (const it of items) {
+    if (!isKit(it)) continue;
+    const listed = matchingDevices(it, st, ctx);
+    if (!listed.length) continue;
+    // A model still counts when staff hid this kit for it: that is a difference too.
+    for (const p of listed) all.add(p.key);
+    const own = listed.filter((p) => !hiddenForDevices(it, [p], ctx));
+    perKit.push(new Set(own.map((p) => p.key)).size);
+    best ||= own.some((p) => p.d.best);
+  }
+  const changes = perKit.some((n) => n !== all.size) ? "kits" : [...all].some((k) => ctx.pinned.has(k)) ? "pin" : best ? "best_fit" : null;
+  return { models: all.size, changes };
+}
+
+/** For staff (Question flow, Device type): what the make and model change right now, for each type that asks them. */
+export function modelChoices(flow: QuestionFlow, pathId: string, facts: FactsList): Map<string, ModelChoice> {
+  const out = new Map<string, ModelChoice>();
+  const path = flow.paths.find((p) => p.id === pathId);
+  if (!path) return out;
+  const ctx = makeCtx(flow, path, facts);
+  if (!ctx.deviceMode) return out;
+  const types = new Set(facts.kits.flatMap((k) => prepDevices(k, ctx).flatMap((p) => p.types)));
+  for (const t of types) if (t !== NO_VALUE_KEY && !ctx.viaVehicle.has(t)) out.set(t, modelChoice(facts.kits.filter((k) => matches(k, { dev: { type: t }, vehicle: {}, component: {} }, ctx)), t, ctx));
+  return out;
 }
 
 /** Does an item match every answer so far? */
@@ -721,6 +774,11 @@ function toBuilderAnswers(st: State, items: Item[], ctx: Ctx): Answers[] {
   if (st.noDrilling) base.drillingOk = false;
   else if (ctx.path.questions.some((q) => q.uses === "drilling")) base.drillingOk = null;
 
+  if (st.anyModel && st.dev.type !== undefined) {
+    const typeQ = ctx.path.questions.find((x) => x.uses === "device.type");
+    const type = kits.flatMap((k) => k.devices.flatMap((d) => d.types)).map((t) => mapped(t, sameAsFor(ctx, "device.type"))).find((t) => canon(t) === st.dev.type);
+    if (type) base.anyModelOf = (typeQ && staffLabel(typeQ, type)) ?? type;
+  }
   if (st.dev.model === undefined) return [base];
   const versions = new Map<string, { make: string; model: string }>();
   for (const k of kits) for (const { d } of matchingDevices(k, st, ctx)) versions.set(`${canon(d.make)}\u0000${canon(d.model)}`, { make: d.make.trim(), model: d.model.trim() });
@@ -751,12 +809,30 @@ function vehicleQuestions(flow: QuestionFlow, path: FlowPath): FlowQuestion[] {
   return VEHICLE_FACTS.map((f) => ({ ...from.questions.find((q) => q.uses === f)!, id: f.replace(".", "_"), shown: true, autoSelect: false, notSure: false }));
 }
 
+/** The path's questions with the vehicle's added after the device's. */
+function withAdded(path: FlowPath, added: FlowQuestion[]): FlowQuestion[] {
+  const afterDevice = path.questions.reduce((at, q, i) => (q.uses.startsWith("device.") ? i + 1 : at), 0);
+  return [...path.questions.slice(0, afterDevice), ...added, ...path.questions.slice(afterDevice)];
+}
+
+/**
+ * The questions of this screen's path in the order they are asked, without the ones staff
+ * hid: for the shopper's progress bar. The Device path's own vehicle questions (e.g. for a
+ * laptop) are in it only for a shopper who gets them.
+ */
+export function questionOrder(flow: QuestionFlow, screen: QuestionStep | ResultsStep): string[] {
+  const path = flow.paths.find((p) => p.id === screen.path);
+  if (!path) return [];
+  const added = path.questions.some((q) => q.uses === "device.make") ? vehicleQuestions(flow, path) : [];
+  const met = new Set([...screen.breadcrumb.map((c) => c.question), ...(screen.status === "question" ? [screen.question.id] : [])]);
+  return withAdded(path, added.some((q) => met.has(q.id)) ? added : []).filter((q) => q.shown).map((q) => q.id);
+}
+
 function makeCtx(flow: QuestionFlow, path: FlowPath, facts: FactsList): Ctx {
   const groupOf = new Map<string, string>();
   for (const g of flow.componentGroups) for (const l of g.ramLabels) groupOf.set(l, g.id);
   const deviceMode = path.questions.some((q) => q.uses === "device.make");
   const added = deviceMode ? vehicleQuestions(flow, path) : [];
-  const afterDevice = path.questions.reduce((at, q, i) => (q.uses.startsWith("device.") ? i + 1 : at), 0);
   const ctx: Ctx = {
     flow,
     path,
@@ -764,7 +840,7 @@ function makeCtx(flow: QuestionFlow, path: FlowPath, facts: FactsList): Ctx {
     deviceMode,
     ownSpots: !deviceMode && path.questions.some((q) => q.uses === "vehicle.year"),
     viaVehicle: new Set(added.length ? VIA_VEHICLE_TYPES.filter((t) => !listedTypes(facts).has(t)) : []),
-    questions: [...path.questions.slice(0, afterDevice), ...added, ...path.questions.slice(afterDevice)],
+    questions: withAdded(path, added),
     added: new Set(added),
     groupOf,
     same: new Map(
@@ -773,7 +849,11 @@ function makeCtx(flow: QuestionFlow, path: FlowPath, facts: FactsList): Ctx {
     noValue: !!path.questions.find((q) => q.uses === "device.type")?.answers.noValueOption,
     typeSig: JSON.stringify([path.questions.find((q) => q.uses === "device.type")?.answers.sameAs ?? {}, !!path.questions.find((q) => q.uses === "device.type")?.answers.noValueOption]),
     hidden: new Map(),
+    pinned: new Set((facts.pinnedDevices ?? []).map((d) => deviceKey(d.make, d.model))),
+    modelWhenNeeded: new Set(),
   };
+  const typeQ = path.questions.find((q) => q.uses === "device.type");
+  for (const t of typeQ?.answers.modelWhenNeeded ?? []) ctx.modelWhenNeeded.add(canon(mapped(t, sameAsFor(ctx, "device.type"))));
   for (const h of facts.deviceHides) {
     if (!h.device) continue;
     const key = deviceKey(h.device.make, h.device.model);
@@ -1011,6 +1091,7 @@ const applies = (q: FlowQuestion, st: State, ctx: Ctx) => !ctx.added.has(q) || s
  */
 function advance(questions: FlowQuestion[], from: number, items: Item[], st: State, ctx: Ctx, stopAt: number): Advanced {
   const passed: Passed[] = [];
+  let modelSkip = "Every model of this device type gets the same kits.";
   for (let qi = from; qi < questions.length; qi++) {
     const q = questions[qi];
     const title = q.title.en;
@@ -1037,8 +1118,19 @@ function advance(questions: FlowQuestion[], from: number, items: Item[], st: Sta
       }
     }
 
-    const built = buildOptions(q, items, st, ctx);
     const kitsBefore = items.length;
+    // The make decides for both: once it's asked, so is the model.
+    if (q.uses === "device.make" && st.dev.type !== undefined && ctx.modelWhenNeeded.has(st.dev.type)) {
+      const { models, changes } = modelChoice(items, st.dev.type, ctx);
+      if (!changes) st = { ...st, anyModel: true };
+      if (!changes) modelSkip = `All ${models} models get the same ${items.length} kit${items.length === 1 ? "" : "s"}, so make and model aren't asked for this device type.`;
+    }
+    if (st.anyModel && (q.uses === "device.make" || q.uses === "device.model")) {
+      passed.push({ question: q.id, title, outcome: "skipped", reason: modelSkip, kitsBefore });
+      continue;
+    }
+
+    const built = buildOptions(q, items, st, ctx);
     const offered = [...built.options, ...(built.notSure ? [built.notSure] : [])];
 
     // Rule 4: skip a question nobody has information for, or that changes nothing.

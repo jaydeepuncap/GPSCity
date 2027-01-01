@@ -8,6 +8,7 @@ import { apiGet, pickPictureId, toast } from "../../lib/api";
 import { useApi } from "../../lib/useApi";
 import { PageBar } from "../products/ListControls";
 import { hideImpact } from "./hide-impact";
+import { MakeModel } from "./MakeModel";
 import type { AnswersResponse } from "./types";
 
 // Admin screen 9, step 3b: a question's answers, inside its Edit panel.
@@ -404,6 +405,8 @@ export function Answers({
 
           </>
         )}
+
+        {data.status === "ready" && data.data.makeModel && <MakeModel rows={data.data.makeModel} labelOf={(v) => s.labels[labelKey(v) ?? ""]?.en.trim() || v} chosen={s.modelWhenNeeded ?? []} onChange={(list) => set({ modelWhenNeeded: list.length ? list : undefined })} />}
 
         {long && s.hidden.length > 0 && (
           <s-stack gap="small" data-hidden-list>

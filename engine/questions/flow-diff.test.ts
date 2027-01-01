@@ -88,3 +88,11 @@ describe("what changed, in plain English", () => {
     ]);
   });
 });
+
+test("make and model only when needed, on and off", () => {
+  const a = defaultFlow();
+  const b = defaultFlow();
+  qOf(b, "device", "device_type").answers.modelWhenNeeded = ["Radio (Handheld)"];
+  expect(flowChanges(a, b)).toEqual(['Make and model are asked only when they change the kits for "Radio (Handheld)" (Device path)']);
+  expect(flowChanges(b, a)).toEqual(['Make and model are always asked again for "Radio (Handheld)" (Device path)']);
+});

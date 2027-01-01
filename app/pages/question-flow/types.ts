@@ -21,6 +21,7 @@ export interface AnswersResponse {
   /** Kits (or parts) on this path */
   items: number;
   sameAs: Record<string, string>;
+  makeModel?: AdminAnswers["makeModel"];
   answers: AdminAnswer[];
   /** Answers in the whole list (or matching the search) */
   total: number;

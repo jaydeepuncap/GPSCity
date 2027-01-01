@@ -112,6 +112,72 @@ describe("storefront extension", () => {
     expect(given.filter(([key]) => /[<>&"']/.test(words[key])).map(([key]) => key)).toEqual([]);
   });
 
+  describe("the progress bar", () => {
+    const words = JSON.parse(read("locales/en.default.json")).builder;
+    const gcrb: any = {};
+    new Script(read("assets/ram-builder-steps.js")).runInNewContext({ window: { gcrb } });
+    type Crumb = [question: string, label: string, automatic?: boolean, option?: string];
+    /** "Step: answer", "[step now]" or "(step to come)"; "=" for an answer that can't be changed. */
+    const bar = (path: string, now: string | null, given: Crumb[], order?: string[]) => {
+      const breadcrumb = given.map(([question, label, automatic = false, option = label.toLowerCase()]) => ({ question, label, automatic, option }));
+      const step = now ? { status: "question", question: { id: now }, breadcrumb, order } : { status: "results", breadcrumb, order };
+      const answers = breadcrumb.filter((one) => !one.automatic);
+      return Array.from(gcrb.barSteps({ say: (key: string) => words[key], path, step, answers }) as any[]).map(({ label, value, state, fixed }) =>
+        state === "current" ? `[${label}]` : state === "later" ? `(${label})` : `${label}${fixed ? "=" : ": "}${value}`,
+      );
+    };
+    const L = (id: string) => words[`step_${id}`];
+    const RADIO: Crumb = ["device_type", "Radio (Handheld)"];
+    const PHONE: Crumb[] = [["device_type", "Phone"], ["make", "Acme"], ["model", "P1"]];
+    const first = `${L("path")}: ${words.path_device}`;
+
+    it("before the device is known: every step", () => {
+      expect(bar("device", "device_type", [])).toEqual([first, `[${L("device")}]`, ...["model", "holder", "vehicle", "location", "mounting"].map((id) => `(${L(id)})`)]);
+    });
+
+    it("a radio that isn't asked for its make and model: five steps, up to the results", () => {
+      expect(bar("device", "where", [RADIO])).toEqual([first, `${L("device")}: Radio (Handheld)`, `[${L("vehicle")}]`, `(${L("location")})`, `(${L("mounting")})`]);
+      expect(bar("device", null, [RADIO, ["where", "Boat"], ["spot", "Rail"], ["drilling", "No drilling"]])).toEqual([
+        first, `${L("device")}: Radio (Handheld)`, `${L("vehicle")}: Boat`, `${L("location")}: Rail`, `${L("mounting")}: No drilling`,
+      ]);
+    });
+
+    it("a phone keeps its holder step when it was asked, or when only kits for a case are left", () => {
+      expect(bar("device", "where", [...PHONE, ["case", "With case", false, "with"]])).toContain(`${L("holder")}: With case`);
+      expect(bar("device", "where", [...PHONE, ["case", "With case", true, "with"]])).toContain(`${L("holder")}=With case`);
+      expect(bar("device", "where", [...PHONE, ["case", "Without case", true, "without"]]).join()).not.toContain(L("holder"));
+    });
+
+    it("the make only, answered by the app: the step stays", () => {
+      expect(bar("device", "model", [["device_type", "Phone"], ["make", "Acme", true]])).toContain(`[${L("model")}]`);
+      expect(bar("device", "where", [["device_type", "Phone"], ["make", "Acme", true], ["model", "P1", true]])).toContain(`${L("model")}=Acme P1`);
+    });
+
+    it("follows the order staff gave the questions, without the ones they hid", () => {
+      const order = ["device_type", "make", "model", "drilling", "where", "spot"]; // Drilling first; the case question hidden.
+      const start = [first, `${L("device")}: Phone`, `${L("model")}: Acme P1`];
+      expect(bar("device", "drilling", PHONE, order)).toEqual([...start, `[${L("mounting")}]`, `(${L("vehicle")})`, `(${L("location")})`]);
+      expect(bar("device", "where", [...PHONE, ["drilling", "No drilling"]], order)).toEqual([...start, `${L("mounting")}: No drilling`, `[${L("vehicle")}]`, `(${L("location")})`]);
+      expect(bar("device", "device_type", [], order).join()).not.toContain(L("holder"));
+    });
+
+    it("a laptop is asked about the vehicle: no model or holder step", () => {
+      const order = ["device_type", "make", "model", "case", "vehicle_year", "vehicle_make", "vehicle_model", "where", "spot", "drilling"];
+      const start = [first, `${L("device")}: Laptop`];
+      expect(bar("device", "vehicle_year", [["device_type", "Laptop"]], order)).toEqual([...start, `[${L("vehicle")}]`, `(${L("location")})`, `(${L("mounting")})`]);
+      const skipped: Crumb[] = [["device_type", "Laptop"], ["vehicle_year", "Skip selection", false, "not-sure"]];
+      expect(bar("device", "drilling", skipped, order)).toEqual([...start, `${L("vehicle")}: Skip selection`, `[${L("mounting")}]`]);
+    });
+
+    it("the Vehicle path, ending early: only what was answered", () => {
+      const vehicle: Crumb[] = [["year", "2022"], ["make", "Ford"], ["model", "F-150"]];
+      expect(bar("vehicle", null, vehicle)).toEqual([`${L("path")}: ${words.path_vehicle}`, `${L("vehicle")}: 2022 Ford F-150`]);
+      expect(bar("vehicle", "drilling", [...vehicle, ["device_type", "Laptop"]])).toEqual([
+        `${L("path")}: ${words.path_vehicle}`, `${L("vehicle")}: 2022 Ford F-150`, `${L("device")}: Laptop`, `[${L("mounting")}]`,
+      ]);
+    });
+  });
+
   it("the homepage shortcuts: the Builder's own drawings, and Figma's first 8 devices", () => {
     const drawings: any = {};
     new Script(read("assets/ram-builder-pictures.js")).runInNewContext({ window: { gcrb: drawings } });

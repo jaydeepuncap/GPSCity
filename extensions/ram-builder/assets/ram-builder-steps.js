@@ -16,7 +16,7 @@
 
   /**
    * Each path's steps in the progress bar, and the app's questions behind each one. The
-   * app may skip a question or answer it by itself; its step still shows. "make" and
+   * app may skip a question, or answer it by itself: see barSteps. "make" and
    * "model" are the device's on the Device path, and the vehicle's on the Vehicle path.
    */
   const PATHS = {
@@ -53,6 +53,34 @@
 
   /** "Without case" that nobody was asked isn't the shopper's choice. "With case" stays: it says what the kit is for. */
   const shown = (crumbs) => crumbs.filter((one) => !(one.question === "case" && one.option === "without" && one.automatic));
+
+  /**
+   * The progress bar for this screen, in the order staff gave the questions. A step that
+   * was passed without an answer is left out: this shopper didn't need it. So is one
+   * whose questions staff hid. Steps still to come show, as only the app knows which of
+   * them it will ask.
+   */
+  function barSteps({ say, path, step, answers }) {
+    const order = step.order ?? questionsOf(path); // The app before this version didn't send it.
+    const placeOf = ({ questions: ids }) => order.findIndex((id) => ids.includes(id));
+    const [first, ...others] = PATHS[path];
+    const steps = [first, ...others.filter((one) => placeOf(one) >= 0).sort((a, b) => placeOf(a) - placeOf(b))];
+    const asked = step.status === "question" ? step.question.id : null;
+    const ahead = asked ? order.slice(order.indexOf(asked) + 1) : [];
+    const crumbs = shown(step.breadcrumb);
+    return steps.flatMap(({ id, questions: ids }) => {
+      const label = say(`step_${id}`);
+      if (ids.includes(asked)) return [{ id, label, state: "current" }];
+      if (id === "path") return [{ id, label, value: say(`path_${path}`), state: "done" }];
+      let mine = crumbs.filter((one) => ids.includes(one.question));
+      // "2022 Ford F-150" says more than "Car & Truck".
+      const vehicle = mine.filter((one) => one.question !== "where" && one.option !== NOT_SURE);
+      mine = vehicle.length ? vehicle : mine.slice(-1); // Skipped: the place they chose instead, if any.
+      if (!mine.length) return ahead.some((one) => ids.includes(one)) ? [{ id, label, state: "later" }] : [];
+      const fixed = !answers.some((one) => ids.includes(one.question)); // The app's own answer: nothing to change.
+      return [{ id, label, value: mine.map((one) => one.label).join(" "), state: "done", fixed }];
+    });
+  }
 
   const without = (answers, questions) => answers.filter((one) => !questions.includes(one.question));
 
@@ -330,30 +358,7 @@
       bar.update(PATHS[path].map(({ id }, at) => ({ id, label: say(`step_${id}`), state: at ? "later" : "done", value: say(`path_${path}`) })));
     }
 
-    function drawBar() {
-      const crumbs = shown(step.breadcrumb);
-      const steps = PATHS[path];
-      const now = step.status === "question" ? steps.findIndex((one) => one.questions.includes(step.question.id)) : steps.length;
-      bar.update(
-        steps.map(({ id, questions: ids }, at) => {
-          const label = say(`step_${id}`);
-          if (at === now) return { id, label, state: "current" };
-          if (id === "path") return { id, label, value: say(`path_${path}`), state: "done" };
-          let mine = crumbs.filter((one) => ids.includes(one.question));
-          // "2022 Ford F-150" says more than "Car & Truck".
-          const vehicle = mine.filter((one) => one.question !== "where" && one.option !== NOT_SURE);
-          mine = vehicle.length ? vehicle : mine.slice(-1); // Skipped: the place they chose instead, if any.
-          if (!mine.length && at > now) return { id, label, state: "later" };
-          return {
-            id,
-            label,
-            value: mine.map((one) => one.label).join(" ") || say("not_needed"),
-            state: "done",
-            fixed: !answers.some((one) => ids.includes(one.question)), // The app's own answer: nothing to change.
-          };
-        }),
-      );
-    }
+    const drawBar = () => bar.update(barSteps({ say, path, step, answers }));
 
     function draw({ notice, move, kit }) {
       drawBar();
@@ -634,5 +639,5 @@
     };
   }
 
-  window.gcrb.questions = questions;
+  Object.assign(window.gcrb, { questions, barSteps });
 })();

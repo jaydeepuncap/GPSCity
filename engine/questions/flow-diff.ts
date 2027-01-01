@@ -51,6 +51,12 @@ function answerChanges(before: FlowQuestion, after: FlowQuestion, on: string): s
   const sameB = b.sameAs ?? {};
   for (const [from, to] of Object.entries(sameB)) if (sameA[from] !== to) out.push(`${q(from)} now counts as ${q(to)} on ${name}`);
   for (const from of Object.keys(sameA)) if (!(from in sameB)) out.push(`${q(from)} no longer counts as another answer on ${name}`);
+  const askA = a.modelWhenNeeded ?? [];
+  const askB = b.modelWhenNeeded ?? [];
+  const nowNeeded = askB.filter((v) => !askA.some((x) => canon(x) === canon(v)));
+  const nowAlways = askA.filter((v) => !askB.some((x) => canon(x) === canon(v)));
+  if (nowNeeded.length) out.push(`Make and model are asked only when they change the kits for ${list(nowNeeded)}${on}`);
+  if (nowAlways.length) out.push(`Make and model are always asked again for ${list(nowAlways)}${on}`);
   const nvA = a.noValueOption?.en.trim();
   const nvB = b.noValueOption?.en.trim();
   if (nvA !== nvB) out.push(nvB ? (nvA ? `Reworded the answer for devices with no type to ${q(nvB)}` : `Added the answer ${q(nvB)} for devices with no type`) : "Removed the answer for devices with no type");

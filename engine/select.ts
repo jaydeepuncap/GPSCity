@@ -71,6 +71,9 @@ function deviceCheck(kit: EngineKit, a: Answers, catalog: Catalog): { ok: boolea
       reason: { rule: "device", text: `Made for a ${a.deviceType}${source === "inherited" ? " (taken from its holder)" : ""}.`, data: [{ sku: kit.sku, field: "deviceTypes", value: a.deviceType, source }] },
     };
   }
+  // The questions have already checked it: these kits all list the same models of this type. Not
+  // "every model": RAM can list more on products that aren't on offer.
+  if (a.anyModelOf) return { ok: true, bestFit: false, reason: { rule: "device", text: `RAM lists it for ${a.anyModelOf} models.` } };
   return { ok: true, bestFit: false, reason: { rule: "device", text: "No device chosen." } };
 }
 

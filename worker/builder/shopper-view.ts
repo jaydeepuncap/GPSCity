@@ -16,6 +16,8 @@ import { storeProducts, type StoreProduct } from "./store-products";
 import type { Audience } from "../../engine/assemble";
 import type { SwapResult } from "../../engine/swap";
 import type { ComponentFacts, FactsList, KitFacts } from "../../engine/questions/facts";
+import type { QuestionFlow } from "../../engine/questions/flow";
+import { questionOrder } from "../../engine/questions/next-step";
 import type { ChosenAnswer, Crumb, QuestionStep, ResultsStep, StepResult } from "../../engine/questions/next-step";
 import type { Answers, Candidate, CandidateSource, NearDuplicate, OptionLabel, Reason, Role } from "../../engine/types";
 
@@ -47,7 +49,11 @@ export async function stepResults(
   for (const answers of step.builderAnswers) {
     // The questions end with RAM's own kits. One put together from parts could push its
     // near-copy out of the list, and then not be shown itself.
-    const r = await runBuilder(db, shopId, answers, "shopper", { ramKitsOnly: true });
+    const r = await runBuilder(db, shopId, answers, "shopper", {
+      ramKitsOnly: true,
+      // No make and model to choose by: only the questions know which kits are for this device type.
+      ...(answers.anyModelOf ? { onlyKits: left } : {}),
+    });
     for (const k of r.ranked) if (left.has(k.sku) && !ranked.has(k.sku)) (ranked.set(k.sku, k), foundWith.set(k.sku, answers));
     for (const d of r.duplicates) if (left.has(d.sku) && !duplicates.has(d.sku)) duplicates.set(d.sku, d);
     for (const n of r.notes) notes.add(n);
@@ -103,6 +109,8 @@ export interface ShopperPart {
 
 interface ShopperBase {
   path: string;
+  /** This path's questions in staff's order, without the ones staff hid: for the progress bar */
+  order: string[];
   breadcrumb: Array<{ question: string; questionTitle: string; option: string; label: string; automatic: boolean; image?: string }>;
   /** The answers for "Go Back"; null on the first question */
   back: ChosenAnswer[] | null;
@@ -202,8 +210,8 @@ const crumbs = (b: Crumb[]): ShopperBase["breadcrumb"] =>
   b.map((c) => ({ question: c.question, questionTitle: c.questionTitle, option: c.option, label: c.label, automatic: c.automatic, ...(c.picture ? { image: c.picture } : {}) }));
 const back = (b: ChosenAnswer[] | null) => (b ? b.map((x) => ({ question: x.question, option: x.option })) : null);
 
-function screen(s: QuestionStep | ResultsStep, kits: ShopperKit[], showCounts: boolean): ShopperQuestion | ShopperResults {
-  const base = { path: s.path, breadcrumb: crumbs(s.breadcrumb), back: back(s.back) };
+function screen(s: QuestionStep | ResultsStep, kits: ShopperKit[], showCounts: boolean, order: string[]): ShopperQuestion | ShopperResults {
+  const base = { path: s.path, order, breadcrumb: crumbs(s.breadcrumb), back: back(s.back) };
   if (s.status === "question") {
     return {
       status: "question",
@@ -226,7 +234,8 @@ function screen(s: QuestionStep | ResultsStep, kits: ShopperKit[], showCounts: b
 }
 
 /** The shopper's answer for one step of the questions. Results only on the device and vehicle paths. */
-export async function toShopperStep(db: D1Database, shopId: string | null, step: StepResult, facts: FactsList, showCounts: boolean, hideSpecialOrder = false): Promise<ShopperStep> {
+export async function toShopperStep(db: D1Database, shopId: string | null, step: StepResult, facts: FactsList, flow: QuestionFlow, hideSpecialOrder = false): Promise<ShopperStep> {
+  const { showCounts } = flow.settings;
   const kitsFor = async (s: QuestionStep | ResultsStep): Promise<ShopperKit[]> => {
     if (s.status !== "results") return [];
     const top = ((await stepResults(db, shopId, s, s.path, facts)).results?.ranked ?? []).slice(0, SHOPPER_MAX_KITS);
@@ -236,9 +245,9 @@ export async function toShopperStep(db: D1Database, shopId: string | null, step:
   };
   if (step.status === "error") {
     const s = step.screen;
-    return { status: "error", code: step.code, message: step.message, screen: s ? screen(s, await kitsFor(s), showCounts) : null };
+    return { status: "error", code: step.code, message: step.message, screen: s ? screen(s, await kitsFor(s), showCounts, questionOrder(flow, s)) : null };
   }
-  return screen(step, await kitsFor(step), showCounts);
+  return screen(step, await kitsFor(step), showCounts, questionOrder(flow, step));
 }
 
 /* ---------------- P9: "See other options" ---------------- */

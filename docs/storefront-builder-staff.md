@@ -39,6 +39,12 @@ Good to know:
   theme editor a note tells you which.
 - Question flow doesn't offer "Not sure / show all" for make, model and year: shoppers
   answer those in dropdowns, which don't have it.
+- Question flow → Device type → Edit → **Ask make and model only when it changes the kits**:
+  switch it on for a device type to skip make and model while every model gets the same
+  kits in the same order. Each switch says what the model changes right now. A new RAM kit,
+  or a pin or hide for one model, brings the question back by itself.
+- The step bar at the top follows the question order of Question flow. A step a shopper
+  doesn't need is left out once they are past it, so the bar can get shorter on the way.
 - Don't change **App address** in either block, unless the app proxy address was
   changed in Shopify.
 

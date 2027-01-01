@@ -35,6 +35,8 @@ export interface KitDevice {
    * the type RAM gives the same device without case (decision D10).
    */
   typesFrom?: "without_case";
+  /** RAM marks the kit as its best fit for this device */
+  best?: true;
 }
 
 const CASE_SUFFIX = /\s+with case$/i;
@@ -58,10 +60,11 @@ function typesByDevice(catalog: Catalog): Map<string, Set<string>> {
 }
 
 /** A kit's device, with a "with Case" version taking its base device's type when RAM gives it none. */
-function kitDevice(d: { make: string; model: string; types: string[] }, known: Map<string, Set<string>>): KitDevice {
-  if (d.types.length || !CASE_SUFFIX.test(d.model.trim())) return { make: d.make, model: d.model, types: [...d.types] };
+function kitDevice(d: { make: string; model: string; types: string[]; best: boolean }, known: Map<string, Set<string>>): KitDevice {
+  const best = d.best ? { best: true as const } : {};
+  if (d.types.length || !CASE_SUFFIX.test(d.model.trim())) return { make: d.make, model: d.model, types: [...d.types], ...best };
   const base = known.get(deviceKey(d.make, d.model.trim().replace(CASE_SUFFIX, "")));
-  return base?.size ? { make: d.make, model: d.model, types: [...base].sort(), typesFrom: "without_case" } : { make: d.make, model: d.model, types: [] };
+  return base?.size ? { make: d.make, model: d.model, types: [...base].sort(), typesFrom: "without_case", ...best } : { make: d.make, model: d.model, types: [], ...best };
 }
 
 export interface KitFacts {
@@ -103,6 +106,8 @@ export interface FactsList {
   components: ComponentFacts[];
   /** Staff hides for one device only: applied when that device is chosen */
   deviceHides: PinHide[];
+  /** Devices with a staff pin of their own (left out when there are none) */
+  pinnedDevices?: Array<{ make: string; model: string }>;
   /** e.g. "Market not checked: …" */
   notes: string[];
 }
@@ -174,11 +179,13 @@ export function buildFactsList(
     });
   }
 
+  const pinnedDevices = pins.flatMap((p) => (p.action === "pin" && p.device ? [p.device] : []));
   return {
     market,
     kits,
     components,
     deviceHides: pins.filter((p) => p.action === "hide" && p.device),
+    ...(pinnedDevices.length ? { pinnedDevices } : {}),
     notes: [...notes],
   };
 }

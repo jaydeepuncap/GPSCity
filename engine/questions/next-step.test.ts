@@ -3,6 +3,7 @@ import type { CleanProduct } from "../../worker/import/normalise";
 import { buildCatalog } from "../catalog";
 import { runEngine } from "../run";
 import { DEFAULT_SETTINGS, type PinHide, type SaleInfo } from "../types";
+import { adminAnswers } from "./answers";
 import { buildFactsList } from "./facts";
 import { defaultFlow, type QuestionFlow } from "./flow";
 import { allAnswers, MAX_ANSWERS, nextStep, slug, type ChosenAnswer, type QuestionStep, type ResultsStep, type StepResult } from "./next-step";
@@ -639,5 +640,104 @@ describe('phones: "With case" from RAM\'s "Supports Device With Case" label', ()
     expect(caseStep(at2("tablet", null))).toMatchObject({ outcome: "automatic", answer: "Without case" });
     expect(caseStep(at2("handheld-pc", null))).toMatchObject({ outcome: "automatic", answer: "Without case" });
     expect(q(at2("phone", "both")).question.id).toBe("case");
+  });
+});
+
+describe("make and model asked only when they change the kits (staff's choice per device type)", () => {
+  const R = (model: string, best = false) => ({ ...dev(model.startsWith("Z") ? "Zed" : "Acme", model, ["Radio (Handheld)"]), best });
+  const at = [loc("Car & Truck", "Dashboard")];
+  const both = [R("R1"), R("Z2")];
+  const same = [kit("R-A", { devices: both, locations: at }), kit("R-B", { devices: both, locations: [loc("Boat", "Rail")] }), kit("R-PHONE", { devices: [dev("Acme", "P1", ["Phone"])], locations: at })];
+  const listOf = (kits: CleanProduct[], pinsHides: PinHide[] = []) => buildFactsList(buildCatalog(kits), new Map(kits.map((p, i) => [p.sku, sale(`m${i}`)])), DEFAULT_SETTINGS, pinsHides, "US");
+  const onlyWhenNeeded = (types: string[]) => flowWith((f) => (f.paths.find((p) => p.id === "device")!.questions.find((x) => x.id === "device_type")!.answers.modelWhenNeeded = types));
+  const RADIO = "Radio (Handheld)";
+  const after = (f: ReturnType<typeof listOf>, flow = onlyWhenNeeded([RADIO]), chosen: Array<[string, string]> = [["device_type", "radio-handheld"]]) =>
+    nextStep({ flow, path: "device", facts: f, enabledPaths: ALL_PATHS, chosen: chosen.map(([question, option]) => ({ question, option })) });
+
+  test("off (as before): always asked, also when every model gets the same kits", () => {
+    expect(q(after(listOf(same), flowWith())).question.id).toBe("make");
+    expect(q(after(listOf(same), onlyWhenNeeded(["Phone"]))).question.id).toBe("make");
+  });
+
+  test("on, and every model gets the same kits: straight to Where, with the same kits as any model", () => {
+    const f = listOf(same);
+    const s = q(after(f));
+    expect(s.question.id).toBe("where");
+    expect(crumbs(s).slice(0, 1)).toEqual([RADIO]);
+    expect(s.trail.filter((t) => ["make", "model"].includes(t.question)).map((t) => [t.outcome, t.reason])).toEqual(
+      Array(2).fill(["skipped", "All 2 models get the same 2 kits, so make and model aren't asked for this device type."]),
+    );
+    const end: Array<[string, string]> = [["where", "car-and-truck"]];
+    const skipped = r(after(f, undefined, [["device_type", "radio-handheld"], ...end]));
+    const asked = r(after(f, flowWith(), [["device_type", "radio-handheld"], ["make", "zed"], ...end]));
+    expect(skipped.kitSkus).toEqual(["R-A"]);
+    expect(skipped.kitSkus).toEqual(asked.kitSkus);
+    expect(skipped.builderAnswers).toMatchObject([{ anyModelOf: RADIO }]);
+    expect(skipped.builderAnswers[0].device).toBeUndefined();
+    expect(asked.builderAnswers[0].anyModelOf).toBeUndefined();
+  });
+
+  test("the results come from the same kits, and say so without naming a model", () => {
+    const kits = buildCatalog(same);
+    const s = r(after(listOf(same), undefined, [["device_type", "radio-handheld"], ["where", "car-and-truck"]]));
+    const out = runEngine({ catalog: kits, sales: new Map(same.map((p, i) => [p.sku, sale(`m${i}`)])), answers: s.builderAnswers[0], audience: "shopper" } as Parameters<typeof runEngine>[0]);
+    const mine = out.ranked.filter((k) => s.kitSkus.includes(k.sku));
+    expect(mine.map((k) => k.sku)).toEqual(["R-A"]);
+    expect(mine[0].reasons.map((x) => x.text)).toContain("RAM lists it for Radio (Handheld) models.");
+  });
+
+  test("a near-copy for other devices can't push out the shopper's kit", () => {
+    const long = [product("H1", { partTypes: ["Holder"] }), product("ARM-L", { partTypes: ["Socket Arm"], ballSize: "B", armLength: "Long" }), product("ARM-B", { partTypes: ["Socket Arm"], ballSize: "B", armLength: "Medium" })];
+    const kits = [
+      kit("K-LONG", { devices: both, locations: at, components: ["H1", "ARM-L"] }),
+      kit("K-MED", { devices: [dev("Acme", "P1", ["Phone"])], locations: at, components: ["H1", "ARM-B"] }),
+    ];
+    const sales = new Map([...kits, ...long].map((p, i) => [p.sku, sale(`m${i}`)] as const));
+    const base = { catalog: buildCatalog([...kits, ...long]), sales, answers: { path: "device", market: "US", anyModelOf: RADIO }, audience: "shopper" } as Parameters<typeof runEngine>[0];
+    expect(runEngine(base).ranked.map((k) => k.sku)).not.toContain("K-LONG"); // the problem
+    expect(runEngine({ ...base, onlyKits: new Set(["K-LONG"]) }).ranked.map((k) => k.sku)).toEqual(["K-LONG"]);
+  });
+
+  test("a kit hidden for every model of the type: shoppers and the staff note agree", () => {
+    const f = listOf(same, both.map((d, i) => ({ id: `h${i}`, action: "hide" as const, kitSku: "R-B", device: { make: d.make, model: d.model } })));
+    expect(["make", "model"]).not.toContain((after(f) as { question?: { id: string } }).question?.id);
+    expect(adminAnswers(flowWith(), "device", "device_type", f)!.makeModel!.find((m) => m.ramValue === RADIO)).toEqual({ ramValue: RADIO, models: 2, changes: null });
+  });
+
+  test("asked again as soon as one model gets other kits", () => {
+    expect(q(after(listOf([...same, kit("R-ONE", { devices: [R("R1")], locations: at })]))).question.id).toBe("make");
+  });
+
+  test("asked when staff hid a kit for one model, or pinned one for it", () => {
+    const one = { kitSku: "R-A", device: { make: "acme", model: "r1" } };
+    expect(q(after(listOf(same, [{ id: "a", action: "hide", ...one }]))).question.id).toBe("make");
+    expect(q(after(listOf(same, [{ id: "a", action: "pin", position: 1, ...one }]))).question.id).toBe("make");
+    // A pin for another kind of device, or for every device, changes nothing here.
+    expect(q(after(listOf(same, [{ id: "a", action: "pin", position: 1, kitSku: "R-A", device: { make: "Acme", model: "P1" } }]))).question.id).toBe("where");
+    expect(q(after(listOf(same, [{ id: "a", action: "pin", position: 1, kitSku: "R-A", device: null }]))).question.id).toBe("where");
+  });
+
+  test("asked when RAM marks a best fit: the model then decides which kit comes first", () => {
+    expect(q(after(listOf([kit("R-A", { devices: [R("R1", true), R("Z2")], locations: at }), same[1], same[2]]))).question.id).toBe("make");
+  });
+
+  test("a version with a case that gets other kits counts as a model", () => {
+    const all = [...both, dev("Acme", "R1 with Case", [RADIO])];
+    expect(q(after(listOf([kit("R-A", { devices: all, locations: at }), kit("R-B", { devices: both, locations: at }), same[2]]))).question.id).toBe("make");
+  });
+
+  test("an older link with a make and model still has a screen to go to", () => {
+    const s = after(listOf(same), undefined, [["device_type", "radio-handheld"], ["make", "acme"], ["model", "r1"]]);
+    expect(s).toMatchObject({ status: "error", code: "answer_no_longer_available", screen: { status: "question", question: { id: "where" } } });
+  });
+
+  test("what staff read: models and what they change, for each type", () => {
+    const list = adminAnswers(onlyWhenNeeded([]), "device", "device_type", listOf([...same, kit("P-2", { devices: [dev("Acme", "P2", ["Phone"])], locations: at })]))!;
+    expect(list.makeModel).toEqual([
+      { ramValue: "Phone", models: 2, changes: "kits" },
+      { ramValue: RADIO, models: 2, changes: null },
+    ]);
+    expect(adminAnswers(flowWith(), "vehicle", "device_type", listOf(same))!.makeModel).toBeUndefined();
+    expect(adminAnswers(flowWith(), "device", "where", listOf(same))!.makeModel).toBeUndefined();
   });
 });

@@ -31,6 +31,7 @@ const ALLOWED_KEYS = new Set([
   "id", "title", "help", "options", "kits", "hasKits", "noKit", "rank", "sku", "soldAs", "parts", "roles", "lines",
   "variantId", "labels", "whyItFits", "code", "message", "screen", "paths", "showCounts",
   "handle", "image", "section", "separate", // Results screen (Nil, 29 Dec 2026)
+  "order", // Progress bar: the shown questions, in order (Nil, 1 Jan 2027)
 ]);
 function keysOf(x: unknown, into = new Set<string>()): Set<string> {
   if (Array.isArray(x)) for (const v of x) keysOf(v, into);
