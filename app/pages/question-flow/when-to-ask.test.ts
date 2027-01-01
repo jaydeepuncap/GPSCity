@@ -94,10 +94,18 @@ describe("the question's row", () => {
     qOf(f, "spot").shown = false;
     expect(s("spot")).toEqual({ badge: "Hidden", lines: ["When shown again: skipped when Where is Boat."] });
   });
-  test("make and model name the device types that may skip them", () => {
+  test("make and model name the device types that may skip them, and aren't called always asked", () => {
     const f = defaultFlow();
+    const laptop = "Laptop: not asked while RAM lists no models for it. Shoppers choose their vehicle instead.";
+    for (const id of ["make", "model"]) expect(askStatus(f, pathOf(f), qOf(f, id))).toEqual({ badge: "Asked sometimes", lines: [laptop] });
     qOf(f, "device_type").answers.modelWhenNeeded = ["Radio (Handheld)"];
-    expect(askStatus(f, pathOf(f), qOf(f, "make")).lines).toEqual(["For Radio (Handheld): asked only when it changes the kits."]);
+    expect(askStatus(f, pathOf(f), qOf(f, "make"))).toEqual({ badge: "Asked sometimes", lines: ["Radio (Handheld): asked only when it changes the kits.", laptop] });
+    qOf(f, "device_type").answers.modelWhenNeeded = [];
+    qOf(f, "device_type").answers.hidden = ["Laptop"];
+    expect(askStatus(f, pathOf(f), qOf(f, "make"))).toEqual({ badge: "Always asked", lines: [] });
+    // The vehicle's own make and model are another matter
+    const vehicle = f.paths.find((p) => p.id === "vehicle")!;
+    expect(askStatus(f, vehicle, vehicle.questions.find((q) => q.uses === "vehicle.make")!).badge).toBe("Always asked");
   });
 });
 

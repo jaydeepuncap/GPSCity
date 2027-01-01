@@ -864,6 +864,17 @@ function listedTypes(facts: FactsList): Set<string> {
 
 const VEHICLE_FACTS: Array<FlowQuestion["uses"]> = ["vehicle.year", "vehicle.make", "vehicle.model"];
 
+/**
+ * Device types that get the vehicle's questions instead of make and model on this path, while
+ * RAM lists no makes and models for them (as RAM spells them, in small letters). For staff.
+ */
+export function vehicleInstead(flow: QuestionFlow, path: FlowPath): string[] {
+  const type = path.questions.find((q) => q.uses === "device.type");
+  if (!type || !path.questions.some((q) => q.uses === "device.make") || !vehicleQuestions(flow, path).length) return [];
+  const off = new Set([...type.answers.hidden, ...Object.keys(type.answers.sameAs ?? {})].map(canon));
+  return VIA_VEHICLE_TYPES.filter((t) => !off.has(t));
+}
+
 /** The vehicle's questions for the Device path, worded as on the Vehicle path. */
 function vehicleQuestions(flow: QuestionFlow, path: FlowPath): FlowQuestion[] {
   if (path.questions.some((q) => VEHICLE_FACTS.includes(q.uses))) return [];
