@@ -13,6 +13,8 @@
 //    market, not hidden by staff. A holder must fit the shopper's device; a base
 //    must suit their location, drilling answer and (Vehicle path) vehicle.
 //  - Pole kits can't be changed in v1. Cases aren't swapped.
+//  - What the shopper answered to staff's own questions (by mounting method, ball
+//    size or arm length) holds for the changed kit too: see obeys().
 // Who sees swaps follows Settings → Assembled kits (decided by the caller).
 // Pure: no Shopify, no database.
 
@@ -28,6 +30,30 @@ export const MAX_SWAPS = 10;
 const SWAP_ROLES: Role[] = ["holder", "plate", "arm", "base"];
 const ROLE_NAME: Record<string, string> = { holder: "holder", plate: "plate", arm: "arm", base: "base" };
 
+/** One answer to a question of staff's own: the kit must have one of these values (canonical: trimmed, lower case). */
+export interface KeptDetail {
+  detail: "mount" | "ball" | "arm";
+  values: string[];
+}
+
+const DECIDES: Record<KeptDetail["detail"], Role | null> = { arm: "arm", mount: "base", ball: null };
+const valuesOf = (p: EnginePart, detail: KeptDetail["detail"]) => (detail === "mount" ? p.mountMethods : [detail === "arm" ? p.armLength : p.ballSize.value]).flatMap((v) => (v ? [v.trim().toLowerCase()] : []));
+
+/**
+ * May `c` replace `original`, next to the kit's `others`? An arm decides the kit's arm length and a base how it
+ * mounts (many of RAM's bases are also plates), so the replacement must have a value the shopper's answer keeps
+ * (not given: no), unless another arm or base in the kit has one. A ball size can be on any part: the
+ * replacement needs it when the part it replaces has it.
+ */
+function obeys(c: EnginePart, original: EnginePart, others: EnginePart[], kept: KeptDetail[]): boolean {
+  return kept.every(({ detail, values }) => {
+    const has = (p: EnginePart) => valuesOf(p, detail).some((v) => values.includes(v));
+    const by = DECIDES[detail];
+    const needed = by ? original.roles.includes(by) && !others.some((p) => p.roles.includes(by) && has(p)) : has(original);
+    return !needed || has(c);
+  });
+}
+
 export interface SwapInput {
   /** The result kit, as the Builder offered it */
   kit: Candidate;
@@ -40,6 +66,8 @@ export interface SwapInput {
   settings: EngineSettings;
   rules: ConnectionRules;
   pins: PinHide[];
+  /** The answers to staff's own questions */
+  kept?: KeptDetail[];
 }
 
 export interface SwapOption {
@@ -101,6 +129,7 @@ export function otherOptions(input: SwapInput): SwapResult {
     if (!c.roles.includes(role) || inKitSkus.has(c.sku) || c.isKit) continue;
     if (!isSold(sales, c.sku) || hides.has(c.sku) || (c.isLegacy && settings.hideLegacy) || isPolePart(c.sku, c.partTypes.value)) continue;
     if (saleChecks([c.sku], sales, answers, settings, ignored).reasons.length) continue;
+    if (!obeys(c, original, others as EnginePart[], input.kept ?? [])) continue;
 
     const fit: Reason[] = [];
     if (role === "holder") {

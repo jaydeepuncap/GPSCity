@@ -2,13 +2,14 @@
 // of the question list (admin screen 9, History). Compares the published list
 // with the one being published.
 
-import { FACTS, type FlowPath, type FlowQuestion, type QuestionFlow } from "./flow";
+import { conditionText } from "./conditions";
+import { KIT_DETAILS, ruleOf, steersOnly, type FlowPath, type FlowQuestion, type QuestionFlow } from "./flow";
 
 const canon = (s: string) => s.trim().toLowerCase();
 const q = (x: string) => `"${x}"`;
 const list = (xs: string[]) => xs.map(q).join(", ");
 /** How a question is named in a summary: its wording, with the fact when the wording doesn't say. */
-const nameOf = (x: FlowQuestion) => q(x.title.en.trim() || FACTS[x.uses].name);
+const nameOf = (x: FlowQuestion) => q(x.title.en.trim() || ruleOf(x).name);
 
 const SORTS: Record<string, string> = {
   pinned_then_count: "pinned first, then most kits",
@@ -17,6 +18,38 @@ const SORTS: Record<string, string> = {
   count: "most kits first",
   newest_year: "newest year first",
 };
+
+/** Everything a question of staff's own asks and keeps, for a new one. */
+function ownLines(x: FlowQuestion, on: string): string[] {
+  const own = x.own;
+  if (!own) return [];
+  if (!own.detail) return [`${nameOf(x)} is called ${q(own.name.en.trim())} in the progress bar. Its answers (${list(own.answers.map((a) => a.label.en.trim()))}) keep all kits and only decide which later questions are asked${on}`];
+  return [
+    `${nameOf(x)} is called ${q(own.name.en.trim())} in the progress bar, and its answers go by ${KIT_DETAILS[own.detail].toLowerCase()}${on}`,
+    ...own.answers.map((a) => `${nameOf(x)}: the answer ${q(a.label.en.trim())} keeps ${list(a.keeps)}${on}`),
+  ];
+}
+
+function ownChanges(before: FlowQuestion, after: FlowQuestion, on: string): string[] {
+  const [a, b] = [before.own, after.own];
+  if (!a || !b) return [];
+  const out: string[] = [];
+  const name = nameOf(after);
+  if (a.name.en.trim() !== b.name.en.trim()) out.push(`${name} is now called ${q(b.name.en.trim())} in the progress bar${on}`);
+  if (a.detail !== b.detail) out.push(b.detail ? `The answers of ${name} now go by ${KIT_DETAILS[b.detail].toLowerCase()}${on}` : `The answers of ${name} now keep all kits and only decide which later questions are asked${on}`);
+  for (const one of b.answers) {
+    const was = a.answers.find((x) => x.id === one.id);
+    const label = q(one.label.en.trim());
+    if (!was) out.push(`${name}: new answer ${label}${b.detail ? `, which keeps ${list(one.keeps)}` : ""}${on}`);
+    if (!was) continue;
+    if (was.label.en.trim() !== one.label.en.trim()) out.push(`${name}: reworded the answer ${q(was.label.en.trim())} to ${label}${on}`);
+    if (b.detail && JSON.stringify([...was.keeps].sort()) !== JSON.stringify([...one.keeps].sort())) out.push(`${name}: the answer ${label} now keeps ${list(one.keeps)}${on}`);
+  }
+  for (const one of a.answers) if (!b.answers.some((x) => x.id === one.id)) out.push(`${name}: removed the answer ${q(one.label.en.trim())}${on}`);
+  const both = (x: typeof a, y: typeof a) => x.answers.map((one) => one.id).filter((id) => y.answers.some((one) => one.id === id));
+  if (both(a, b).join() !== both(b, a).join()) out.push(`${name}: new answer order: ${b.answers.map((one) => one.label.en.trim()).join(", ")}${on}`);
+  return out;
+}
 
 function answerChanges(before: FlowQuestion, after: FlowQuestion, on: string): string[] {
   const out: string[] = [];
@@ -42,10 +75,11 @@ function answerChanges(before: FlowQuestion, after: FlowQuestion, on: string): s
   for (const [c, { k }] of labelsA) if (!labelsB.has(c)) out.push(`${q(k)} uses RAM's wording again on ${name}`);
   const picsA = new Map(Object.entries(a.pictures ?? {}).map(([k, p]) => [canon(k), { k, url: p.url }]));
   const picsB = new Map(Object.entries(b.pictures ?? {}).map(([k, p]) => [canon(k), { k, url: p.url }]));
+  const word = (x: FlowQuestion) => (key: string) => x.own?.answers.find((one) => one.id === key)?.label.en.trim() ?? key;
   const newPics = [...picsB].filter(([c, p]) => picsA.get(c)?.url !== p.url).map(([, p]) => p.k);
   const gonePics = [...picsA].filter(([c]) => !picsB.has(c)).map(([, p]) => p.k);
-  if (newPics.length) out.push(`New picture for ${list(newPics)} on ${name}`);
-  if (gonePics.length) out.push(`Removed the picture for ${list(gonePics)} on ${name}`);
+  if (newPics.length) out.push(`New picture for ${list(newPics.map(word(after)))} on ${name}`);
+  if (gonePics.length) out.push(`Removed the picture for ${list(gonePics.map(word(before)))} on ${name}`);
   if (a.noValuePicture?.url !== b.noValuePicture?.url) out.push(`${b.noValuePicture ? "New" : "Removed the"} picture for devices with no type on ${name}`);
   const sameA = a.sameAs ?? {};
   const sameB = b.sameAs ?? {};
@@ -63,26 +97,36 @@ function answerChanges(before: FlowQuestion, after: FlowQuestion, on: string): s
   return out;
 }
 
-function pathChanges(before: FlowPath, after: FlowPath): string[] {
+/** One of staff's own as it is when just added: whatever differs from this is worth a line. */
+const justAdded = (x: FlowQuestion): FlowQuestion => ({
+  ...x, shown: true, help: undefined, autoSelect: true, notSure: !steersOnly(x), notSureLabel: { en: "Not sure / show all" }, answers: { sort: x.answers.sort, pinned: [], hidden: [], labels: {} },
+});
+
+function pathChanges(before: FlowPath, after: FlowPath, flow: QuestionFlow): string[] {
   const out: string[] = [];
   const on = ` (${after.label.en} path)`;
   const ids = (p: FlowPath) => p.questions.map((x) => x.id);
   if (JSON.stringify(ids(before)) !== JSON.stringify(ids(after))) {
-    out.push(`New question order on the ${after.label.en} path: ${after.questions.map((x) => x.title.en.trim() || FACTS[x.uses].name).join(" → ")}`);
+    out.push(`New question order on the ${after.label.en} path: ${after.questions.map((x) => x.title.en.trim() || ruleOf(x).name).join(" → ")}`);
   }
   for (const b of after.questions) {
-    const a = before.questions.find((x) => x.id === b.id);
+    let a = before.questions.find((x) => x.id === b.id);
     if (!a) {
-      out.push(`Added ${nameOf(b)}${on}`);
-      continue;
+      out.push(`Added ${nameOf(b)}${on}`, ...ownLines(b, on));
+      if (b.when) out.push(`${nameOf(b)} is ${conditionText(flow, after, b)}${on}`);
+      if (!b.own) continue;
+      a = justAdded(b);
     }
     if (a.shown !== b.shown) out.push(`${b.shown ? "Showed" : "Hid"} the question ${nameOf(b)}${on}`);
+    if (JSON.stringify(a.when?.mode) !== JSON.stringify(b.when?.mode) || JSON.stringify(a.when?.lines.map((l) => l.map((p) => [p.question, p.answers]))) !== JSON.stringify(b.when?.lines.map((l) => l.map((p) => [p.question, p.answers])))) {
+      out.push(b.when ? `${nameOf(b)} is now ${conditionText(flow, after, b)}${on}` : `${nameOf(b)} no longer has a condition${on}`);
+    }
     if (a.title.en.trim() !== b.title.en.trim()) out.push(`Reworded ${nameOf(a)} to ${nameOf(b)}${on}`);
     if ((a.help?.en.trim() ?? "") !== (b.help?.en.trim() ?? "")) out.push(b.help?.en.trim() ? `New help line for ${nameOf(b)}${on}` : `Removed the help line for ${nameOf(b)}${on}`);
     if (a.autoSelect !== b.autoSelect) out.push(`${b.autoSelect ? "Turned on" : "Turned off"} automatic selection for ${nameOf(b)}${on}`);
     if (a.notSure !== b.notSure) out.push(`${b.notSure ? "Added" : "Removed"} "Not sure / show all" on ${nameOf(b)}${on}`);
     else if (b.notSure && (a.notSureLabel?.en.trim() ?? "") !== (b.notSureLabel?.en.trim() ?? "")) out.push(`Reworded "Not sure / show all" on ${nameOf(b)}${on} to ${q(b.notSureLabel?.en.trim() ?? "")}`);
-    out.push(...answerChanges(a, b, on));
+    out.push(...ownChanges(a, b, on), ...answerChanges(a, b, on));
   }
   for (const a of before.questions) if (!after.questions.some((x) => x.id === a.id)) out.push(`Removed ${nameOf(a)}${on}`);
   return out;
@@ -98,7 +142,7 @@ export function flowChanges(before: QuestionFlow, after: QuestionFlow): string[]
   for (const b of after.paths) {
     const a = before.paths.find((p) => p.id === b.id);
     if (!a) out.push(`Added the ${b.label.en} path`);
-    else out.push(...pathChanges(a, b));
+    else out.push(...pathChanges(a, b, after));
   }
 
   const ga = new Map(before.componentGroups.map((g) => [g.id, g]));

@@ -1,7 +1,7 @@
 // The warning shown before an answer is hidden on the Question flow screen
 // (admin plan, test 6). Plain text, so it can be tested on its own.
 import type { AdminAnswer } from "../../../engine/questions/answers";
-import { FACTS, type FlowQuestion } from "../../../engine/questions/flow";
+import { ruleOf, type FlowQuestion } from "../../../engine/questions/flow";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
@@ -20,7 +20,7 @@ export function hideImpact(q: FlowQuestion, a: AdminAnswer): string {
   if (lostText) {
     const kits = a.onlyHere
       ? `${plural(a.onlyHere, "kit is", "kits are")} listed only under it.`
-      : `Its ${plural(a.kits, "kit")} ${a.kits === 1 ? "is" : "are"} also listed under other ${FACTS[q.uses].name.toLowerCase()}s, so ${a.kits === 1 ? "it stays" : "they stay"} available there.`;
+      : `Its ${plural(a.kits, "kit")} ${a.kits === 1 ? "is" : "are"} also listed under other ${ruleOf(q).name.toLowerCase()}s, so ${a.kits === 1 ? "it stays" : "they stay"} available there.`;
     return `Hiding ${name}: ${lostText}. ${kits}`;
   }
   if (!a.onlyHere) return `Hiding ${name}: every kit under it is also listed under another answer, so shoppers can still reach all ${plural(a.kits, "kit")}.`;

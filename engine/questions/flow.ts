@@ -34,6 +34,38 @@ export type FactId =
   | "component.length";
 
 /**
+ * A question staff made themselves (approved by Nil, 1 Jan 2027). It asks about no fact
+ * of RAM's: staff write its answers, and each keeps the kits with certain values of one
+ * detail. Kits that fit no answer stay under "Not sure / show all", so that is always on.
+ * Or its answers keep every kit and only decide which later questions are asked (steersOnly).
+ */
+export const OWN = "own";
+
+/** The details of a kit that staff's own answers can go by. */
+export const KIT_DETAILS = { mount: "Mounting method", ball: "Ball size", arm: "Arm length" } as const;
+export type KitDetail = keyof typeof KIT_DETAILS;
+
+export interface OwnAnswer {
+  /** Made once, never from the wording: links and conditions survive a rewording */
+  id: string;
+  label: Text;
+  /** Keeps the kits whose detail is any of these values, as RAM gives them. Empty when the question only steers. */
+  keeps: string[];
+}
+export interface OwnQuestion {
+  /** Short name: in the shopper's progress bar, and for staff */
+  name: Text;
+  /** Left out: every answer keeps every kit; conditions on later questions use the answers */
+  detail?: KitDetail;
+  /** In the order shoppers see them */
+  answers: OwnAnswer[];
+}
+
+/** Ids of staff's own questions and answers. The storefront knows them by this form (ram-builder-steps.js). */
+export const OWN_ID_RE = /^q_[a-z0-9]{6}$/;
+const OWN_ANSWER_RE = /^a_[a-z0-9]{6}$/;
+
+/**
  * How answers are ordered.
  * - pinned_then_count / pinned_then_az: staff-pinned answers first (in pin order), then by kit count or A–Z
  * - az / count / newest_year: for long lists (makes, models, years), which can't be pinned
@@ -72,10 +104,34 @@ export interface AnswerSettings {
   noValuePicture?: AnswerPicture;
 }
 
+/**
+ * One thing a condition looks at: the answer to an earlier question on the same path.
+ * Answers are RAM's own values ("Boat"), a spot with its place ("Boat>Rail"), a component
+ * group's id, or NOT_SURE / NO_TYPE.
+ */
+export interface ConditionPart {
+  question: string;
+  /** Any of these */
+  answers: string[];
+}
+
+/** When a question is skipped, or the only time it is asked. */
+export interface AskCondition {
+  mode: "skip" | "only";
+  /** Any one line is enough; every part of a line must be true */
+  lines: ConditionPart[][];
+}
+
+/** "Not sure / show all", and the answer for devices RAM gives no type: in page addresses and in conditions. */
+export const NOT_SURE = "not-sure";
+export const NO_TYPE = "no-type";
+
 export interface FlowQuestion {
   /** Stable id, unique in its path (used in page addresses), e.g. "where" */
   id: string;
-  uses: FactId;
+  uses: FactId | typeof OWN;
+  /** Only, and always, when it uses "own" */
+  own?: OwnQuestion;
   shown: boolean;
   title: Text;
   help?: Text;
@@ -84,6 +140,8 @@ export interface FlowQuestion {
   /** Offer "Not sure / show all", which keeps every kit (including kits with no value) */
   notSure: boolean;
   notSureLabel?: Text;
+  /** Left out: always asked (see conditions.ts) */
+  when?: AskCondition;
   answers: AnswerSettings;
 }
 
@@ -115,7 +173,7 @@ export interface QuestionFlow {
 
 /* ---------------- What each fact allows ---------------- */
 
-interface FactRule {
+export interface FactRule {
   /** Plain name used in messages and on the admin screen */
   name: string;
   /** Long lists (makes, models, years) change with every import: sort and hide only */
@@ -150,6 +208,15 @@ export const FACTS: Record<FactId, FactRule> = {
   "component.length": { name: "Length", list: "short" },
 };
 
+/** One of staff's own that narrows nothing: its answers only decide which later questions are asked. */
+export const steersOnly = (q: Pick<FlowQuestion, "own">) => !!q.own && q.own.detail === undefined;
+
+/** What a question's fact allows; for staff's own question: its name, and its answers as fixed ones. */
+export function ruleOf(q: Pick<FlowQuestion, "uses" | "own">): FactRule {
+  if (q.uses !== OWN) return FACTS[q.uses];
+  return { name: q.own!.name.en.trim(), list: "short", fixedValues: Object.fromEntries(q.own!.answers.map((a) => [a.id, a.label.en.trim()])) };
+}
+
 /**
  * Questions that other questions depend on. When one of a chain is in a path,
  * the whole chain must be there, shown, as the path's FIRST questions, in this
@@ -172,14 +239,14 @@ export const CHAINS: Array<Array<{ fact: FactId; reason: string }>> = [
  * A chain applies when a question that depends on its first step is in the
  * path. "Device type" alone (as in the Vehicle path) is not locked.
  */
-function chainActive(chain: (typeof CHAINS)[number], facts: string[]): boolean {
+function chainActive(chain: (typeof CHAINS)[number], facts: Array<string | null>): boolean {
   return chain.slice(1).some((c) => facts.includes(c.fact));
 }
 
 const SORTS_SHORT: SortMode[] = ["pinned_then_count", "pinned_then_az"];
 const SORTS_LONG: SortMode[] = ["az", "count"];
 
-const LIMITS = { paths: 10, questions: 20, title: 120, help: 300, label: 80, ramValue: 200, values: 5000, groups: 200, id: 30 };
+export const LIMITS = { paths: 10, questions: 20, title: 120, help: 300, label: 80, ramValue: 200, values: 5000, groups: 200, id: 30, conditionLines: 3, conditionParts: 2, conditionAnswers: 200, ownQuestions: 3, ownAnswersMin: 2, ownAnswers: 12, ownName: 20 };
 const ID_RE = /^[a-z][a-z0-9_]*$/;
 const LANG_RE = /^[a-z]{2}$/;
 /** Only pictures in Shopify's own Files: shoppers' browsers must never load one from another site. */
@@ -315,26 +382,35 @@ export function checkFlow(input: unknown): CheckResult {
     if (valid.length !== qs.length) say(pathWhere, "a question isn't in the right format.");
 
     const ids = new Set<string>();
-    const facts: FactId[] = [];
+    /** Per question, in order; null when it isn't usable */
+    const rules: Array<FactRule | null> = [];
+    const facts: Array<FactId | null> = [];
     const name = (q: Record<string, unknown>) =>
       isObj(q.title) && typeof q.title.en === "string" && q.title.en.trim()
         ? `"${q.title.en}"`
-        : typeof q.uses === "string" && q.uses in FACTS
+        : typeof q.uses === "string" && Object.hasOwn(FACTS, q.uses)
           ? `"${FACTS[q.uses as FactId].name}"`
           : "a question";
 
     for (const q of valid) {
       const where = `${pathWhere}, question ${name(q)}`;
-      unknownKeys(q, ["id", "uses", "shown", "title", "help", "autoSelect", "notSure", "notSureLabel", "answers"], where);
+      unknownKeys(q, ["id", "uses", "own", "shown", "title", "help", "autoSelect", "notSure", "notSureLabel", "when", "answers"], where);
       const qid = typeof q.id === "string" ? q.id : "";
       if (!ID_RE.test(qid) || qid.length > LIMITS.id) say(where, "its id must be short lowercase letters, numbers or _.");
       else if (ids.has(qid)) say(where, `two questions use the id "${qid}".`);
       ids.add(qid);
 
-      const fact = typeof q.uses === "string" && q.uses in FACTS ? (q.uses as FactId) : null;
-      if (!fact) say(where, `it asks about "${String(q.uses)}", which the Builder doesn't know. Adding a new kind of question is a developer job.`);
+      const own = q.uses === OWN;
+      const fact = typeof q.uses === "string" && Object.hasOwn(FACTS, q.uses) ? (q.uses as FactId) : null;
+      const rule = own ? checkOwn(q, where) : fact && FACTS[fact];
+      if (!own && q.own !== undefined) say(where, "it has answers of its own, but it asks about one of the Builder's facts.");
+      if (!own && OWN_ID_RE.test(qid)) say(where, "its id is kept for questions you add yourself.");
+      if (own) {
+        // Nothing more to check about a fact.
+      } else if (!fact) say(where, `it asks about "${String(q.uses)}", which the Builder doesn't know. Adding a new kind of question is a developer job.`);
       else if (facts.includes(fact)) say(where, `two questions ask about ${FACTS[fact].name}.`);
-      if (fact) facts.push(fact);
+      facts.push(fact);
+      rules.push(rule);
 
       if (typeof q.shown !== "boolean") say(where, '"Shown" must be on or off.');
       if (typeof q.autoSelect !== "boolean") say(where, '"Select automatically" must be on or off.');
@@ -343,16 +419,26 @@ export function checkFlow(input: unknown): CheckResult {
       text(q.help, where, "The help line", LIMITS.help, false);
       if (q.notSure === true) text(q.notSureLabel, where, 'The "Not sure / show all" wording', LIMITS.label);
       else text(q.notSureLabel, where, 'The "Not sure / show all" wording', LIMITS.label, false);
-      if (fact) checkAnswers(q.answers, fact, where);
+      if (rule) checkAnswers(q.answers, fact, rule, where);
+      if (q.when !== undefined) checkCondition(q.when, where);
     }
 
-    // Order and locks (only when every question names a known fact)
-    if (facts.length !== valid.length) return;
+    const owns = valid.filter((q) => q.uses === OWN);
+    if (owns.length > LIMITS.ownQuestions) say(pathWhere, `it has more than ${LIMITS.ownQuestions} questions of your own.`);
+    if (owns.length && facts.some((f) => f?.startsWith("component."))) say(pathWhere, "it asks about loose parts, so you can't add questions of your own to it.");
+
+    // Order and locks (only when every question is one the Builder can ask)
+    if (rules.includes(null)) return;
+    const names = rules.map((r) => r!.name.toLowerCase());
+    valid.forEach((q, i) => {
+      if (q.uses === OWN && names.some((n, j) => n === names[i] && (valid[j].uses !== OWN || j < i))) say(pathWhere, `two questions have the short name "${rules[i]!.name}".`);
+    });
     const shown = (f: FactId) => valid.find((q) => q.uses === f)?.shown === true;
     const pos = (f: FactId) => facts.indexOf(f);
     const label = (f: FactId) => `"${FACTS[f].name}"`;
 
     for (const f of facts) {
+      if (!f) continue;
       const rule = FACTS[f];
       if (rule.needs && !facts.includes(rule.needs)) say(pathWhere, `${label(f)} can't be asked without ${label(rule.needs)}.`);
       for (const a of rule.after ?? []) {
@@ -374,7 +460,116 @@ export function checkFlow(input: unknown): CheckResult {
       lockedCount += chain.length;
     }
 
+    checkConditionUses(valid, facts, rules as FactRule[], pathWhere);
+
     if (valid.every((q) => q.shown === false)) say(pathWhere, "every question is hidden, so shoppers would get no questions.");
+  }
+
+  /** A question of staff's own. Returns what it allows, or null when it can't be used. */
+  function checkOwn(q: Record<string, unknown>, where: string): FactRule | null {
+    const before = problems.length;
+    if (typeof q.id !== "string" || !OWN_ID_RE.test(q.id)) say(where, "its id isn't in the form of a question you add yourself.");
+    const own = q.own;
+    if (!isObj(own)) {
+      say(where, "its answers are missing.");
+      return null;
+    }
+    const steers = own.detail === undefined;
+    if (steers && q.notSure !== false) say(where, '"Not sure / show all" must be off: every answer keeps every kit already.');
+    if (!steers && q.notSure !== true) say(where, '"Not sure / show all" must be on: shoppers find the kits that fit none of its answers only there.');
+    unknownKeys(own, ["name", "detail", "answers"], where);
+    text(own.name, where, "The short name", LIMITS.ownName);
+    if (!steers && (typeof own.detail !== "string" || !Object.hasOwn(KIT_DETAILS, own.detail))) say(where, "choose what its answers go by.");
+    if (!Array.isArray(own.answers) || own.answers.length < LIMITS.ownAnswersMin || own.answers.length > LIMITS.ownAnswers) {
+      say(where, `it needs ${LIMITS.ownAnswersMin} to ${LIMITS.ownAnswers} answers.`);
+      return null;
+    }
+    const ids = new Set<unknown>();
+    const words = new Set<string>();
+    own.answers.forEach((a, i) => {
+      if (!isObj(a)) return say(where, `answer ${i + 1} isn't in the right format.`);
+      unknownKeys(a, ["id", "label", "keeps"], where);
+      if (typeof a.id !== "string" || !OWN_ANSWER_RE.test(a.id)) say(where, `the id of answer ${i + 1} isn't in the right form.`);
+      else if (ids.has(a.id)) say(where, `two answers have the same id ("${a.id}").`);
+      ids.add(a.id);
+      if (text(a.label, where, `The wording of answer ${i + 1}`, LIMITS.label)) {
+        const word = (a.label as Text).en.trim().toLowerCase();
+        if (words.has(word)) say(where, `two answers are called "${(a.label as Text).en.trim()}".`);
+        words.add(word);
+      }
+      const keeps = stringList(a.keeps, where, `What answer ${i + 1} keeps`);
+      if (steers && keeps?.length) say(where, `answer ${i + 1} chooses kits, but this question only decides which later questions are asked.`);
+      if (!steers && keeps && !keeps.length) say(where, `choose which kits answer ${i + 1} keeps.`);
+    });
+    return problems.length === before ? ruleOf(q as unknown as FlowQuestion) : null;
+  }
+
+  /** The condition's own format. Whether RAM has its answers right now is NOT checked here: an import must never break the published list. */
+  function checkCondition(c: unknown, where: string) {
+    if (!isObj(c)) return say(where, "its condition isn't in the right format.");
+    unknownKeys(c, ["mode", "lines"], where);
+    if (c.mode !== "skip" && c.mode !== "only") say(where, 'its condition must be "skip when" or "ask only when".');
+    if (!Array.isArray(c.lines) || c.lines.length === 0) return say(where, "its condition is empty. Choose at least one answer, or always ask it.");
+    if (c.lines.length > LIMITS.conditionLines) say(where, `its condition can have at most ${LIMITS.conditionLines} cases.`);
+    for (const line of c.lines) {
+      if (!Array.isArray(line) || line.length === 0) {
+        say(where, "a case in its condition is empty.");
+        continue;
+      }
+      if (line.length > LIMITS.conditionParts) say(where, `a case in its condition can look at ${LIMITS.conditionParts} questions at most.`);
+      const seen = new Set<unknown>();
+      for (const part of line) {
+        if (!isObj(part) || typeof part.question !== "string") {
+          say(where, "its condition doesn't say which question it looks at.");
+          continue;
+        }
+        unknownKeys(part, ["question", "answers"], where);
+        if (seen.has(part.question)) say(where, "a case in its condition looks at the same question twice. Choose all its answers in one place.");
+        seen.add(part.question);
+        const answers = stringList(part.answers, where, "The answers in its condition");
+        if (answers && answers.length === 0) say(where, "its condition needs at least one answer.");
+        if (answers && answers.length > LIMITS.conditionAnswers) say(where, `its condition can name at most ${LIMITS.conditionAnswers} answers.`);
+      }
+    }
+  }
+
+  /** A condition can only look at earlier questions that are asked, and never decides a locked one. */
+  function checkConditionUses(valid: Record<string, unknown>[], facts: Array<FactId | null>, rules: FactRule[], pathWhere: string) {
+    const nameAt = (i: number) => `"${rules[i].name}"`;
+    valid.forEach((q, i) => {
+      if (!isObj(q.when) || !Array.isArray(q.when.lines)) return;
+      if (CHAINS.some((chain) => chainActive(chain, facts) && chain.some((c) => c.fact === facts[i]))) {
+        say(pathWhere, `${nameAt(i)} is locked, so it can't have a condition.`);
+      }
+      const told = new Set<number>();
+      for (const part of q.when.lines.flat()) {
+        if (!isObj(part) || typeof part.question !== "string") continue;
+        const j = valid.findIndex((x) => x.id === part.question);
+        if (j === -1 && OWN_ID_RE.test(part.question)) {
+          say(pathWhere, `${nameAt(i)} has a condition that uses a question you removed. Change that condition first.`);
+          continue;
+        }
+        if (j === -1) {
+          say(pathWhere, `${nameAt(i)} has a condition on a question that isn't on this path ("${part.question}").`);
+          continue;
+        }
+        const fact = facts[j];
+        if (!told.has(j)) {
+          told.add(j);
+          if (rules[j].list === "long") say(pathWhere, `${nameAt(i)} has a condition on ${nameAt(j)}, a long list that changes with every import. Use a question with cards.`);
+          if (j >= i) say(pathWhere, `${nameAt(i)} has a condition that uses ${nameAt(j)}, so ${nameAt(j)} must come before it. Change that condition first.`);
+          if (valid[j].shown === false) say(pathWhere, `${nameAt(i)} has a condition that uses ${nameAt(j)}, so ${nameAt(j)} can't be hidden. Change that condition first.`);
+        }
+        const known = rules[j].fixedValues;
+        for (const a of Array.isArray(part.answers) ? part.answers : []) {
+          if (a === NOT_SURE && steersOnly(valid[j] as Pick<FlowQuestion, "own">)) say(pathWhere, `${nameAt(i)} has a condition that uses "Not sure" of ${nameAt(j)}, which a question that only decides later questions doesn't have. Change that condition first.`);
+          if (typeof a !== "string" || a === NOT_SURE) continue;
+          if (known && !fact && !Object.hasOwn(known, a)) say(pathWhere, `${nameAt(i)} has a condition that uses an answer you removed from ${nameAt(j)}. Change that condition first.`);
+          else if (known && !Object.hasOwn(known, a)) say(pathWhere, `${nameAt(i)} has a condition on "${a}", which isn't an answer to ${nameAt(j)}.`);
+          if (fact === "location.spot" && !/^[^>]*[^>\s][^>]*>.*\S/.test(a)) say(pathWhere, `${nameAt(i)} has a condition on the spot "${a}", which needs its place too.`);
+        }
+      }
+    });
   }
 
   function picture(p: unknown, where: string, what: string) {
@@ -385,8 +580,8 @@ export function checkFlow(input: unknown): CheckResult {
     }
   }
 
-  function checkAnswers(a: unknown, fact: FactId, where: string) {
-    const rule = FACTS[fact];
+  /** `fact`: null for a question of staff's own, whose wording and order are in the question itself. */
+  function checkAnswers(a: unknown, fact: FactId | null, rule: FactRule, where: string) {
     if (!isObj(a)) return say(where, "its answer settings are missing.");
     unknownKeys(a, ["sort", "pinned", "hidden", "labels", "sameAs", "noValueOption", "modelWhenNeeded", "pictures", "noValuePicture"], where);
 
@@ -404,8 +599,11 @@ export function checkFlow(input: unknown): CheckResult {
 
     const pictures = a.pictures === undefined ? {} : isObj(a.pictures) ? a.pictures : null;
     if (!pictures) say(where, "its answer pictures aren't in the right format.");
-    for (const [value, p] of Object.entries(pictures ?? {})) picture(p, where, `The picture for "${value}"`);
+    for (const [value, p] of Object.entries(pictures ?? {})) picture(p, where, `The picture for "${rule.fixedValues && !fact ? (rule.fixedValues[value] ?? "a removed answer") : value}"`);
 
+    if (!fact && (pinned.length || hidden.length || Object.keys(labels ?? {}).length || Object.keys(sameAs ?? {}).length)) {
+      say(where, "answers of your own can't be pinned, hidden, renamed or merged here: change the answers themselves.");
+    }
     if (rule.list === "long") {
       if (pictures && Object.keys(pictures).length) say(where, `${rule.name} is a long list shown as a drop-down: answers can't have pictures.`);
       if (pinned.length) say(where, `${rule.name} is a long list that changes with every import: it can be sorted, but answers can't be pinned.`);
@@ -422,7 +620,10 @@ export function checkFlow(input: unknown): CheckResult {
     if (rule.fixedValues) {
       const known = Object.keys(rule.fixedValues);
       const used = [...pinned, ...hidden, ...Object.keys(labels ?? {}), ...Object.keys(sameAs ?? {}), ...Object.keys(pictures ?? {})];
-      for (const v of used) if (!known.includes(v)) say(where, `"${v}" isn't one of its answers (${known.join(", ")}).`);
+      // Staff know their own answers by wording, not by id.
+      if (!fact) {
+        if (used.some((v) => !known.includes(v))) say(where, "it still has a picture or other setting for an answer you removed.");
+      } else for (const v of used) if (!known.includes(v)) say(where, `"${v}" isn't one of its answers (${known.join(", ")}).`);
     }
 
     if (a.noValueOption !== undefined) {

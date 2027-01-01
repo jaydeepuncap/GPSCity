@@ -266,6 +266,7 @@
         total,
         count: alone ? "" : now.parts.length > 1 ? say("parts_many", { count: now.parts.length }) : say("parts_one"), // Not known for a kit without a parts list.
         problem: total ? "" : noteFor(kit, now, open),
+        drilling: kit.mayNeedDrilling ? say("drilling_note") : "",
         left: [...leftOut.get(kit.sku)],
         priced: (total || rows.some((one) => one.price)) && asked,
         link: linkTo(kit.sku),
@@ -360,7 +361,7 @@
           el("div", { className: "gcrb__reference-actions" }, printer, mailer),
           listed.node,
         ),
-        ...[reasons].filter(Boolean),
+        ...[kit.mayNeedDrilling && el("p", { className: "gcrb__drilling" }, say("drilling_note")), reasons].filter(Boolean),
         ...sectionsOf(kit),
       );
       paint();

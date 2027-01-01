@@ -14,29 +14,6 @@
 
   /* ---------- The questions ---------- */
 
-  /**
-   * Each path's steps in the progress bar, and the app's questions behind each one. The
-   * app may skip a question, or answer it by itself: see barSteps. "make" and
-   * "model" are the device's on the Device path, and the vehicle's on the Vehicle path.
-   */
-  const PATHS = {
-    device: [
-      { id: "path", questions: [] },
-      { id: "device", questions: ["device_type"] },
-      { id: "model", questions: ["make", "model"] },
-      { id: "holder", questions: ["case"] },
-      { id: "vehicle", questions: ["vehicle_year", "vehicle_make", "vehicle_model", "where"] },
-      { id: "location", questions: ["spot"] },
-      { id: "mounting", questions: ["drilling"] },
-    ],
-    vehicle: [
-      { id: "path", questions: [] },
-      { id: "vehicle", questions: ["year", "make", "model"] },
-      { id: "device", questions: ["device_type"] },
-      { id: "location", questions: ["spot"] },
-      { id: "mounting", questions: ["drilling"] },
-    ],
-  };
   /** Questions that share one screen, as dropdowns. */
   const PANELS = {
     device: [["make", "model"], ["vehicle_year", "vehicle_make", "vehicle_model"]],
@@ -46,80 +23,12 @@
   const PLAIN = [NOT_SURE, "no-type"]; // Cards with only words.
   const CENTRED = ["case", "where", "drilling"]; // Rows Figma centres.
 
-  const questionsOf = (path) => PATHS[path].flatMap((step) => step.questions);
-  // In the page address, "device" is short for the app's "device_type" (?device=phone).
-  const addressName = (question) => (question === "device_type" ? "device" : question);
-  const ADDRESS_NAMES = ["path", "kit", "part", ...Object.keys(PATHS).flatMap(questionsOf).map(addressName)];
-
-  /** "Without case" that nobody was asked isn't the shopper's choice. "With case" stays: it says what the kit is for. */
-  const shown = (crumbs) => crumbs.filter((one) => !(one.question === "case" && one.option === "without" && one.automatic));
-
-  /**
-   * The progress bar for this screen, in the order staff gave the questions. A step that
-   * was passed without an answer is left out: this shopper didn't need it. So is one
-   * whose questions staff hid. Steps still to come show, as only the app knows which of
-   * them it will ask.
-   */
-  function barSteps({ say, path, step, answers }) {
-    const order = step.order ?? questionsOf(path); // The app before this version didn't send it.
-    const placeOf = ({ questions: ids }) => order.findIndex((id) => ids.includes(id));
-    const [first, ...others] = PATHS[path];
-    const steps = [first, ...others.filter((one) => placeOf(one) >= 0).sort((a, b) => placeOf(a) - placeOf(b))];
-    const asked = step.status === "question" ? step.question.id : null;
-    const ahead = asked ? order.slice(order.indexOf(asked) + 1) : [];
-    const crumbs = shown(step.breadcrumb);
-    return steps.flatMap(({ id, questions: ids }) => {
-      const label = say(`step_${id}`);
-      if (ids.includes(asked)) return [{ id, label, state: "current" }];
-      if (id === "path") return [{ id, label, value: say(`path_${path}`), state: "done" }];
-      let mine = crumbs.filter((one) => ids.includes(one.question));
-      // "2022 Ford F-150" says more than "Car & Truck".
-      const vehicle = mine.filter((one) => one.question !== "where" && one.option !== NOT_SURE);
-      mine = vehicle.length ? vehicle : mine.slice(-1); // Skipped: the place they chose instead, if any.
-      if (!mine.length) return ahead.some((one) => ids.includes(one)) ? [{ id, label, state: "later" }] : [];
-      const fixed = !answers.some((one) => ids.includes(one.question)); // The app's own answer: nothing to change.
-      return [{ id, label, value: mine.map((one) => one.label).join(" "), state: "done", fixed }];
-    });
-  }
-
   const without = (answers, questions) => answers.filter((one) => !questions.includes(one.question));
 
-  /** The answers in the page address, in the path's order: links can arrive with their parts in another. */
-  function readAddress(path) {
-    const query = new URLSearchParams(location.search);
-    return questionsOf(path)
-      .map((question) => ({ question, option: (query.get(addressName(question)) ?? "").trim().slice(0, 100) }))
-      .filter((one) => one.option);
-  }
-
-  /**
-   * The address for these answers; null is the start screen. `kit`: the option that is
-   * open on the results screen, when it isn't the first. `part`: a part number that is
-   * searched for. Everything else in it stays.
-   */
-  function addressFor(path, answers, kit, part) {
-    const url = new URL(location.href);
-    ADDRESS_NAMES.forEach((name) => url.searchParams.delete(name));
-    if (answers) url.searchParams.set("path", path);
-    answers?.forEach(({ question, option }) => url.searchParams.set(addressName(question), option));
-    if (kit) url.searchParams.set("kit", kit);
-    if (part) url.searchParams.set("part", part);
-    return url;
-  }
-
-  /**
-   * A link to share: the kit and the answers, and nothing else that is in the address now,
-   * such as marks of the email or advert this shopper came from. "view": Shopify's own.
-   */
-  function linkTo(path, answers, kit) {
-    const url = addressFor(path, answers, kit);
-    [...url.searchParams.keys()].forEach((name) => [...ADDRESS_NAMES, "view"].includes(name) || url.searchParams.delete(name));
-    url.hash = "";
-    return url.href;
-  }
-
   function questions(block, home) {
-    const { dropdown, popup, progress, pictures, results, search } = window.gcrb; // From the files fetched with this one.
+    // From the files fetched with this one, in any order.
+    const { dropdown, popup, progress, pictures, results, search } = window.gcrb;
+    const { PATHS, isOwn, shown, barSteps, readAddress, addressFor, linkTo } = window.gcrb; // ram-builder-path.js
     const say = wordsOf(block);
     const { texts } = dataOf(block, "start");
     const market = block.dataset.country === "CA" ? "CA" : "US";
@@ -183,25 +92,30 @@
     /**
      * Finds the screen for `wanted`. Answers the app no longer accepts are left out,
      * and the ones after them are tried again. Returns the screen, the answers that
-     * count, the ones still to come and whether one was refused; null without the app.
+     * count, the ones still to come, whether one was refused, and the questions that were
+     * answered but aren't asked any more (`unused`, in words); null without the app.
      */
     async function settle(wanted) {
       let queue = wanted;
       let refused = false;
+      const unused = [];
       for (;;) {
         const got = await ask(queue);
         if (!got) return null;
-        if (got.status !== "error") return { step: got, answers: queue, later: [], refused };
-        if (!got.screen) return { step: null, answers: [], later: [], refused: true };
+        const dropped = (got.status === "error" ? got.screen : got)?.unused ?? [];
+        queue = without(queue, dropped.map((one) => one.question));
+        unused.push(...dropped.map((one) => one.questionTitle).filter(Boolean));
+        if (got.status !== "error") return { step: got, answers: queue, later: [], refused, unused };
+        if (!got.screen) return { step: null, answers: [], later: [], refused: true, unused };
         const kept = got.screen.breadcrumb.filter((one) => !one.automatic).map(({ question, option }) => ({ question, option }));
         const waiting = queue.slice(kept.length);
-        if (got.screen.status === "results") return { step: got.screen, answers: kept, later: [], refused };
+        if (got.screen.status === "results") return { step: got.screen, answers: kept, later: [], refused, unused };
         const asked = got.screen.question.id;
         // The first one waiting was refused; an answer further on may fit this question.
         const next = waiting.slice(1).find((one) => one.question === asked);
         if (!next) {
           refused ||= waiting[0].question === asked;
-          return { step: got.screen, answers: kept, later: without(waiting, [asked]), refused };
+          return { step: got.screen, answers: kept, later: without(waiting, [asked]), refused, unused };
         }
         const early = waiting[0].question === asked ? [] : [waiting[0]]; // Not refused, only given too soon.
         queue = [...kept, next, ...without(waiting.slice(1), [asked]), ...early];
@@ -255,7 +169,8 @@
       else remember(addressFor(path, answers, open));
       // A link to a kit that is no longer among the best ones: maybe no longer sold, maybe only overtaken.
       const gone = kit && step.kits?.length > 0 && !step.kits.some((one) => one.sku === kit);
-      draw({ notice: found.refused ? say("answers_changed") : gone ? say("kit_gone") : "", move: move || lost(), kit });
+      const left = found.unused.length > 0 && say("answers_unused", { questions: found.unused.map((one) => `“${one}”`).join(", ") });
+      draw({ notice: found.refused ? say("answers_changed") : left || (gone ? say("kit_gone") : ""), move: move || lost(), kit });
     }
 
     /** Leaves the current entry as it is on screen, so the browser's Back shows the answer ticked. */
@@ -307,9 +222,11 @@
     /** The pencil: back to that step. Later answers are given again once it's changed. */
     function edit(id) {
       if (id === "path") return toStart();
-      const at = answers.findIndex((one) => PATHS[path].find((each) => each.id === id).questions.includes(one.question));
+      const mine = PATHS[path].find((each) => each.id === id)?.questions ?? [id];
+      const at = answers.findIndex((one) => mine.includes(one.question));
       if (at < 0) return;
-      const keep = [...answers.slice(at), ...later];
+      // One that stopped counting earlier, as its step isn't asked any more, doesn't come back now.
+      const keep = [...answers.slice(at), ...later.filter((one) => !step.order || step.order.includes(one.question))];
       go(answers.slice(0, at), { keep, pencil: true });
     }
 
@@ -392,6 +309,8 @@
     function drawCards() {
       const { id, title, options } = step.question;
       const ticked = givenBefore(id);
+      // There is no drawing for staff's own answers: without any picture, the cards have only words.
+      const onlyWords = isOwn(id) && !options.some((option) => option.image);
       const row = cards(
         options.map((option) => ({
           title: labelOf(option),
@@ -399,17 +318,17 @@
             src: option.image && sized(option.image),
             drawing: pictures[option.id.split("--").pop()] ?? pictures[`${id}-${option.id}`],
           },
-          plain: PLAIN.includes(option.id) && !option.image, // Only words, unless staff chose a picture.
+          plain: (PLAIN.includes(option.id) && !option.image) || onlyWords, // Only words, unless staff chose a picture.
           selected: option.id === ticked,
           tip: id === "drilling" && option.id === NOT_SURE && texts.drillTip ? { label: say("difference"), text: texts.drillTip } : undefined,
           onChoose: (event) => {
             if (event.detail > 1) return; // The second half of a double-click meant for the screen before.
-            if (option.hasKits === false) return noDrillFree();
+            if (id === "drilling" && option.hasKits === false) return noDrillFree();
             row.querySelectorAll(".gcrb__card-button").forEach((one) => one.setAttribute("aria-pressed", String(one === event.currentTarget)));
             choose(id, option.id);
           },
         })),
-        { centred: CENTRED.includes(id) },
+        { centred: CENTRED.includes(id) || onlyWords },
       );
       return { title, parts: [row] };
     }
@@ -530,7 +449,10 @@
     function drawResults(note, chosen) {
       const title = el("h1", { className: "gcrb__title gcrb__title--results", "aria-describedby": note?.id }, say("results_title"));
       const onChoose = (kit, index) => write("replace", history.state, addressFor(path, answers, index ? kit.sku : null));
-      const choices = shown(step.breadcrumb).filter((one) => !PLAIN.includes(one.option)).map((one) => one.label).join(", ");
+      const choices = shown(step.breadcrumb)
+        .filter((one) => !PLAIN.includes(one.option))
+        .map((one) => (isOwn(one.question) && step.names?.[one.question] ? `${step.names[one.question]}: ${one.label}` : one.label)) // "Yes" alone says nothing.
+        .join(", ");
       const [mine, given] = [path, answers]; // This screen's own, also when the next one is on its way.
       return {
         title,
@@ -639,5 +561,5 @@
     };
   }
 
-  Object.assign(window.gcrb, { questions, barSteps });
+  Object.assign(window.gcrb, { questions });
 })();

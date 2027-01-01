@@ -1,6 +1,7 @@
 // Shapes used by the Question flow screen (worker/routes/question-flow.ts).
 import type { AdminAnswer, AdminAnswers } from "../../../engine/questions/answers";
 import type { ComponentMap } from "../../../engine/questions/component-map";
+import type { KitDetailLists } from "../../../engine/questions/kit-details";
 import type { QuestionFlow } from "../../../engine/questions/flow";
 
 export type { QuestionFlow };
@@ -27,6 +28,13 @@ export interface AnswersResponse {
   total: number;
   offset: number;
   search: string;
+}
+
+/** What the answers of staff's own questions can go by */
+export interface KitDetailsResponse {
+  market: "US" | "CA";
+  /** By path id: the kits shoppers can reach there */
+  paths: Record<string, { items: number; details: KitDetailLists } | undefined>;
 }
 
 export type ComponentTypesResponse = ComponentMap & { from: "draft" | "live"; market: "US" | "CA" };

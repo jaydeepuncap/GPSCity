@@ -195,6 +195,18 @@ describe("answers of one question (made-up import)", () => {
     expect(r.json.answers.map((a: any) => `${a.label} [${a.context.join()}] (${a.kits})`)).toEqual(["Phone 12 [Acme] (1)"]);
   });
 
+  test("kit details: what staff's own questions can go by, with the kits behind each value", async () => {
+    const r = await call("GET", "/api/question-flow/kit-details?market=US");
+    expect(r.status).toBe(200);
+    // By path, without the Component path: it has no kits. Only kits shoppers can reach there count.
+    expect(Object.keys(r.json.paths)).toEqual(["device", "vehicle"]);
+    const { items, details } = r.json.paths.device;
+    expect(items).toBeGreaterThan(0);
+    expect(Object.keys(details)).toEqual(["mount", "ball", "arm"]);
+    for (const d of Object.values(details) as any[]) expect(d.groups.flatMap((g: any) => g.kits)).toHaveLength(items);
+    expect((await call("GET", "/api/question-flow/kit-details?market=UK")).status).toBe(400);
+  });
+
   test("component types: each group's RAM part types with parts sold, and the part types in no group", async () => {
     const r = await call("GET", "/api/question-flow/component-types");
     expect(r.status).toBe(200);

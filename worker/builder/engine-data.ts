@@ -18,7 +18,7 @@ import { buildCatalog, SUPPORTS_CASE_TAG } from "../../engine/catalog";
 import { DEFAULT_RULES, type ConnectionRules } from "../../engine/rules";
 import { kitsUsingPart } from "../../engine/rank";
 import { runEngine, type EngineOutput } from "../../engine/run";
-import { otherOptions, type SwapResult } from "../../engine/swap";
+import { otherOptions, type KeptDetail, type SwapResult } from "../../engine/swap";
 import type { Audience } from "../../engine/assemble";
 import {
   DEFAULT_RANKING,
@@ -305,13 +305,14 @@ export async function runSwap(
   kit: Candidate,
   partSku: string,
   audience: Audience,
+  kept: KeptDetail[] = [],
 ): Promise<SwapResult | { unavailable: true }> {
   const importId = await getLiveImportId(db, "shopify");
   if (!importId) return { unavailable: true };
   const inputs = await loadEngineInputs(db, shopId, importId, answers);
   const mode = inputs.settings.assembledKits;
   if (!(mode === "live" || (mode === "tester_only" && audience === "tester"))) return { unavailable: true };
-  return otherOptions({ kit, partSku, answers, ...inputs });
+  return otherOptions({ kit, partSku, answers, kept, ...inputs });
 }
 
 /**

@@ -22,7 +22,7 @@
   data-country="{{ localization.country.iso_code | escape }}"
   data-currency="{{ cart.currency.iso_code | escape }}"
   data-language="{{ request.locale.iso_code | escape }}"
-  data-files="{{ 'ram-builder-pieces.js' | asset_url }} {{ 'ram-builder-pictures.js' | asset_url }} {{ 'ram-builder-prices.js' | asset_url }} {{ 'ram-builder-cart.js' | asset_url }} {{ 'ram-builder-results.js' | asset_url }} {{ 'ram-builder-search.js' | asset_url }} {{ 'ram-builder-share.js' | asset_url }} {{ 'ram-builder-steps.js' | asset_url }}"
+  data-files="{{ 'ram-builder-pieces.js' | asset_url }} {{ 'ram-builder-pictures.js' | asset_url }} {{ 'ram-builder-prices.js' | asset_url }} {{ 'ram-builder-cart.js' | asset_url }} {{ 'ram-builder-results.js' | asset_url }} {{ 'ram-builder-search.js' | asset_url }} {{ 'ram-builder-share.js' | asset_url }} {{ 'ram-builder-path.js' | asset_url }} {{ 'ram-builder-steps.js' | asset_url }}"
   {{ block.shopify_attributes }}
 >
   {%- comment -%}
@@ -57,6 +57,8 @@
       "difference": {{ 'builder.difference' | t | json }},
       "start_again": {{ 'builder.start_again' | t | json }},
       "answers_changed": {{ 'builder.answers_changed' | t | json }},
+      "answers_unused": {{ 'builder.answers_unused' | t: questions: '[questions]' | json }},
+      "drilling_note": {{ 'builder.drilling_note' | t | json }},
       "not_needed": {{ 'builder.not_needed' | t | json }},
       "path_device": {{ 'builder.path_device' | t | json }},
       "path_vehicle": {{ 'builder.path_vehicle' | t | json }},

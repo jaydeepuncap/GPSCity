@@ -8,6 +8,10 @@
 //                                   (or the live list when there's no draft):
 //                                   kits, wording, pin, hide, "only here" counts;
 //                                   long lists searched and paged
+//   GET /api/question-flow/kit-details?market=US
+//                                 → what the answers of staff's own questions can go
+//                                   by, for each path: RAM's values and the kits
+//                                   behind them that shoppers can reach there
 //   GET /api/question-flow/component-types?market=US
 //                                 → RAM part types per component group in the
 //                                   draft (or live list), with parts GPS City
@@ -56,11 +60,13 @@ import type { QuestionFlow } from "../../engine/questions/flow";
 import { getFactsData } from "../builder/question-facts-data";
 import { getLiveImportId } from "../import/write";
 import { adminAnswers, pageAnswers } from "../../engine/questions/answers";
+import { kitDetailLists } from "../../engine/questions/kit-details";
+import { reachableKits } from "../../engine/questions/reach";
 import { componentMap } from "../../engine/questions/component-map";
 import { checkDeadEnds, type DeadEndReport } from "../../engine/questions/dead-ends";
 import { ENGINE_SETTINGS_KEY, mergeSettings } from "../builder/engine-data";
 import type { EngineSettings } from "../../engine/types";
-import type { FactId } from "../../engine/questions/flow";
+import type { FlowQuestion } from "../../engine/questions/flow";
 import type { Market } from "../../engine/types";
 import { readPicture } from "../builder/answer-picture";
 import { makeAdminGql } from "../matching/bulk";
@@ -68,7 +74,7 @@ import { makeAdminGql } from "../matching/bulk";
 const MAX_PAGE = 200;
 
 /** Values RAM's live data has for a short-list question, even without kits on offer (listed greyed out). */
-async function ramValues(db: D1Database, fact: FactId): Promise<string[]> {
+async function ramValues(db: D1Database, fact: FlowQuestion["uses"]): Promise<string[]> {
   const importId = await getLiveImportId(db, "shopify");
   if (!importId) return [];
   if (fact === "device.type") {
@@ -162,6 +168,24 @@ questionFlowRoutes.get("/picture", async (c) => {
   const r = await readPicture(makeAdminGql(c.env, c.get("shop")!), c.req.query("id") ?? "");
   if (r.status === "ok") return c.json({ picture: r.picture });
   return c.json({ error: r.status, message: r.message }, r.status === "bad_request" ? 400 : r.status === "not_found" ? 404 : 409);
+});
+
+questionFlowRoutes.get("/kit-details", async (c) => {
+  const market = (c.req.query("market") ?? "US") as Market;
+  if (market !== "US" && market !== "CA") return c.json({ error: "bad_request", message: "market must be US or CA." }, 400);
+  const db = c.env.DB;
+  const [live, draft, data] = await Promise.all([getPublishedFlow(db, shopIdOf(c)), getDraft(db, shopIdOf(c)), getFactsData(db, shopIdOf(c))]);
+  const flow = draft.draft?.flow ?? live.flow;
+  const paths = flow.paths.filter((p) => !p.questions.some((q) => q.uses.startsWith("component.")));
+  return c.json({
+    market,
+    paths: Object.fromEntries(
+      paths.map((p) => {
+        const kits = reachableKits(flow, p.id, data.facts[market]);
+        return [p.id, { items: kits.length, details: kitDetailLists(kits) }];
+      }),
+    ),
+  });
 });
 
 questionFlowRoutes.get("/component-types", async (c) => {

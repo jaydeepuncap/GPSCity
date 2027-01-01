@@ -1634,6 +1634,16 @@
   gap: 8px 24px;
 }
 
+.gcrb .gcrb__drilling {
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid var(--gcrb-yellow);
+  border-radius: var(--gcrb-radius-box);
+  background: var(--gcrb-cream);
+  color: var(--gcrb-text);
+  font: var(--gcrb-body);
+}
+
 .gcrb .gcrb__reference-number {
   display: flex;
   flex-wrap: wrap;

@@ -32,6 +32,8 @@
     "difference": "What’s the difference?",
     "start_again": "We couldn’t use the choice in that link. Please start here.",
     "answers_changed": "Some of your earlier answers don’t fit any more. Please choose again.",
+    "answers_unused": "For these choices we don’t ask this any more, so your earlier answer was left out: {{ questions }}",
+    "drilling_note": "Drilling may be needed to put up this kit.",
     "not_needed": "Not needed",
     "path_device": "Device",
     "path_vehicle": "Vehicle",

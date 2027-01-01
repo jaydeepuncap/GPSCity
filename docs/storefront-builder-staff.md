@@ -43,8 +43,36 @@ Good to know:
   switch it on for a device type to skip make and model while every model gets the same
   kits in the same order. Each switch says what the model changes right now. A new RAM kit,
   or a pin or hide for one model, brings the question back by itself.
+- Question flow → **When to ask**, on any question that isn't locked: always ask, skip it for
+  certain earlier answers, ask it only for certain answers, or hide it. Skipping a question
+  never removes a kit. When an answer a condition uses is no longer offered, or the earlier
+  question wasn't asked, shoppers are asked. Try a saved draft in the Kit tester before
+  publishing it.
+- Question flow → **Add question**, on the Device and Vehicle paths: a question of your own,
+  up to 3 on each path. You write the question, a short name for the step bar and 2 to 12
+  answers, and tick which kits each answer keeps: by mounting method, ball size or arm
+  length, as RAM gives them. The number of kits is shown as you tick; only
+  kits that shoppers can reach on that path count.
+  - Or choose **Only decide later questions**: every answer keeps all kits, and you use the
+    answers in **When to ask** on later questions. Until one of them does, shoppers aren't
+    asked it ("Not asked yet"). They are asked it only while the answer can change which
+    questions come. It has no "Not sure / show all": add an answer of your own if shoppers may
+    not know.
+  - It can't come before the locked questions, because those decide which kits fit.
+  - When its answers narrow the kits, "Not sure / show all" is always the last one. Kits that are in none of your answers
+    are found only there.
+  - Shoppers aren't asked it when few kits are left, or when its answers would change nothing.
+  - It can be used in **When to ask** on later questions. While it is, it can't be removed:
+    change that condition first.
+  - Links shoppers already have still open after you change or remove it.
 - The step bar at the top follows the question order of Question flow. A step a shopper
-  doesn't need is left out once they are past it, so the bar can get shorter on the way.
+  doesn't need is left out once they are past it, or as soon as a condition (When to ask)
+  skips it, so the bar can get shorter on the way.
+- A link or an earlier answer for a question that is now skipped by a condition still works:
+  the answer is left out, and a line above the question or the kits says so.
+- When a shopper was never asked about drilling, a kit that may need it says so: on the kit,
+  and on its printed and emailed parts list. When a condition skips the place or the exact
+  spot, or you hide that question, "Why this fits" lists where the kit mounts.
 - Don't change **App address** in either block, unless the app proxy address was
   changed in Shopify.
 

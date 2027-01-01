@@ -115,12 +115,12 @@ describe("storefront extension", () => {
   describe("the progress bar", () => {
     const words = JSON.parse(read("locales/en.default.json")).builder;
     const gcrb: any = {};
-    new Script(read("assets/ram-builder-steps.js")).runInNewContext({ window: { gcrb } });
+    new Script(read("assets/ram-builder-path.js")).runInNewContext({ window: { gcrb } });
     type Crumb = [question: string, label: string, automatic?: boolean, option?: string];
     /** "Step: answer", "[step now]" or "(step to come)"; "=" for an answer that can't be changed. */
-    const bar = (path: string, now: string | null, given: Crumb[], order?: string[]) => {
+    const bar = (path: string, now: string | null, given: Crumb[], order?: string[], names?: Record<string, string>) => {
       const breadcrumb = given.map(([question, label, automatic = false, option = label.toLowerCase()]) => ({ question, label, automatic, option }));
-      const step = now ? { status: "question", question: { id: now }, breadcrumb, order } : { status: "results", breadcrumb, order };
+      const step = now ? { status: "question", question: { id: now }, breadcrumb, order, names } : { status: "results", breadcrumb, order, names };
       const answers = breadcrumb.filter((one) => !one.automatic);
       return Array.from(gcrb.barSteps({ say: (key: string) => words[key], path, step, answers }) as any[]).map(({ label, value, state, fixed }) =>
         state === "current" ? `[${label}]` : state === "later" ? `(${label})` : `${label}${fixed ? "=" : ": "}${value}`,
@@ -161,6 +161,24 @@ describe("storefront extension", () => {
       expect(bar("device", "device_type", [], order).join()).not.toContain(L("holder"));
     });
 
+    it("a step a condition skips is gone from the start, and the bar stays right at the results", () => {
+      const order = ["device_type", "make", "model", "where", "drilling"]; // The app left out "case" and "spot".
+      const start = [first, `${L("device")}: Phone`, `${L("model")}: Acme P1`];
+      expect(bar("device", "where", PHONE, order)).toEqual([...start, `[${L("vehicle")}]`, `(${L("mounting")})`]);
+      expect(bar("device", null, [...PHONE, ["where", "Boat"], ["drilling", "No drilling"]], order)).toEqual([...start, `${L("vehicle")}: Boat`, `${L("mounting")}: No drilling`]);
+    });
+
+    it("a question staff added is a step of its own, in its place, with the name the app gives", () => {
+      const order = ["device_type", "make", "model", "q_attach", "where", "drilling"];
+      const names = { q_attach: "Attachment" };
+      const start = [first, `${L("device")}: Phone`, `${L("model")}: Acme P1`];
+      expect(bar("device", "make", PHONE.slice(0, 1), order, names)).toEqual([...start.slice(0, 2), `[${L("model")}]`, "(Attachment)", `(${L("vehicle")})`, `(${L("mounting")})`]);
+      expect(bar("device", "q_attach", PHONE, order, names)).toEqual([...start, "[Attachment]", `(${L("vehicle")})`, `(${L("mounting")})`]);
+      expect(bar("device", "where", [...PHONE, ["q_attach", "Suction"]], order, names)).toEqual([...start, "Attachment: Suction", `[${L("vehicle")}]`, `(${L("mounting")})`]);
+      expect(bar("device", "where", [...PHONE, ["q_attach", "Suction", true]], order, names)).toContain("Attachment=Suction");
+      expect(bar("device", "where", PHONE, order, names).join()).not.toContain("Attachment"); // Passed without an answer.
+    });
+
     it("a laptop is asked about the vehicle: no model or holder step", () => {
       const order = ["device_type", "make", "model", "case", "vehicle_year", "vehicle_make", "vehicle_model", "where", "spot", "drilling"];
       const start = [first, `${L("device")}: Laptop`];
@@ -175,6 +193,40 @@ describe("storefront extension", () => {
       expect(bar("vehicle", "drilling", [...vehicle, ["device_type", "Laptop"]])).toEqual([
         `${L("path")}: ${words.path_vehicle}`, `${L("vehicle")}: 2022 Ford F-150`, `${L("device")}: Laptop`, `[${L("mounting")}]`,
       ]);
+    });
+  });
+
+  describe("the page address", () => {
+    /** The script, on a page with this address. */
+    const on = (search: string) => {
+      const gcrb: any = {};
+      const location = { search, href: `https://shop.example/pages/build${search}` };
+      new Script(read("assets/ram-builder-path.js")).runInNewContext({ window: { gcrb }, location, URL, URLSearchParams });
+      return gcrb;
+    };
+    const given = (search: string, path = "device") => Array.from(on(search).readAddress(path) as any[]).map((one) => `${one.question}=${one.option}`);
+
+    it("links from before, also with their parts in another order", () => {
+      expect(given("?path=device&device=phone&make=acme&model=p1")).toEqual(["device_type=phone", "make=acme", "model=p1"]);
+      expect(given("?model=p1&drilling=no&utm_source=x&device=phone&make=acme&path=device&kit=K")).toEqual(["device_type=phone", "make=acme", "model=p1", "drilling=no"]);
+      expect(given("?where=boat&make=ford&year=2022&model=", "vehicle")).toEqual(["year=2022", "make=ford"]);
+    });
+
+    it("an answer to a question staff added stays after the one before it", () => {
+      expect(given("?path=device&device=phone&make=acme&model=p1&q_attach=a_suck01&where=boat")).toEqual(["device_type=phone", "make=acme", "model=p1", "q_attach=a_suck01", "where=boat"]);
+      expect(given("?device=phone&q_attach=a_suck01&q_second=a_rail01&drilling=no&where=boat")).toEqual(["device_type=phone", "q_attach=a_suck01", "q_second=a_rail01", "where=boat", "drilling=no"]);
+      expect(given("?q_attach=&q_toolong1=a&Q_ATTACH=a&q=boat&device=phone")).toEqual(["device_type=phone"]);
+      expect(given(`?device=phone&${Array.from({ length: 40 }, (_, i) => `q_abcd${10 + i}=a_suck01`).join("&")}`)).toHaveLength(11);
+    });
+
+    it("comes back the same from the address it writes, and a shared link has the answers and nothing else", () => {
+      const page = on("?view=mount-builder&utm_source=mail&q_second=a_old001&spot=old&device=tablet");
+      const answers = [{ question: "device_type", option: "phone" }, { question: "q_attach", option: "a_suck01" }, { question: "where", option: "boat" }];
+      const url = page.addressFor("device", answers, "KIT 1");
+      expect(url.search).toBe("?view=mount-builder&utm_source=mail&path=device&device=phone&q_attach=a_suck01&where=boat&kit=KIT+1");
+      expect(given(url.search)).toEqual(["device_type=phone", "q_attach=a_suck01", "where=boat"]);
+      expect(new URL(page.linkTo("device", answers, "KIT 1")).search).toBe("?view=mount-builder&path=device&device=phone&q_attach=a_suck01&where=boat&kit=KIT+1");
+      expect(page.addressFor("device", null).search).toBe("?view=mount-builder&utm_source=mail");
     });
   });
 
@@ -275,8 +327,21 @@ describe("storefront extension", () => {
     expect(await run(true)).toBe("drawing");
   });
 
+  it("the files fetched together can arrive in any order, and each one is fetched", () => {
+    const fetched = [...read("blocks/mount-builder.liquid").match(/data-files="(.*?)"/)![1].matchAll(/'([\w-]+\.js)' \| asset_url/g)].map((m) => `assets/${m[1]}`);
+    const own = ["assets/ram-builder.js", "assets/ram-builder-shortcuts.js"]; // Loaded by the blocks themselves.
+    expect([...fetched, ...own].sort()).toEqual(files.filter((f) => f.endsWith(".js")).sort());
+    // ram-builder.js is there first; of the others, no file may need another one while it loads.
+    const main = read("assets/ram-builder.js").match(/window\.gcrb = \{(.*?)\};/)![1].split(",").map((one) => one.trim());
+    const pieces = new Set(fetched.flatMap((f) => [...read(f).matchAll(/Object\.assign\(window\.gcrb, \{(.*?)\}\)|window\.gcrb\.(\w+) = /g)].flatMap((m) => (m[1] ? m[1].split(",").map((one) => one.trim()) : m[2]))));
+    for (const f of fetched) {
+      const atOnce = [...read(f).matchAll(/^ {2}const \{(.*?)\} = window\.gcrb;/gm)].flatMap((m) => m[1].split(",").map((one) => one.trim()));
+      expect(atOnce.filter((one) => pieces.has(one) || !main.includes(one)), f).toEqual([]);
+    }
+  });
+
   it("asks every question of the default flow somewhere on its path", () => {
-    const js = read("assets/ram-builder-steps.js");
+    const js = read("assets/ram-builder-path.js");
     for (const path of defaultFlow().paths.filter((one) => ["device", "vehicle"].includes(one.id))) {
       const steps = js.match(new RegExp(`\\n {4}${path.id}: \\[\\n([\\s\\S]*?)\\n {4}\\],`))![1];
       expect(path.questions.map((q) => q.id).filter((id) => !steps.includes(`"${id}"`))).toEqual([]);
@@ -284,7 +349,7 @@ describe("storefront extension", () => {
   });
 
   it("'Without case' that nobody was asked isn't shown as the shopper's choice", () => {
-    const js = read("assets/ram-builder-steps.js");
+    const js = read("assets/ram-builder-path.js") + read("assets/ram-builder-steps.js");
     const shown = new Script(`${js.match(/const shown = .*;/)![0]} shown`).runInNewContext({}) as (crumbs: unknown[]) => unknown[];
     const crumb = (question: string, option: string, automatic: boolean) => ({ question, option, automatic });
     const asked = crumb("case", "without", false);

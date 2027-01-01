@@ -40,9 +40,9 @@
   }
 
   /**
-   * list, for all of the below: { sku, notes, choices, rows, total, count, problem, left, priced, link }.
+   * list, for all of the below: { sku, notes, choices, rows, total, count, problem, drilling, left, priced, link }.
    * rows: [{ sku, name, section, price, notes }]; price and total are ready to show, or "".
-   * problem: why there is no total. priced: when its prices and stock were asked, if it has any.
+   * drilling: that it may need drilling, when nobody asked the shopper. problem: why there is no total. priced: when its prices and stock were asked, if it has any.
    */
   function partsList(block) {
     const say = wordsOf(block);
@@ -58,7 +58,7 @@
     const joined = (...words) => words.flat().filter(Boolean).join(", ");
     const totalLine = ({ count, total }) => [say("subtotal"), total, count && `(${count})`].filter(Boolean).join(" ");
     /** What is said under the parts, on paper and in the email. */
-    const footnotes = ({ problem, left, priced }) => [problem, left.length > 0 && say("left_out", { skus: joined(left) }), priced && say("list_date", { date: dateOf(priced) })].filter(Boolean);
+    const footnotes = ({ problem, drilling, left, priced }) => [problem, drilling, left.length > 0 && say("left_out", { skus: joined(left) }), priced && say("list_date", { date: dateOf(priced) })].filter(Boolean);
 
     /** As plain text. `short` leaves the names out. */
     function asText(list, short = false) {
@@ -77,7 +77,7 @@
     /** An address that opens the shopper's own email app, with nobody filled in yet. */
     function emailAddress(list) {
       const subject = `${say("list_title")} ${list.sku}`;
-      const bare = `${say("kit_reference", { sku: list.sku })}\r\n${say("list_online")} ${list.link}`;
+      const bare = `${say("kit_reference", { sku: list.sku })}\r\n${list.drilling ? `${list.drilling}\r\n` : ""}${say("list_online")} ${list.link}`;
       const all = [asText(list), asText(list, true), bare].map((body) => `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
       return all.find((one) => one.length <= LONGEST_EMAIL) ?? all.at(-1);
     }

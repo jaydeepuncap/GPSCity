@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useState } from "react";
-import { FACTS, checkFlow, lockedQuestions, type FlowPath, type FlowQuestion, type QuestionFlow } from "../../engine/questions/flow";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { checkFlow, lockedQuestions, ruleOf, type FlowPath, type FlowQuestion, type QuestionFlow } from "../../engine/questions/flow";
 import { DragHandle, markStyle, useDragSort } from "../components/DragSort";
 import { Switch } from "../components/Switch";
 import { FieldBox } from "./product/ChipField";
@@ -15,8 +15,12 @@ import Modal from "../components/ui/modal";
 import { hideModal, showModal } from "../lib/modal";
 import { History } from "./question-flow/History";
 import { person } from "./question-flow/people";
+import { OWN_ID, OwnQuestion, OwnStatus, REMOVE_ID, RemoveQuestion, type KitDetails } from "./question-flow/OwnQuestion";
+import { MAX_OWN, canHaveOwn, formOf, newForm, ownQuestions, withPlace, type OwnForm } from "./question-flow/own-question";
 import { PublishPanel } from "./question-flow/PublishPanel";
-import type { QuestionFlowResponse } from "./question-flow/types";
+import type { KitDetailsResponse, QuestionFlowResponse } from "./question-flow/types";
+import { GoneAnswers, WHEN_ID, WhenToAsk } from "./question-flow/WhenToAsk";
+import { askStatus, formFor, type AskForm } from "./question-flow/when-to-ask";
 
 // Admin screen 9 "Question flow" (R14), steps 2b and 2c: the questions shoppers
 // are asked, in order, with what is locked and why; move, hide, reword and the
@@ -52,7 +56,7 @@ function attempt(flow: QuestionFlow, pathId: string, change: (questions: FlowQue
  * (approved fix after step 3). Tooltips open with a mouse only (App Home v2.0
  * s-tooltip), so the same text is the ⓘ button's accessibility label.
  */
-function QuestionName({ n, name, lock, notes }: { n: number; name: string; lock: string | undefined; notes: string[] }) {
+function QuestionName({ n, name, lock, notes, own }: { n: number; name: string; lock: string | undefined; notes: string[]; own: boolean }) {
   const tip = `q-${useId().replace(/:/g, "")}`;
   const text = [lock ? `Locked: ${lock} Can't be moved or hidden.` : null, ...notes].filter(Boolean).join(" ");
   return (
@@ -60,6 +64,11 @@ function QuestionName({ n, name, lock, notes }: { n: number; name: string; lock:
       <s-text color="subdued">{n}</s-text>
       <s-text type="strong">{name}</s-text>
       {lock && <s-badge data-locked>Locked</s-badge>}
+      {own && (
+        <s-badge tone="info" data-yours>
+          Your question
+        </s-badge>
+      )}
       {text && (
         <>
           <s-button variant="tertiary" icon="info" interestFor={tip} accessibilityLabel={`Notes: ${text}`} data-action="notes" />
@@ -78,6 +87,10 @@ function PathView({
   on,
   onFlow,
   openEdit,
+  openWhen,
+  openAdd,
+  openRemove,
+  details,
   revision,
 }: {
   path: FlowPath;
@@ -86,10 +99,18 @@ function PathView({
   onFlow: (f: QuestionFlow) => void;
   /** Opens a question's Edit pop-up */
   openEdit: (id: string) => void;
+  /** Opens a question's When to ask pop-up */
+  openWhen: (pathId: string, id: string) => void;
+  /** Opens Add question */
+  openAdd: (pathId: string) => void;
+  /** Asks before removing a question of staff's own */
+  openRemove: (pathId: string, id: string) => void;
+  details: KitDetails;
   /** The saved draft's revision: answer counts reload when it changes */
   revision: number;
 }) {
   const locks = lockedQuestions(path);
+  const mine = ownQuestions(path).length;
   const swap = (i: number, j: number) => (qs: FlowQuestion[]) => {
     [qs[i], qs[j]] = [qs[j], qs[i]];
     return qs;
@@ -136,6 +157,14 @@ function PathView({
           ) : (
             <s-paragraph>Shoppers can't use this path until it's switched on in Settings. You can still prepare its questions here.</s-paragraph>
           ))}
+        {canHaveOwn(path) && (
+          <s-stack direction="inline" gap="small" alignItems="center">
+            <s-button icon="plus" onClick={() => openAdd(path.id)} disabled={mine >= MAX_OWN || undefined} title={mine >= MAX_OWN ? `A path can have ${MAX_OWN} questions of your own. Remove one first.` : undefined} data-action="add-question">
+              Add question
+            </s-button>
+            <s-text color="subdued">{`${mine} of ${MAX_OWN} questions of your own${mine >= MAX_OWN ? ". Remove one to add another." : ""}`}</s-text>
+          </s-stack>
+        )}
         {dragProblem && (
           <s-banner tone="warning" data-drag-problem>
             <s-paragraph>{dragProblem}</s-paragraph>
@@ -145,7 +174,7 @@ function PathView({
           <s-table-header-row>
             <s-table-header listSlot="primary">Question</s-table-header>
             <s-table-header>What shoppers read</s-table-header>
-            <s-table-header>Shown</s-table-header>
+            <s-table-header>When it's asked</s-table-header>
             <s-table-header>Change</s-table-header>
           </s-table-header-row>
           <s-table-body>
@@ -154,13 +183,14 @@ function PathView({
               const notes = [
                 q.uses === "vehicle.model" ? "Always asked." : q.autoSelect ? "Selected automatically when only one answer is possible." : null,
                 q.notSure ? `Offers "${q.notSureLabel?.en ?? "Not sure / show all"}".` : null,
-                FACTS[q.uses].list === "long" ? "Long list (sorted, searchable)." : null,
+                ruleOf(q).list === "long" ? "Long list (sorted, searchable)." : null,
               ].filter(Boolean) as string[];
               const up = i > 0 ? attempt(flow, path.id, swap(i, i - 1)) : null;
               const down = i < path.questions.length - 1 ? attempt(flow, path.id, swap(i, i + 1)) : null;
               const hide = attempt(flow, path.id, toggle(i));
               const why = (a: Attempt | null, what: string) => (lock ? `Locked: ${lock}` : !a ? `It's already ${what}.` : a.ok ? undefined : a.why);
-              const name = FACTS[q.uses].name;
+              const name = ruleOf(q).name;
+              const status = askStatus(flow, path, q);
               return (
                 <s-table-row key={q.id} data-question={q.id} {...sort.rowProps(i)}>
                   <s-table-cell>
@@ -168,7 +198,7 @@ function PathView({
                       {/* Locked questions can't move, so they have no handle (an empty space keeps the names lined up). */}
                       {lock ? <span style={{ display: "inline-block", width: 20, flex: "none" }} /> : <DragHandle name={name} onPointerDown={sort.start(i)} />}
                       <div data-drop-mark={sort.mark(i) ?? undefined} style={markStyle(sort.mark(i))}>
-                        <QuestionName n={i + 1} name={name} lock={lock} notes={notes} />
+                        <QuestionName n={i + 1} name={name} lock={lock} notes={notes} own={!!q.own} />
                       </div>
                     </s-stack>
                   </s-table-cell>
@@ -176,10 +206,22 @@ function PathView({
                     <s-stack gap="small-300">
                       <s-text>“{q.title.en}”</s-text>
                       {q.help && <s-text color="subdued">{q.help.en}</s-text>}
+                      {q.own && <OwnStatus q={q} pathId={path.id} details={details} />}
                     </s-stack>
                   </s-table-cell>
                   <s-table-cell>
-                    <s-badge tone={q.shown ? "success" : undefined}>{q.shown ? "Shown" : "Hidden"}</s-badge>
+                    <s-stack gap="small-300" data-asked={q.id}>
+                      <s-stack direction="inline">
+                        <s-badge tone={status.badge === "Always asked" ? "success" : status.badge === "Hidden" ? undefined : status.badge === "Not asked yet" ? "warning" : "info"}>{status.badge}</s-badge>
+                      </s-stack>
+                      {status.lines.map((l) => (
+                        // Table cells don't wrap by themselves: a long condition would push the buttons off the screen.
+                        <div key={l} style={{ whiteSpace: "normal", inlineSize: "min(320px, 60vw)" }}>
+                          <s-text color="subdued">{l}</s-text>
+                        </div>
+                      ))}
+                      {q.when && <GoneAnswers flow={flow} path={path} q={q} revision={revision} />}
+                    </s-stack>
                   </s-table-cell>
                   <s-table-cell>
                     <s-stack direction="inline" gap="small-200" alignItems="center">
@@ -210,9 +252,15 @@ function PathView({
                         data-action="hide"
                         title={hide.ok ? undefined : lock ? `Locked: ${lock}` : hide.why}
                       />
+                      {!lock && (
+                        <s-button onClick={() => openWhen(path.id, q.id)} accessibilityLabel={`When to ask: ${name}`} data-action="when">
+                          When to ask
+                        </s-button>
+                      )}
                       <s-button onClick={() => openEdit(q.id)} accessibilityLabel={`Edit: ${name}`} data-action="edit">
                         Edit
                       </s-button>
+                      {q.own && <s-button variant="tertiary" tone="critical" icon="delete" onClick={() => openRemove(path.id, q.id)} accessibilityLabel={`Remove: ${name}`} title="Remove" data-action="remove" />}
                     </s-stack>
                   </s-table-cell>
                 </s-table-row>
@@ -292,15 +340,72 @@ export function QuestionFlow() {
 
   // Edit opens in a large pop-up (approved, replacing the panel under the
   // list). Shown from the click itself, never from an effect (lib/modal.ts).
-  const openEdit = useCallback((id: string) => {
+  const openEdit = (id: string, pathId: string = tab) => {
+    const p = (edit ?? saved)?.paths.find((x) => x.id === pathId);
+    const q = p?.questions.find((x) => x.id === id);
+    if (p && q?.own) return openOwn(pathId, formOf(p, q));
     setEditing(id);
     showModal(EDIT_ID);
-  }, []);
+  };
   const closeEdit = useCallback(() => {
     hideModal(EDIT_ID);
     setEditing(null);
   }, []);
   const onEditHide = useCallback(() => setEditing(null), []);
+
+  // When to ask: its choices stay in the pop-up until Done.
+  const [asking, setAsking] = useState<{ path: string; id: string; form: AskForm } | null>(null);
+  const openWhen = (pathId: string, id: string) => {
+    const p = (edit ?? saved)?.paths.find((x) => x.id === pathId);
+    const q = p?.questions.find((x) => x.id === id);
+    if (!p || !q) return;
+    setAsking({ path: pathId, id, form: formFor(p, q) });
+    showModal(WHEN_ID);
+  };
+  const closeWhen = useCallback(() => {
+    hideModal(WHEN_ID);
+    setAsking(null);
+  }, []);
+  const onWhenHide = useCallback(() => setAsking(null), []);
+
+  // Staff's own questions: Add and Edit share one pop-up, whose choices stay in it until its button.
+  const [making, setMaking] = useState<{ path: string; form: OwnForm } | null>(null);
+  // New ones closed without Cancel (Esc, a click beside it), by path: what was written is still there next time.
+  const kept = useRef<Record<string, OwnForm>>({});
+  const openNow = useRef(making);
+  openNow.current = making;
+  const openOwn = (pathId: string, form: OwnForm) => {
+    setMaking({ path: pathId, form });
+    showModal(OWN_ID);
+  };
+  const openAdd = (pathId: string) => {
+    const p = (edit ?? saved)?.paths.find((x) => x.id === pathId);
+    if (p) openOwn(pathId, kept.current[pathId] ? withPlace(p, kept.current[pathId]) : newForm(p));
+  };
+  const closeOwn = useCallback(() => {
+    const m = openNow.current;
+    if (m?.form.isNew) delete kept.current[m.path];
+    openNow.current = null;
+    hideModal(OWN_ID);
+    setMaking(null);
+  }, []);
+  const onOwnHide = useCallback(() => {
+    const m = openNow.current;
+    if (m?.form.isNew) kept.current[m.path] = m.form;
+    setMaking(null);
+  }, []);
+  const [removing, setRemoving] = useState<{ path: string; id: string } | null>(null);
+  const openRemove = (pathId: string, id: string) => {
+    setRemoving({ path: pathId, id });
+    showModal(REMOVE_ID);
+  };
+  const closeRemove = useCallback(() => {
+    hideModal(REMOVE_ID);
+    setRemoving(null);
+  }, []);
+  const onRemoveHide = useCallback(() => setRemoving(null), []);
+  const needsDetails = !!making || !!(edit ?? saved)?.paths.some((p) => ownQuestions(p).length);
+  const details = useApi<KitDetailsResponse>(needsDetails ? `/question-flow/kit-details?market=US&r=${revision}` : null);
 
   const onFlow = useCallback((f: QuestionFlow) => {
     setEdit(f);
@@ -309,6 +414,11 @@ export function QuestionFlow() {
   const discard = () => {
     if (saved) setEdit(structuredClone(saved));
     closeEdit();
+    closeWhen();
+    closeOwn();
+    closeRemove();
+    kept.current = {};
+    setMessage(null);
     setSaveState({ kind: "idle" });
   };
   const save = () => {
@@ -378,6 +488,7 @@ export function QuestionFlow() {
                     slot="secondary-actions"
                     onClick={() => {
                       setSaveState({ kind: "idle" });
+                      setMessage(null);
                       data.reload();
                     }}
                   >
@@ -422,9 +533,10 @@ export function QuestionFlow() {
                   setMessage(m);
                   data.reload();
                 }}
-                onGoTo={(p, q) => {
+                onGoTo={(p, q, condition) => {
                   setTab(p as Tab);
-                  openEdit(q);
+                  if (condition) openWhen(p, q);
+                  else openEdit(q, p);
                 }}
               />
               {/* One card: underline tabs like the Products list (approved, step 1), the tab's content inside. */}
@@ -466,17 +578,69 @@ export function QuestionFlow() {
               ) : tab === "settings" ? (
                 <FlowSettings flow={flow} onFlow={onFlow} />
               ) : path ? (
-                <PathView path={path} flow={flow} on={enabled ? enabled.includes(path.id) : null} onFlow={onFlow} openEdit={openEdit} revision={data.status === "ready" ? data.data.draftRevision : 0} />
+                <PathView path={path} flow={flow} on={enabled ? enabled.includes(path.id) : null} onFlow={onFlow} openEdit={openEdit} openWhen={openWhen} openAdd={openAdd} openRemove={openRemove} details={details} revision={data.status === "ready" ? data.data.draftRevision : 0} />
               ) : null}
                 </s-box>
               </s-section>
+              {(() => {
+                const p = flow.paths.find((x) => x.id === asking?.path);
+                return (
+                  <WhenToAsk
+                    flow={flow}
+                    path={p}
+                    q={p?.questions.find((x) => x.id === asking?.id)}
+                    form={asking?.form ?? null}
+                    revision={data.data.draftRevision}
+                    onForm={(form) => setAsking((a) => a && { ...a, form })}
+                    onDone={(f) => {
+                      onFlow(f);
+                      closeWhen();
+                    }}
+                    onClose={closeWhen}
+                    onHide={onWhenHide}
+                  />
+                );
+              })()}
+              <OwnQuestion
+                flow={flow}
+                path={flow.paths.find((x) => x.id === making?.path)}
+                form={making?.form ?? null}
+                details={details}
+                busy={adding}
+                onForm={(change) => setMaking((m) => m && { ...m, form: change(m.form) })}
+                onBusy={setAdding}
+                onDone={(f) => {
+                  const added = making?.form.isNew ? making.form.q.own!.name.en.trim() : null;
+                  onFlow(f);
+                  if (added)
+                    setMessage(
+                      making?.form.steers
+                        ? `"${added}" is added to this page. Shoppers aren't asked it until a later question uses its answers, with "When to ask".`
+                        : `"${added}" is added to this page. Click Save draft, then try it in the Kit tester before you publish.`,
+                    );
+                  closeOwn();
+                }}
+                onClose={closeOwn}
+                onHide={onOwnHide}
+              />
+              <RemoveQuestion
+                flow={flow}
+                pathId={removing?.path}
+                q={flow.paths.find((x) => x.id === removing?.path)?.questions.find((x) => x.id === removing?.id)}
+                onDone={(f) => {
+                  onFlow(f);
+                  closeRemove();
+                }}
+                onClose={closeRemove}
+                onHide={onRemoveHide}
+              />
               {(() => {
                 const editPath = flow.paths.find((p) => p.id === tab);
                 const editQ = editPath?.questions.find((q) => q.id === editing);
                 const onQuestion = (q: FlowQuestion) =>
                   onFlow({ ...flow, paths: flow.paths.map((p) => (p.id === editPath?.id ? { ...p, questions: p.questions.map((x) => (x.id === q.id ? q : x)) } : p)) });
                 return (
-                  <Modal id={EDIT_ID} size="large" heading={editQ ? `Edit: ${FACTS[editQ.uses].name}` : "Edit"} onHide={onEditHide} data-dialog="Edit question">
+                  <Modal id={EDIT_ID} size="large" heading={editQ ? `Edit: ${ruleOf(editQ).name}` : "Edit"} onHide={onEditHide} data-dialog="Edit question">
                     {editQ && editPath && (
                       <s-stack gap="base">
                         {problems.length > 0 && (

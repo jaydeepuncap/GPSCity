@@ -4,13 +4,13 @@
 // (next-step.ts allAnswers), so the screen and the Builder can't disagree.
 
 import type { FactsList } from "./facts";
-import { FACTS, type FactId, type QuestionFlow, type SortMode } from "./flow";
+import { ruleOf, type FlowQuestion, type QuestionFlow, type SortMode } from "./flow";
 import { allAnswers, modelChoices, slug, type ModelChoice } from "./next-step";
 
 export interface AdminAnswer {
   /** The id shoppers' answers use ("" for an answer with no kits right now) */
   id: string;
-  /** RAM's value: what wording, pins and hides are saved against ("" for the "type not given" answer) */
+  /** RAM's value: what wording, pins and hides are saved against ("" for the "type not given" answer). For staff's own question: the answer's id */
   ramValue: string;
   /** What shoppers read */
   label: string;
@@ -37,7 +37,7 @@ export interface AdminAnswer {
 }
 
 export interface AdminAnswers {
-  question: { id: string; title: string; fact: FactId; factName: string; list: "short" | "long"; sort: SortMode; notSure: boolean; fixed: boolean };
+  question: { id: string; title: string; fact: FlowQuestion["uses"]; factName: string; list: "short" | "long"; sort: SortMode; notSure: boolean; fixed: boolean };
   /** Kits (or parts) on this path */
   items: number;
   answers: AdminAnswer[];
@@ -61,7 +61,7 @@ export function adminAnswers(flow: QuestionFlow, pathId: string, questionId: str
   const all = allAnswers(flow, pathId, questionId, facts);
   if (!path || !q || !all) return null;
 
-  const fact = FACTS[q.uses];
+  const fact = ruleOf(q);
   const s = q.answers;
   const pinIdx = (v: string) => {
     const i = s.pinned.findIndex((p) => canon(p) === canon(v));
@@ -100,13 +100,14 @@ export function adminAnswers(flow: QuestionFlow, pathId: string, questionId: str
   // Values staff set or RAM has, with no kits right now: listed greyed out, never sent to shoppers.
   const known = new Set(answers.map((a) => canon(a.ramValue)));
   const sameFrom = new Set(Object.keys(s.sameAs ?? {}).map(canon));
-  const extra = [...s.pinned, ...s.hidden, ...Object.keys(s.labels), ...Object.keys(s.pictures ?? {}), ...(fact.fixedValues ? [] : ramValues)];
+  const extra = [...(q.own?.answers.map((a) => a.id) ?? []), ...s.pinned, ...s.hidden, ...Object.keys(s.labels), ...Object.keys(s.pictures ?? {}), ...(fact.fixedValues ? [] : ramValues)];
   for (const v of extra) {
     const c = canon(v);
     if (!c || known.has(c) || sameFrom.has(c)) continue;
     known.add(c);
     const label = Object.entries(s.labels).find(([k]) => canon(k) === c)?.[1].en.trim();
-    answers.push({ id: "", ramValue: v.trim(), label: label || v.trim(), renamed: !!label, hasPicture: hasPicture(v), pinned: pinIdx(v), hidden: isHidden(v), kits: 0, noKits: true, onlyHere: 0, context: [], noValue: false });
+    const own = q.own?.answers.find((a) => a.id === c)?.label.en.trim();
+    answers.push({ id: "", ramValue: v.trim(), label: label || own || v.trim(), renamed: !!label, hasPicture: hasPicture(v), pinned: pinIdx(v), hidden: isHidden(v), kits: 0, noKits: true, onlyHere: 0, context: [], noValue: false });
   }
 
   sortAnswers(answers, s.sort);

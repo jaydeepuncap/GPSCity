@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { CleanProduct } from "../worker/import/normalise";
 import { buildCatalog } from "./catalog";
 import { DEFAULT_RULES, joinBetween } from "./rules";
-import { otherOptions, MAX_SWAPS, type SwapInput } from "./swap";
+import { otherOptions, MAX_SWAPS, type KeptDetail, type SwapInput } from "./swap";
 import { DEFAULT_SETTINGS, type Answers, type Candidate, type SaleInfo } from "./types";
 
 // P9 "See other options", MADE-UP data. Acceptance test 7: every part offered
@@ -75,6 +75,31 @@ describe("See other options", () => {
     expect(r.options.map((o) => o.sku)).toEqual(["ARM-MED", "ARM-LONG", "ARM-SPECIAL", "ARM-LONG-OUT"]);
     // Never: other ball size, no ball size, Legacy (hidden), not sold, hidden by staff, discontinued, linked twice, pole part.
     expect(r.found).toBe(4);
+  });
+
+  test("answers to staff's own questions hold for the changed kit: arm length, mounting method, ball size", () => {
+    const skus = (part: string, ...kept: KeptDetail[]) => run(part, { kept }).options.map((o) => o.sku);
+    expect(skus("ARM-B", { detail: "arm", values: ["long"] })).toEqual(["ARM-LONG", "ARM-LONG-OUT"]); // ARM-SPECIAL: no length given.
+    expect(skus("ARM-B", { detail: "arm", values: ["short"] })).toEqual([]);
+    expect(skus("BASE-B", { detail: "arm", values: ["short"] })).toEqual(skus("BASE-B")); // About the arm only.
+    expect(skus("BASE-B")).toContain("BASE-OK");
+    expect(skus("BASE-B", { detail: "mount", values: ["adhesive"] })).toEqual(skus("BASE-B"));
+    expect(skus("BASE-B", { detail: "mount", values: ["suction cup"] })).toEqual([]);
+    expect(skus("ARM-B", { detail: "ball", values: ["b"] })).toEqual(skus("ARM-B"));
+    expect(skus("ARM-B", { detail: "ball", values: ["c"] })).toEqual(skus("ARM-B")); // Another part of the kit has it.
+  });
+
+  test("a base that is also a plate (many of RAM's are) keeps deciding how the kit mounts, unless another base does", () => {
+    const both = { partTypes: ["Base", "Ball Adapter"] };
+    const more = [...products, base("BOTH", both), base("BOTH-2", both), product("PLATE", { partTypes: ["Ball Adapter"], ballSize: "B" })];
+    const parts = buildCatalog(more);
+    const sold = new Map(more.map((p) => [p.sku, { variantIds: [p.sku], availability: null, availableForSale: true, soldIn: { US: true }, price: { US: 1 } } satisfies SaleInfo]));
+    const part = (sku: string) => ({ sku, title: sku, roles: [...parts.parts.get(sku)!.roles] });
+    const skus = (inKit: string[], kept?: KeptDetail[]) => run("BOTH", { catalog: parts, sales: sold, kit: { ...kit, parts: inKit.map(part) }, kept }).options.map((o) => o.sku);
+    const adhesive: KeptDetail[] = [{ detail: "mount", values: ["adhesive"] }];
+    expect(skus(["ARM-B", "BOTH"])).toEqual(["BOTH-2", "PLATE"]);
+    expect(skus(["ARM-B", "BOTH"], adhesive)).toEqual(["BOTH-2"]);
+    expect(skus(["ARM-B", "BOTH", "BASE-B"], adhesive)).toContain("PLATE");
   });
 
   test("the cart lines are the whole kit as parts, with the swapped part; labels cover every line", () => {

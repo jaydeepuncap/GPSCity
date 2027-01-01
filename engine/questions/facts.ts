@@ -23,7 +23,8 @@ import type { Catalog } from "../catalog";
 import { applyPinsHides } from "../rank";
 import { DEFAULT_RULES, type ConnectionRules } from "../rules";
 import { drillingCheck, isSold, saleChecks, selectCandidates } from "../select";
-import type { Answers, CandidateSource, EngineSettings, Location, Market, PinHide, SaleInfo, Source, VehicleFit } from "../types";
+import type { KitDetail } from "./flow";
+import type { Answers, CandidateSource, EngineKit, EngineSettings, Location, Market, PinHide, SaleInfo, Source, VehicleFit } from "../types";
 
 export interface KitDevice {
   make: string;
@@ -87,6 +88,8 @@ export interface KitFacts {
   /** Can be put up without drilling (RAM says how it mounts, and it isn't drill-down) */
   noDrilling: boolean;
   vehicles: VehicleFit[];
+  /** What staff's own questions can go by, as RAM gives it; a detail RAM doesn't give is left out (never guessed) */
+  details?: Partial<Record<KitDetail, string[]>>;
 }
 
 export interface ComponentFacts {
@@ -110,6 +113,15 @@ export interface FactsList {
   pinnedDevices?: Array<{ make: string; model: string }>;
   /** e.g. "Market not checked: …" */
   notes: string[];
+}
+
+/** A kit's own value comes first; ball size and arm length can come from its parts, like its places. */
+function kitDetails(kit: EngineKit, catalog: Catalog): NonNullable<KitFacts["details"]> {
+  const parts = kit.leaves.flatMap((s) => catalog.parts.get(s) ?? []);
+  const own = (value: string | null, ofParts: Array<string | null>) => (value ? [value] : [...new Set(ofParts.flatMap((v) => v ?? []))].sort());
+  const ball = own(kit.ballSize.value, parts.map((p) => p.ballSize.value));
+  const arm = own(kit.armLength, parts.filter((p) => p.roles.includes("arm")).map((p) => p.armLength));
+  return { ...(kit.mountMethods.length && { mount: [...kit.mountMethods] }), ...(ball.length && { ball }), ...(arm.length && { arm }) };
 }
 
 const NO_DRILLING: Answers = { path: "device", drillingOk: false, market: "US" };
@@ -156,6 +168,7 @@ export function buildFactsList(
       locationsFrom: kit.locations.source,
       noDrilling: drillingCheck(kit, { ...NO_DRILLING, market }, settings)?.ok === true,
       vehicles: kit.vehicles.map((v) => ({ ...v })),
+      details: kitDetails(kit, catalog),
     });
   }
 

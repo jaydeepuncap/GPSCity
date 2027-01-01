@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { sortAnswers, type AdminAnswer } from "../../../engine/questions/answers";
-import { FACTS, type AnswerPicture, type FlowQuestion, type SortMode } from "../../../engine/questions/flow";
+import { ruleOf, type AnswerPicture, type FlowQuestion, type SortMode } from "../../../engine/questions/flow";
 import { DragHandle, markStyle, useDragSort } from "../../components/DragSort";
 import { Select } from "../../components/Select";
 import { TextField } from "../../components/TextField";
-import { apiGet, pickPictureId, toast } from "../../lib/api";
 import { useApi } from "../../lib/useApi";
 import { PageBar } from "../products/ListControls";
 import { hideImpact } from "./hide-impact";
 import { MakeModel } from "./MakeModel";
 import type { AnswersResponse } from "./types";
+import { smallPicture, usePicture } from "./usePicture";
 
 // Admin screen 9, step 3b: a question's answers, inside its Edit panel.
 // Short lists (Device type, Where, Exact spot…): rename, pin, hide, sort, picture.
@@ -32,7 +32,7 @@ const SORTS: Record<"short" | "long", Array<{ value: SortMode; label: string }>>
   ],
 };
 const sortsFor = (q: FlowQuestion) => {
-  const rule = FACTS[q.uses];
+  const rule = ruleOf(q);
   return q.uses === "vehicle.year" ? [...SORTS.long, { value: "newest_year" as SortMode, label: "Newest year first" }] : SORTS[rule.list];
 };
 
@@ -52,7 +52,7 @@ export function Answers({
   /** True while a picture is being chosen: the page holds Done and Save draft until it's in. */
   onBusy: (busy: boolean) => void;
 }) {
-  const rule = FACTS[q.uses];
+  const rule = ruleOf(q);
   const long = rule.list === "long";
   const [market, setMarket] = useState<"US" | "CA">("US");
   const [search, setSearch] = useState("");
@@ -135,39 +135,8 @@ export function Answers({
     if (picture) pictures[a.ramValue] = picture;
     return { pictures: Object.keys(pictures).length ? pictures : undefined };
   };
-  // The picker and Shopify's answer take a moment: apply the picture to the settings as they are THEN, not as they were at the click.
-  const applyPicture = useRef<(a: AdminAnswer, p: AnswerPicture | null) => void>(() => {});
-  applyPicture.current = (a, p) => set(withPicture(a, p));
-  // Closed meanwhile (Esc, Discard): the picture must not bring back this pop-up's old copy of the questions.
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const [picking, setPicking] = useState<string | null>(null);
-  const [pictureError, setPictureError] = useState<{ key: string; message: string } | null>(null);
-  const choosePicture = async (a: AdminAnswer) => {
-    if (picking) return;
-    const key = keyOf(a);
-    setPicking(key);
-    onBusy(true);
-    setPictureError(null);
-    try {
-      const id = await pickPictureId(pictureOf(a)?.id);
-      if (!id) return;
-      const { picture } = await apiGet<{ picture: AnswerPicture }>(`/question-flow/picture?id=${encodeURIComponent(id)}`);
-      if (mounted.current) applyPicture.current(a, picture);
-      else toast("The picture wasn't added, because the question was closed first.", true);
-    } catch (e) {
-      if (!mounted.current) toast((e as Error).message, true);
-      setPictureError({ key, message: (e as Error).message });
-    } finally {
-      setPicking(null);
-      onBusy(false);
-    }
-  };
+  const { picking, error: pictureError, choose } = usePicture<AdminAnswer>((a, p) => set(withPicture(a, p)), onBusy);
+  const choosePicture = (a: AdminAnswer) => choose(keyOf(a), a, pictureOf(a)?.id);
   const clear = (a: AdminAnswer) => {
     const labels = { ...s.labels };
     const k = labelKey(a.ramValue);
@@ -426,7 +395,6 @@ export function Answers({
 }
 
 /** A small copy for the list (Shopify's picture servers resize by "width"). */
-const smallPicture = (url: string) => `${url}${url.includes("?") ? "&" : "?"}width=80`;
 
 /** A small icon button with its name in a tooltip (App Home v2.0: s-tooltip + interestFor; mouse only, so the name is also its accessibility label). */
 function IconAction({ icon, tip, label, action, disabled, onClick }: { icon: string; tip: string; label: string; action: string; disabled?: boolean; onClick: () => void }) {

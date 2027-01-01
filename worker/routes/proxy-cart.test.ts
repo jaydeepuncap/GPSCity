@@ -8,8 +8,9 @@ import { runImport } from "../import/run";
 import { upsertVariantRows } from "../matching/bulk";
 import { clearEngineCache, ENGINE_SETTINGS_KEY } from "../builder/engine-data";
 import { clearFactsCache } from "../builder/question-facts-data";
-import { clearQuestionFlowCache } from "../builder/question-flow-store";
+import { clearQuestionFlowCache, getDraft, getPublishedFlow, publishDraft, saveDraft } from "../builder/question-flow-store";
 import { clearPartSearchCache } from "../builder/part-search-data";
+import type { FlowQuestion } from "../../engine/questions/flow";
 import type { LiveVariant } from "../builder/cart-check";
 import { cartDeps } from "./proxy";
 
@@ -208,6 +209,65 @@ describe("check before add to cart (made-up data)", () => {
     });
     expect((await check({ ...kit(), lines: [{ variantId: gid("ARM-C") }] })).json.message).toBe("Unknown field: lines.");
     expect(liveCalls).toEqual([]); // nothing to ask Shopify about
+  });
+
+  test("staff publish a condition while a shopper is choosing: the answer that isn't asked any more doesn't block the cart", async () => {
+    const older = [...chosen, { question: "drilling", option: "no" }];
+    expect((await check(kit({ chosen: older }))).json.ok).toBe(false); // Not asked, but not by a condition: as before.
+    const flow = structuredClone((await getPublishedFlow(local.db, "1")).flow);
+    flow.paths.find((x) => x.id === "device")!.questions.find((q) => q.id === "drilling")!.when = { mode: "skip", lines: [[{ question: "device_type", answers: ["Phone"] }]] };
+    const saved = await saveDraft(local.db, "1", { flow, expectedRevision: (await getDraft(local.db, "1")).revision, staffId: "staff" });
+    expect(saved.status).toBe("saved");
+    const live = await publishDraft(local.db, "1", { expectedRevision: (await getDraft(local.db, "1")).revision, staffId: "staff", summary: "MADE-UP", liveVersion: (await getPublishedFlow(local.db, "1")).version });
+    expect(live.status).toBe("published");
+    clearQuestionFlowCache();
+    const r = await check(kit({ chosen: older }));
+    expect(r.json.ok).toBe(true);
+    expect(r.json).toEqual({ ...(await check(kit())).json, lines: expect.anything() });
+    const s = await post("builder/step", { path: "device", market: "US", chosen: older });
+    expect([s.json.status, s.json.unused, s.json.order.includes("drilling")]).toEqual(["results", [{ question: "drilling", questionTitle: "Is drilling OK?" }], false]);
+    expect(s.json.kits.map((k: any) => [k.sku, k.mayNeedDrilling])).toEqual([["KIT-1", undefined], ["KIT-2", undefined]]); // RAM: these go on without.
+  });
+
+  test("a question of staff's own: every kit it keeps is shown and can be bought, and a link stays good after staff remove it", async () => {
+    const publish = async (stopAt: number, change: (qs: FlowQuestion[]) => void) => {
+      const flow = structuredClone((await getPublishedFlow(local.db, "1")).flow);
+      flow.settings.stopAtKits = stopAt;
+      change(flow.paths.find((x) => x.id === "device")!.questions);
+      const saved = await saveDraft(local.db, "1", { flow, expectedRevision: (await getDraft(local.db, "1")).revision, staffId: "staff" });
+      expect(saved.status).toBe("saved");
+      expect((await publishDraft(local.db, "1", { expectedRevision: (await getDraft(local.db, "1")).revision, staffId: "staff", summary: "MADE-UP", liveVersion: (await getPublishedFlow(local.db, "1")).version })).status).toBe("published");
+      clearQuestionFlowCache();
+    };
+    const asked = [{ question: "device_type", option: "phone" }];
+    const step = async (given: typeof asked) => (await post("builder/step", { path: "device", market: "US", chosen: given })).json;
+    const before = (await getPublishedFlow(local.db, "1")).flow.settings.stopAtKits;
+    await publish(0, () => {}); // So few kits here: otherwise nothing is asked at all.
+    const plain = await step(asked);
+    await publish(0, (qs) => {
+      const at = qs.findIndex((q) => q.id === "model") + 1;
+      qs.splice(at, 0, {
+        id: "q_length", uses: "own", shown: true, title: { en: "How long an arm?" }, autoSelect: true, notSure: true, notSureLabel: { en: "Not sure / show all" },
+        answers: { sort: "pinned_then_count", pinned: [], hidden: [], labels: {} },
+        own: { name: { en: "Arm" }, detail: "arm", answers: [{ id: "a_short1", label: { en: "Short arm" }, keeps: ["Short"] }, { id: "a_long01", label: { en: "Long arm" }, keeps: ["Long"] }] },
+      });
+    });
+    const s = await step(asked);
+    expect([s.question.id, s.question.options.map((o: any) => o.label), s.names]).toEqual(["q_length", ["Short arm", "Long arm", "Not sure / show all"], { q_length: "Arm" }]);
+    for (const [option, sku] of [["a_short1", "KIT-1"], ["a_long01", "KIT-2"]]) {
+      const given = [...asked, { question: "q_length", option }];
+      const r = await step(given);
+      expect([r.status, r.kits.map((k: any) => k.sku)]).toEqual(["results", [sku]]);
+      expect((await check(kit({ chosen: given, kit: sku }))).json.ok).toBe(true);
+      expect((await check(kit({ chosen: given, kit: sku === "KIT-1" ? "KIT-2" : "KIT-1" }))).json.ok).toBe(false); // Not one of the kits they were shown.
+    }
+    await publish(0, (qs) => void qs.splice(qs.findIndex((q) => q.id === "q_length"), 1));
+    const old = [...asked, { question: "q_length", option: "a_long01" }];
+    const after = await step(old);
+    expect(after.unused).toEqual([{ question: "q_length", questionTitle: "" }]);
+    expect({ ...after, unused: undefined }).toEqual({ ...plain, unused: undefined });
+    expect((await check(kit({ chosen: old, kit: "KIT-2" }))).json.ok).toBe(true);
+    await publish(before, () => {});
   });
 
   test("a swapped kit: only while other options are shown to shoppers, and only a real option", async () => {

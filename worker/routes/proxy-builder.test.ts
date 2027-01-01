@@ -31,7 +31,10 @@ const ALLOWED_KEYS = new Set([
   "id", "title", "help", "options", "kits", "hasKits", "noKit", "rank", "sku", "soldAs", "parts", "roles", "lines",
   "variantId", "labels", "whyItFits", "code", "message", "screen", "paths", "showCounts",
   "handle", "image", "section", "separate", // Results screen (Nil, 29 Dec 2026)
+  "unused", // Answers a staff condition made unnecessary (Nil, 1 Jan 2027)
+  "mayNeedDrilling", // The note on a kit when drilling was never asked (Nil, 1 Jan 2027)
   "order", // Progress bar: the shown questions, in order (Nil, 1 Jan 2027)
+  "names", // Progress bar: the short names of staff's own questions (Nil, 1 Jan 2027)
 ]);
 function keysOf(x: unknown, into = new Set<string>()): Set<string> {
   if (Array.isArray(x)) for (const v of x) keysOf(v, into);

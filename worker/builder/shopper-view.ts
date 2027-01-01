@@ -16,8 +16,8 @@ import { storeProducts, type StoreProduct } from "./store-products";
 import type { Audience } from "../../engine/assemble";
 import type { SwapResult } from "../../engine/swap";
 import type { ComponentFacts, FactsList, KitFacts } from "../../engine/questions/facts";
-import type { QuestionFlow } from "../../engine/questions/flow";
-import { questionOrder } from "../../engine/questions/next-step";
+import { NOT_SURE, ruleOf, type QuestionFlow } from "../../engine/questions/flow";
+import { openPlaces, questionOrder } from "../../engine/questions/next-step";
 import type { ChosenAnswer, Crumb, QuestionStep, ResultsStep, StepResult } from "../../engine/questions/next-step";
 import type { Answers, Candidate, CandidateSource, NearDuplicate, OptionLabel, Reason, Role } from "../../engine/types";
 
@@ -51,8 +51,9 @@ export async function stepResults(
     // near-copy out of the list, and then not be shown itself.
     const r = await runBuilder(db, shopId, answers, "shopper", {
       ramKitsOnly: true,
-      // No make and model to choose by: only the questions know which kits are for this device type.
-      ...(answers.anyModelOf ? { onlyKits: left } : {}),
+      // The questions can know more than the answers say (any model of a type, staff's own questions):
+      // a kit they ruled out must not push out its near-copy that they kept.
+      onlyKits: left,
     });
     for (const k of r.ranked) if (left.has(k.sku) && !ranked.has(k.sku)) (ranked.set(k.sku, k), foundWith.set(k.sku, answers));
     for (const d of r.duplicates) if (left.has(d.sku) && !duplicates.has(d.sku)) duplicates.set(d.sku, d);
@@ -90,6 +91,8 @@ export interface ShopperKit {
   /** e.g. "Special order" */
   labels: string[];
   whyItFits: string[];
+  /** Only when true: the shopper was never asked about drilling, and this kit may need it. Shown on the kit and its parts list. */
+  mayNeedDrilling?: true;
 }
 
 export interface ShopperPart {
@@ -111,9 +114,13 @@ interface ShopperBase {
   path: string;
   /** This path's questions in staff's order, without the ones staff hid: for the progress bar */
   order: string[];
+  /** The short names of staff's own questions among them: the page only knows the Builder's. Absent when there are none. */
+  names?: Record<string, string>;
   breadcrumb: Array<{ question: string; questionTitle: string; option: string; label: string; automatic: boolean; image?: string }>;
   /** The answers for "Go Back"; null on the first question */
   back: ChosenAnswer[] | null;
+  /** Answers that were sent but aren't asked any more (a staff condition, or a question staff removed): the page drops them, and names the ones with a title */
+  unused?: Array<{ question: string; questionTitle: string }>;
 }
 export interface ShopperQuestion extends ShopperBase {
   status: "question";
@@ -160,6 +167,34 @@ export function shopperReasons(reasons: Reason[], noDrilling: boolean | undefine
   const fits = reasons.filter((r) => ABOUT_FIT.has(r.rule) && r.text !== "No device chosen.").map((r) => r.text.replace(FOR_STAFF, ""));
   if (noDrilling === undefined) return fits;
   return [...fits, noDrilling ? "No drilling needed." : "Drilling may be needed."];
+}
+
+const MAX_PLACES = 5;
+/**
+ * What the shopper must still be told about a kit, because it was never asked.
+ * Drilling: nobody asked (skipped, hidden, or one answer for all kits), and RAM doesn't
+ * say it goes on without. Places: staff skip or hide that question, so the kits can be for
+ * different ones.
+ */
+export function notAsked(flow: QuestionFlow, step: ResultsStep, kit: Pick<KitFacts, "noDrilling" | "locations" | "vehicles"> | undefined): { mayNeedDrilling: boolean; places: string | null } {
+  const questions = flow.paths.find((p) => p.id === step.path)?.questions ?? [];
+  const idOf = (uses: string) => questions.find((q) => q.uses === uses)?.id;
+  const drilling = idOf("drilling");
+  const asked = step.breadcrumb.some((c) => c.question === drilling && !c.automatic);
+  const byStaff = (id: string | undefined) => step.trail.some((t) => t.question === id && (t.byCondition || t.outcome === "hidden"));
+  const spot = idOf("location.spot");
+  let places: string[] = [];
+  if (!step.breadcrumb.some((c) => c.question === spot) && (byStaff(spot) || byStaff(idOf("location.area")))) {
+    // The place they chose is said already ("Mounts on Boat."): only its spots add something.
+    const where = step.builderAnswers.some((a) => a.location);
+    const known = (kit ? openPlaces(flow, step, kit) : []).filter((l) => l.spot || !where);
+    places = [...new Set(known.map((l) => (l.spot ? `${l.area} › ${l.spot}` : l.area)))];
+  }
+  const more = places.length - MAX_PLACES;
+  return {
+    mayNeedDrilling: !asked && !kit?.noDrilling,
+    places: places.length ? `Where it mounts: ${places.slice(0, MAX_PLACES).join(", ")}${more > 0 ? ` and ${more} more` : ""}.` : null,
+  };
 }
 
 /** The parts as the shopper buys them. */
@@ -210,8 +245,18 @@ const crumbs = (b: Crumb[]): ShopperBase["breadcrumb"] =>
   b.map((c) => ({ question: c.question, questionTitle: c.questionTitle, option: c.option, label: c.label, automatic: c.automatic, ...(c.picture ? { image: c.picture } : {}) }));
 const back = (b: ChosenAnswer[] | null) => (b ? b.map((x) => ({ question: x.question, option: x.option })) : null);
 
-function screen(s: QuestionStep | ResultsStep, kits: ShopperKit[], showCounts: boolean, order: string[]): ShopperQuestion | ShopperResults {
-  const base = { path: s.path, order, breadcrumb: crumbs(s.breadcrumb), back: back(s.back) };
+/** "Not sure" left out changes nothing for the shopper, but the page must know to drop it: its title stays empty. */
+const unusedOf = (list: NonNullable<QuestionStep["unused"]>) => list.map((u) => ({ question: u.question, questionTitle: u.option === NOT_SURE ? "" : u.title }));
+
+/** The questions for the progress bar, with the names of staff's own. */
+function bar(flow: QuestionFlow, s: QuestionStep | ResultsStep): Pick<ShopperBase, "order" | "names"> {
+  const order = questionOrder(flow, s);
+  const own = (flow.paths.find((p) => p.id === s.path)?.questions ?? []).filter((q) => q.own && order.includes(q.id));
+  return { order, ...(own.length ? { names: Object.fromEntries(own.map((q) => [q.id, ruleOf(q).name])) } : {}) };
+}
+
+function screen(s: QuestionStep | ResultsStep, kits: ShopperKit[], showCounts: boolean, { order, names }: Pick<ShopperBase, "order" | "names">): ShopperQuestion | ShopperResults {
+  const base = { path: s.path, order, ...(names ? { names } : {}), breadcrumb: crumbs(s.breadcrumb), back: back(s.back), ...(s.unused ? { unused: unusedOf(s.unused) } : {}) };
   if (s.status === "question") {
     return {
       status: "question",
@@ -223,7 +268,8 @@ function screen(s: QuestionStep | ResultsStep, kits: ShopperKit[], showCounts: b
         options: s.question.options.map((o) => ({
           id: o.id,
           label: o.label,
-          ...(showCounts ? { kits: o.kits } : {}),
+          // Every answer of a question that only steers keeps every kit: a count would say nothing.
+          ...(showCounts && !s.question.steers ? { kits: o.kits } : {}),
           ...(o.kits === 0 ? { hasKits: false as const } : {}),
           ...(o.picture ? { image: o.picture } : {}),
         })),
@@ -241,13 +287,19 @@ export async function toShopperStep(db: D1Database, shopId: string | null, step:
     const top = ((await stepResults(db, shopId, s, s.path, facts)).results?.ranked ?? []).slice(0, SHOPPER_MAX_KITS);
     if (!top.length) return [];
     const store = await storeProducts(db, shopId, top.flatMap((k) => [k.sku, ...k.parts.map((p) => p.sku), ...k.lines.map((l) => l.sku)]));
-    return top.map((k, i) => toShopperKit(k, i, store, facts.kits.find((one) => one.sku === k.sku), hideSpecialOrder));
+    return top.map((k, i) => {
+      const about = facts.kits.find((one) => one.sku === k.sku);
+      const kit = toShopperKit(k, i, store, about, hideSpecialOrder);
+      const { mayNeedDrilling, places } = notAsked(flow, s, about);
+      if (places) kit.whyItFits.push(places);
+      return mayNeedDrilling ? { ...kit, mayNeedDrilling } : kit;
+    });
   };
   if (step.status === "error") {
     const s = step.screen;
-    return { status: "error", code: step.code, message: step.message, screen: s ? screen(s, await kitsFor(s), showCounts, questionOrder(flow, s)) : null };
+    return { status: "error", code: step.code, message: step.message, screen: s ? screen(s, await kitsFor(s), showCounts, bar(flow, s)) : null };
   }
-  return screen(step, await kitsFor(step), showCounts, questionOrder(flow, step));
+  return screen(step, await kitsFor(step), showCounts, bar(flow, step));
 }
 
 /* ---------------- P9: "See other options" ---------------- */
@@ -278,7 +330,7 @@ export async function otherOptionsFor(
   const offered = (results?.ranked ?? []).slice(0, audience === "shopper" ? SHOPPER_MAX_KITS : undefined);
   const kit = offered.find((k) => k.sku === kitSku);
   if (!kit) return { kind: "kit_not_shown" };
-  const result = await runSwap(db, shopId, foundWith.get(kit.sku)!, kit, partSku, audience);
+  const result = await runSwap(db, shopId, foundWith.get(kit.sku)!, kit, partSku, audience, step.kept);
   return "unavailable" in result ? { kind: "unavailable" } : { kind: "ok", kit, result };
 }
 

@@ -44,4 +44,16 @@ describe("component groups on the Question flow screen", () => {
     expect(of(withGroups(f, f.componentGroups.filter((g) => g.id !== "base"))).answers.pictures).toEqual({ ball: pic });
     expect("pictures" in of(withGroups(defaultFlow(), f.componentGroups)).answers).toBe(false);
   });
+
+  test("after a merge, a condition follows the group; when a group is only removed, its case goes", () => {
+    const f = defaultFlow();
+    const size = (x: typeof f) => x.paths.find((p) => p.id === "component")!.questions.find((q) => q.id === "size")!;
+    size(f).when = { mode: "only", lines: [[{ question: "component_type", answers: ["base", "ball"] }]] };
+    const merged = withGroups(f, f.componentGroups.filter((g) => g.id !== "base").map((g) => (g.id === "ball" ? { ...g, ramLabels: [...g.ramLabels, "Base"] } : g)));
+    expect(size(merged).when).toEqual({ mode: "only", lines: [[{ question: "component_type", answers: ["ball"] }]] });
+    const gone = withGroups(f, f.componentGroups.filter((g) => g.id !== "base" && g.id !== "ball"));
+    expect("when" in size(gone)).toBe(false);
+    expect(checkFlow(merged).ok && checkFlow(gone).ok).toBe(true);
+    expect(JSON.stringify(withGroups(f, f.componentGroups).paths)).toBe(JSON.stringify(f.paths));
+  });
 });

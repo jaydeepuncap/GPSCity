@@ -23,6 +23,18 @@
 // no model makes a difference (see modelChoice). Worked out from the data each
 // time, so the questions come back by themselves when RAM's data changes.
 //
+// Staff conditions (approved by Nil, 1 Jan 2027): "skip when…" and "ask only
+// when…" on any question that isn't locked, from earlier answers (conditions.ts).
+// They are looked at before rule 5, so a question they skip is skipped with few
+// kits left too. Skipping never removes a kit.
+//
+// Questions of staff's own (approved by Nil, 1 Jan 2027): their answers keep the kits
+// with certain values of one detail (flow.ts OWN). They follow the same five rules. An
+// answer to one that staff removed or hid since is left out, and the others still count.
+// Or their answers keep every kit and only decide which later questions are asked
+// (flow.ts steersOnly). Such a question is asked only while its answer can still
+// change which questions come: otherwise it is skipped (steers, below).
+//
 // Two rules for vehicles (approved by Nil, 29 Dec 2026):
 //  - The vehicle's model is always asked, even with few kits left or only one
 //    model in RAM's data: "the only model we have" isn't "your model".
@@ -35,8 +47,10 @@
 // chose) takes them back too. The same answers always give the same screen:
 // every order ends in an A–Z tie-break.
 
-import { FACTS, type FactId, type FlowPath, type FlowQuestion, type QuestionFlow } from "./flow";
+import { conditionText, readyCondition, skipsNow, type Answered, type ReadyCondition, answerMatters, answerSign } from "./conditions";
+import { FACTS, NO_TYPE, NOT_SURE, OWN, OWN_ID_RE, ruleOf, steersOnly, type FactId, type KitDetail, type FlowPath, type FlowQuestion, type QuestionFlow } from "./flow";
 import type { ComponentFacts, FactsList, KitFacts, KitDevice } from "./facts";
+import type { KeptDetail } from "../swap";
 import type { Answers, VehicleFit } from "../types";
 
 /* ---------------- Input and output ---------------- */
@@ -81,6 +95,10 @@ export interface TrailStep {
   outcome: "asked" | "automatic" | "skipped" | "hidden" | "not_reached";
   /** Plain-English reason for automatic, skipped, hidden and not reached */
   reason?: string;
+  /** Skipped by a condition staff set */
+  byCondition?: true;
+  /** One of staff's own that only steers, and no question that can still come depends on its answer */
+  noUse?: true;
   options?: StepOption[];
   /** The answer chosen (asked) or selected automatically */
   answer?: string;
@@ -97,6 +115,11 @@ interface StepBase {
   /** The shopper's answers without the last one ("Go Back"); null on the first question */
   back: ChosenAnswer[] | null;
   /**
+   * Answers left out, as if never given; absent when there are none. They were sent for a question that
+   * a staff condition skips, or for one of staff's own that is gone (then the title is empty).
+   */
+  unused?: Array<{ question: string; title: string; option: string }>;
+  /**
    * The same answers in the Builder's own terms, for the results. One entry,
    * or one per device version when "with case or without" wasn't settled.
    * Results must also be limited to kitSkus (the questions can narrow more
@@ -107,13 +130,16 @@ interface StepBase {
 
 export interface QuestionStep extends StepBase {
   status: "question";
-  question: { id: string; title: string; help: string | null; options: StepOption[] };
+  /** steers: every answer keeps every kit (one of staff's own that only decides which questions come) */
+  question: { id: string; title: string; help: string | null; options: StepOption[]; steers?: true };
 }
 
 export interface ResultsStep extends StepBase {
   status: "results";
   /** Why the questions stopped, in plain English */
   reason: string;
+  /** What the answers to staff's own questions keep: "See other options" must obey them too. Absent when there are none. */
+  kept?: KeptDetail[];
 }
 
 export type ErrorCode = "path_not_available" | "unknown_question" | "invalid_answer" | "answer_no_longer_available" | "too_many_answers";
@@ -128,8 +154,7 @@ export interface ErrorStep {
 
 export type StepResult = QuestionStep | ResultsStep | ErrorStep;
 
-export const NOT_SURE = "not-sure";
-export const NO_TYPE = "no-type";
+export { NO_TYPE, NOT_SURE };
 /** RAM's device types that lead to the vehicle on the Device path (canonical). */
 const VIA_VEHICLE_TYPES = ["laptop"];
 const NOT_SURE_DRILLING = "Not sure: show both, and explain the difference";
@@ -198,7 +223,20 @@ interface State {
   spot?: { area: string; spot: string };
   noDrilling?: boolean;
   component: { group?: string; size?: string; length?: string };
+  /** Staff's own questions: what each answer so far keeps */
+  own?: Keep[];
+  /** Every answer so far, "Not sure" and automatic ones included: what staff conditions look at */
+  answered?: Answered;
 }
+
+/** The kits an answer of staff's own keeps: those with one of these values (canonical). */
+interface Keep {
+  detail: KitDetail;
+  values: Set<string>;
+}
+const keeps = (k: KitFacts, { detail, values }: Keep) => !!k.details?.[detail]?.some((v) => values.has(canon(v)));
+
+const keptBy = (st: State): Pick<ResultsStep, "kept"> => (st.own ? { kept: st.own.map(({ detail, values }) => ({ detail, values: [...values] })) } : {});
 
 interface Ctx {
   flow: QuestionFlow;
@@ -226,6 +264,12 @@ interface Ctx {
   pinned: Set<string>;
   /** Device types whose make and model are asked only when they change the kits */
   modelWhenNeeded: Set<string>;
+  /** What each answer of staff's own keeps, by question and answer id, in staff's order */
+  own: Map<string, Map<string, Keep | null>>;
+  /** Staff conditions, by question id */
+  conditions: Map<string, ReadyCondition>;
+  /** The reason shown for a question a condition skips, written once per question */
+  conditionReasons: Map<string, string>;
 }
 
 const NO_SAME = new Map<string, string>();
@@ -402,7 +446,7 @@ function matches(item: Item, st: State, ctx: Ctx): boolean {
     if (!k.locations.some((l) => l.spot && canon(mapped(l.area, areaSame)) === s.area && canon(mapped(l.spot, spotSame)) === s.spot)) return false;
   }
   if (st.noDrilling && !k.noDrilling) return false;
-  return true;
+  return !st.own || st.own.every((one) => keeps(k, one));
 }
 
 /* ---------------- Answers a question can have ---------------- */
@@ -421,8 +465,13 @@ interface Value {
 }
 
 /** The answers one item gives to a question, given the answers so far. `vehicleKnown`: only spots of its own kind of vehicle. */
-function valuesOf(fact: FactId, item: Item, st: State, ctx: Ctx, vehicleKnown = st.vehicle.year !== undefined): Value[] {
+function valuesOf(q: FlowQuestion, item: Item, st: State, ctx: Ctx, vehicleKnown = st.vehicle.year !== undefined): Value[] {
   const out: Value[] = [];
+  if (q.uses === OWN) {
+    if (isKit(item)) for (const [id, one] of ctx.own.get(q.id)!) if (!one || keeps(item, one)) out.push({ key: id, staffKey: id, display: ruleOf(q).fixedValues![id] });
+    return out;
+  }
+  const fact = q.uses;
   if (!isKit(item)) {
     if (fact === "component.group") {
       for (const t of item.partTypes) {
@@ -527,17 +576,21 @@ const idCache = new WeakMap<FactsList, Map<string, Map<string, string>>>();
  * left), so an answer keeps the same id whatever was answered before. Two
  * values that would share an id both get a short fingerprint added.
  */
-function idsFor(fact: FactId, ctx: Ctx): Map<string, string> {
+function idsFor(q: FlowQuestion, ctx: Ctx): Map<string, string> {
+  if (q.uses === OWN) return new Map(q.own!.answers.map((a) => [a.id, a.id]));
+  const fact = q.uses;
   let byFact = idCache.get(ctx.facts);
   if (!byFact) idCache.set(ctx.facts, (byFact = new Map()));
-  const cacheKey = `${ctx.path.id}|${fact}|${JSON.stringify(ctx.path.questions.find((q) => q.uses === fact)?.answers.sameAs ?? {})}|${JSON.stringify(ctx.flow.componentGroups)}`;
+  // Everything the values depend on: the same facts are used for the published list, a draft and the Kit tester.
+  const sameOf = (f: FactId) => ctx.path.questions.find((q) => q.uses === f)?.answers.sameAs ?? {};
+  const cacheKey = `${ctx.path.id}|${fact}|${JSON.stringify([sameOf(fact), sameOf("location.area"), ctx.typeSig, ctx.flow.componentGroups])}`;
   const hit = byFact.get(cacheKey);
   if (hit) return hit;
 
   const empty: State = { dev: {}, vehicle: {}, component: {} };
   const items: Item[] = fact.startsWith("component.") ? ctx.facts.components : ctx.facts.kits;
   const values = new Map<string, Value>();
-  for (const it of items) for (const v of valuesOf(fact, it, empty, ctx)) if (!values.has(v.key)) values.set(v.key, v);
+  for (const it of items) for (const v of valuesOf(q, it, empty, ctx)) if (!values.has(v.key)) values.set(v.key, v);
   const base = (v: Value) => (v.idPrefix ? `${v.idPrefix}--` : "") + slug(v.display || v.key);
   const groups = new Map<string, string[]>();
   for (const [key, v] of values) {
@@ -593,7 +646,7 @@ function buildOptions(q: FlowQuestion, items: Item[], st: State, ctx: Ctx): Buil
   const wholeBrand: Item[] = [];
   for (const it of items) {
     const seen = new Set<string>();
-    for (const v of valuesOf(fact, it, st, ctx)) {
+    for (const v of valuesOf(q, it, st, ctx)) {
       if (seen.has(v.key)) continue;
       seen.add(v.key);
       if (fact === "vehicle.model" && v.key.startsWith("*")) wholeBrand.push(it);
@@ -616,7 +669,7 @@ function buildOptions(q: FlowQuestion, items: Item[], st: State, ctx: Ctx): Buil
     }
   }
 
-  const ids = idsFor(fact, ctx);
+  const ids = idsFor(q, ctx);
   const all: BuiltOption[] = [];
   for (const [key, g] of groups) {
     // The spelling shown: the most common one, then A–Z (deterministic).
@@ -627,7 +680,7 @@ function buildOptions(q: FlowQuestion, items: Item[], st: State, ctx: Ctx): Buil
     const label = key === NO_VALUE_KEY ? (q.answers.noValueOption?.en ?? "") : (staffLabel(q, staffKey) ?? display);
     // Count exactly the kits this answer leads to (after hides for one device, etc.):
     // an answer whose count would be 0 is never offered.
-    const nextSt = apply(st, fact, { key }, ctx);
+    const nextSt = apply(st, q, { key }, ctx);
     const leadsTo = g.items.filter((it) => matches(it, nextSt, ctx));
     if (!leadsTo.length) continue;
     all.push({ id: ids.get(key) ?? slug(key), key, staffKey, label, kits: leadsTo.length, items: leadsTo, area: g.v.area });
@@ -676,6 +729,12 @@ function sortOptions(q: FlowQuestion, options: BuiltOption[]) {
   };
   const last = (o: BuiltOption) => (o.key === NO_VALUE_KEY ? 1 : 0);
   const mode = q.answers.sort;
+  if (q.own) {
+    // Staff wrote the answers in the order they want.
+    const order = q.own.answers.map((a) => a.id);
+    options.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+    return;
+  }
   options.sort((a, b) => {
     if (mode === "pinned_then_count" || mode === "pinned_then_az") {
       const p = pinPos(a) - pinPos(b);
@@ -696,15 +755,20 @@ function sortOptions(q: FlowQuestion, options: BuiltOption[]) {
 }
 
 /** Chain questions (device type/make/model, year/make/model): asked even when kits are the same, because later lists depend on them. */
-const CHAIN_FACTS = new Set<FactId>(["device.type", "device.make", "device.model", "vehicle.year", "vehicle.make", "vehicle.model"]);
+const CHAIN_FACTS = new Set<FlowQuestion["uses"]>(["device.type", "device.make", "device.model", "vehicle.year", "vehicle.make", "vehicle.model"]);
 
-function apply(st: State, fact: FactId, opt: { key: string; notSure?: boolean }, ctx: Ctx): State {
-  const next: State = { ...st, dev: { ...st.dev }, vehicle: { ...st.vehicle }, component: { ...st.component } };
+function apply(st: State, q: FlowQuestion, opt: { key: string; notSure?: boolean }, ctx: Ctx): State {
+  const fact = q.uses;
+  const next: State = { ...st, dev: { ...st.dev }, vehicle: { ...st.vehicle }, component: { ...st.component }, answered: { ...st.answered, [q.id]: opt.notSure ? NOT_SURE : opt.key } };
   if (opt.notSure) {
     if (fact === "vehicle.year" && ctx.deviceMode) next.anyVehicle = true;
     return next;
   }
   switch (fact) {
+    case OWN:
+      // null: it only steers, and keeps every kit.
+      for (const one of [ctx.own.get(q.id)!.get(opt.key)]) if (one) next.own = [...(st.own ?? []), one];
+      break;
     case "device.type":
       if (ctx.deviceMode && !ctx.viaVehicle.has(opt.key)) next.dev.type = opt.key;
       else next.vehicleDeviceType = opt.key;
@@ -798,7 +862,7 @@ function listedTypes(facts: FactsList): Set<string> {
   return out;
 }
 
-const VEHICLE_FACTS: FactId[] = ["vehicle.year", "vehicle.make", "vehicle.model"];
+const VEHICLE_FACTS: Array<FlowQuestion["uses"]> = ["vehicle.year", "vehicle.make", "vehicle.model"];
 
 /** The vehicle's questions for the Device path, worded as on the Vehicle path. */
 function vehicleQuestions(flow: QuestionFlow, path: FlowPath): FlowQuestion[] {
@@ -817,7 +881,8 @@ function withAdded(path: FlowPath, added: FlowQuestion[]): FlowQuestion[] {
 
 /**
  * The questions of this screen's path in the order they are asked, without the ones staff
- * hid: for the shopper's progress bar. The Device path's own vehicle questions (e.g. for a
+ * hid or that their conditions skip for the answers so far (one that isn't decided yet
+ * stays): for the shopper's progress bar. The Device path's own vehicle questions (e.g. for a
  * laptop) are in it only for a shopper who gets them.
  */
 export function questionOrder(flow: QuestionFlow, screen: QuestionStep | ResultsStep): string[] {
@@ -825,7 +890,31 @@ export function questionOrder(flow: QuestionFlow, screen: QuestionStep | Results
   if (!path) return [];
   const added = path.questions.some((q) => q.uses === "device.make") ? vehicleQuestions(flow, path) : [];
   const met = new Set([...screen.breadcrumb.map((c) => c.question), ...(screen.status === "question" ? [screen.question.id] : [])]);
-  return withAdded(path, added.some((q) => met.has(q.id)) ? added : []).filter((q) => q.shown).map((q) => q.id);
+  const skipped = new Set(screen.trail.filter((t) => t.byCondition || t.noUse).map((t) => t.question));
+  return withAdded(path, added.some((q) => met.has(q.id)) ? added : []).filter((q) => q.shown && !skipped.has(q.id)).map((q) => q.id);
+}
+
+/**
+ * The kit's places that can still be meant after these answers: in the place the shopper
+ * chose (also one staff count as it), or, on the Vehicle path, for their own kind of
+ * vehicle, as in the spots offered there. RAM also lists truck kits under Boat and Aircraft.
+ */
+export function openPlaces(flow: QuestionFlow, screen: ResultsStep, kit: Pick<KitFacts, "locations" | "vehicles">): KitFacts["locations"] {
+  const questions = flow.paths.find((p) => p.id === screen.path)?.questions ?? [];
+  const where = questions.find((q) => q.uses === "location.area");
+  const chosen = screen.breadcrumb.find((c) => c.question === where?.id && c.option !== NOT_SURE)?.option;
+  if (chosen !== undefined) {
+    const same = new Map(Object.entries(where!.answers.sameAs ?? {}).map(([from, to]) => [canon(from), to]));
+    return kit.locations.filter((l) => slug(mapped(l.area, same)) === chosen);
+  }
+  const vehicles = questions.some((q) => q.uses === "device.make") ? [] : screen.builderAnswers.flatMap((a) => a.vehicle ?? []);
+  if (!vehicles.length) return kit.locations;
+  const own = new Set(
+    kit.vehicles
+      .filter((v) => vehicles.some((x) => canon(x.make) === canon(v.make) && canon(x.model) === canon(v.model) && (v.yearFrom ?? x.year) <= x.year && x.year <= (v.yearTo ?? x.year)))
+      .map((v) => VEHICLE_AREA[v.kind]),
+  );
+  return kit.locations.filter((l) => own.has(canon(l.area)));
 }
 
 function makeCtx(flow: QuestionFlow, path: FlowPath, facts: FactsList): Ctx {
@@ -844,13 +933,16 @@ function makeCtx(flow: QuestionFlow, path: FlowPath, facts: FactsList): Ctx {
     added: new Set(added),
     groupOf,
     same: new Map(
-      path.questions.map((q) => [q.uses, new Map(Object.entries(q.answers.sameAs ?? {}).map(([from, to]) => [canon(from), to]))] as const),
+      path.questions.flatMap((q) => (q.uses === OWN ? [] : [[q.uses, new Map(Object.entries(q.answers.sameAs ?? {}).map(([from, to]) => [canon(from), to]))] as const])),
     ),
     noValue: !!path.questions.find((q) => q.uses === "device.type")?.answers.noValueOption,
     typeSig: JSON.stringify([path.questions.find((q) => q.uses === "device.type")?.answers.sameAs ?? {}, !!path.questions.find((q) => q.uses === "device.type")?.answers.noValueOption]),
     hidden: new Map(),
     pinned: new Set((facts.pinnedDevices ?? []).map((d) => deviceKey(d.make, d.model))),
     modelWhenNeeded: new Set(),
+    own: new Map(path.questions.flatMap(({ id, own }) => (own ? [[id, new Map(own.answers.map((a) => [a.id, own.detail ? { detail: own.detail, values: new Set(a.keeps.map(canon)) } : null]))]] : []))),
+    conditions: new Map(),
+    conditionReasons: new Map(),
   };
   const typeQ = path.questions.find((q) => q.uses === "device.type");
   for (const t of typeQ?.answers.modelWhenNeeded ?? []) ctx.modelWhenNeeded.add(canon(mapped(t, sameAsFor(ctx, "device.type"))));
@@ -859,7 +951,42 @@ function makeCtx(flow: QuestionFlow, path: FlowPath, facts: FactsList): Ctx {
     const key = deviceKey(h.device.make, h.device.model);
     ctx.hidden.set(key, (ctx.hidden.get(key) ?? new Set()).add(h.kitSku));
   }
+  for (const q of path.questions) {
+    const c = readyCondition(
+      path,
+      q,
+      (source, answer) => answerKey(source, answer, ctx),
+      (source, key) => (source.uses === OWN ? steersOnly(source) || facts.kits.some((k) => keeps(k, ctx.own.get(source.id)!.get(key)!)) : idsFor(source, ctx).has(key)),
+    );
+    if (c) ctx.conditions.set(q.id, c);
+  }
   return ctx;
+}
+
+/** A condition's stored answer as the key answers are compared by ("same as" spellings followed). */
+function answerKey(q: FlowQuestion, answer: string, ctx: Ctx): string {
+  if (q.uses === OWN) return answer;
+  const fact = q.uses;
+  if (fact === "device.type" && answer === NO_TYPE) return NO_VALUE_KEY;
+  if (fact === "component.group" || FACTS[fact].fixedValues) return answer;
+  if (fact === "location.spot") {
+    const at = answer.indexOf(">");
+    const place = mapped(answer.slice(0, at), sameAsFor(ctx, "location.area"));
+    return `${canon(place)}>${canon(mapped(answer.slice(at + 1), sameAsFor(ctx, fact)))}`;
+  }
+  return canon(mapped(answer, sameAsFor(ctx, fact)));
+}
+
+/** Answers named in conditions that no kit on offer has now: RAM stopped listing them, or nothing with them is sold. */
+export function goneFromConditions(flow: QuestionFlow, pathId: string, facts: FactsList): Map<string, Array<{ question: string; answer: string }>> {
+  const out = new Map<string, Array<{ question: string; answer: string }>>();
+  const path = flow.paths.find((p) => p.id === pathId);
+  if (!path) return out;
+  for (const [id, c] of makeCtx(flow, path, facts).conditions) {
+    const gone = c.lines.flat().flatMap((p) => p.gone.map((answer) => ({ question: p.question, answer })));
+    if (gone.length) out.set(id, gone);
+  }
+  return out;
 }
 
 /* ---------------- Every answer of one question (admin screen 9) ---------------- */
@@ -911,7 +1038,7 @@ export function allAnswers(
   };
   for (const it of items) {
     const keys: string[] = [];
-    for (const v of valuesOf(fact, it, empty, ctx, true)) {
+    for (const v of valuesOf(q, it, empty, ctx, true)) {
       if (keys.includes(v.key)) continue;
       keys.push(v.key);
       const g = groups.get(v.key) ?? { v, items: [], displays: [], context: new Set<string>() };
@@ -934,7 +1061,7 @@ export function allAnswers(
       groups.delete(key);
     }
   }
-  const ids = idsFor(fact, ctx);
+  const ids = idsFor(q, ctx);
   const answers: AnswerFacts[] = [];
   for (const [key, g] of groups) {
     const tally = new Map<string, number>();
@@ -942,7 +1069,7 @@ export function allAnswers(
     const display = [...tally.entries()].sort((a, b) => b[1] - a[1] || byText(a[0], b[0]))[0][0];
     const noValue = key === NO_VALUE_KEY;
     const ramValue = noValue ? NO_VALUE_KEY : g.v.staffKey;
-    const next = apply(empty, fact, { key }, ctx);
+    const next = apply(empty, q, { key }, ctx);
     const leadsTo = g.items.filter((it) => matches(it, next, ctx));
     answers.push({
       id: ids.get(key) ?? slug(key),
@@ -975,6 +1102,9 @@ export function nextStep(input: StepInput): StepResult {
   const breadcrumb: Crumb[] = [];
   const trail: TrailStep[] = [];
   const stopAt = input.flow.settings.stopAtKits;
+  /** The answers, without the ones a condition made unnecessary (see leaveOut). */
+  let chosen = input.chosen;
+  const unused: NonNullable<StepBase["unused"]> = [];
   let used = 0;
 
   const finish = <T extends QuestionStep | ResultsStep>(step: Omit<T, keyof StepBase>): T =>
@@ -985,20 +1115,41 @@ export function nextStep(input: StepInput): StepResult {
       trail,
       kitsLeft: items.length,
       kitSkus: items.map((i) => i.sku).sort(),
-      back: input.chosen.length ? input.chosen.slice(0, -1) : null,
+      back: chosen.length ? chosen.slice(0, -1) : null,
+      ...(unused.length ? { unused } : {}),
       builderAnswers: toBuilderAnswers(st, items, ctx),
     }) as T;
 
   /** The screen for the answers before index i, for "no longer available" errors. */
   const screenBefore = (i: number) => {
-    const s = nextStep({ ...input, chosen: input.chosen.slice(0, i) });
-    return s.status === "error" ? null : s;
+    const s = nextStep({ ...input, chosen: chosen.slice(0, i) });
+    if (s.status === "error") return null;
+    return unused.length ? { ...s, unused } : s;
   };
 
-  const pathIds = new Set(ctx.questions.map((q) => q.id));
+  /**
+   * A staff condition skips this question: an answer to it (an older link, or an earlier
+   * answer that was changed since) is left out, wherever it stands, and the rest still count.
+   */
+  const leaveOut = (q: { question: string; title: string }) => {
+    const mine = chosen.slice(used).filter((c) => c.question === q.question);
+    if (!mine.length) return;
+    unused.push(...mine.map((c) => ({ question: q.question, title: q.title, option: c.option })));
+    chosen = chosen.filter((c, i) => i < used || c.question !== q.question);
+  };
+
+  const onPath = new Map(ctx.questions.map((q) => [q.id, q]));
+  const gone = new Set<ChosenAnswer>();
   for (const c of input.chosen) {
     if (typeof c?.question !== "string" || typeof c?.option !== "string") return err("invalid_answer", "An answer isn't in the right format.");
-    if (!pathIds.has(c.question)) return err("unknown_question", `"${c.question}" isn't a question on the ${path.label.en} path.`);
+    // Staff's own question, removed or hidden since this link was made: the other answers still count.
+    if (OWN_ID_RE.test(c.question) && !onPath.get(c.question)?.shown) gone.add(c);
+    else if (!onPath.has(c.question)) return err("unknown_question", `"${c.question}" isn't a question on the ${path.label.en} path.`);
+  }
+
+  if (gone.size) {
+    unused.push(...[...gone].map((c) => ({ question: c.question, title: "", option: c.option })));
+    chosen = chosen.filter((c) => !gone.has(c));
   }
 
   const questions = ctx.questions;
@@ -1009,7 +1160,10 @@ export function nextStep(input: StepInput): StepResult {
     const a = advance(questions, qi, items, st, ctx, stopAt);
     // Questions passed without asking: an answer sent for one of them no longer applies.
     for (const ev of a.passed) {
-      if (ev.outcome !== "hidden" && used < input.chosen.length && input.chosen[used].question === ev.question) {
+      if (ev.byCondition) leaveOut(ev);
+      // Its answer never touched the kits, so nothing is lost and there is nothing to tell the shopper.
+      else if (ev.outcome === "skipped" && steersOnly(onPath.get(ev.question)!)) leaveOut({ question: ev.question, title: "" });
+      else if (ev.outcome !== "hidden" && used < chosen.length && chosen[used].question === ev.question) {
         return err("answer_no_longer_available", ev.outcome === "skipped" ? `"${ev.title}" is no longer asked for these answers.` : `"${ev.title}" is now answered automatically.`, screenBefore(used));
       }
       trail.push(ev);
@@ -1022,12 +1176,18 @@ export function nextStep(input: StepInput): StepResult {
     if (a.kind === "stop") {
       // Rule 5: stop early.
       for (const r of rest(a.qi)) {
+        if (r.shown && skippedByCondition(r, a.st, ctx)) {
+          trail.push({ question: r.id, title: r.title.en, outcome: "skipped", reason: conditionReason(r, ctx), byCondition: true, kitsBefore: items.length });
+          leaveOut({ question: r.id, title: r.title.en });
+          continue;
+        }
+        if (steersOnly(r)) leaveOut({ question: r.id, title: "" });
         trail.push({ question: r.id, title: r.title.en, outcome: r.shown ? "not_reached" : "hidden", reason: r.shown ? "The questions stopped earlier." : "Hidden on the Question flow screen." });
       }
-      if (used < input.chosen.length) {
+      if (used < chosen.length) {
         return err("answer_no_longer_available", "Some answers no longer apply: the list was shortened.", screenBefore(used));
       }
-      return finish<ResultsStep>({ status: "results", reason: a.reason });
+      return finish<ResultsStep>({ status: "results", reason: a.reason, ...keptBy(st) });
     }
     if (a.kind === "end") break;
 
@@ -1036,15 +1196,24 @@ export function nextStep(input: StepInput): StepResult {
     const title = q.title.en;
     const offered = a.offered;
     const kitsBefore = items.length;
-    const answer = input.chosen[used];
+    const answer = chosen[used];
     if (!answer) {
       trail.push({ question: q.id, title, outcome: "asked", options: publicOptions(q, offered), kitsBefore });
       for (const r of rest(a.qi + 1)) {
+        // Decided already, whatever the answer to this one: the progress bar leaves it out.
+        if (r.shown && skippedByCondition(r, st, ctx)) {
+          trail.push({ question: r.id, title: r.title.en, outcome: "skipped", reason: conditionReason(r, ctx), byCondition: true });
+          continue;
+        }
+        if (r.shown && steersOnly(r) && !steers(questions, questions.indexOf(r), a.qi, items, st, ctx)) {
+          trail.push({ question: r.id, title: r.title.en, outcome: "skipped", reason: NO_USE, noUse: true });
+          continue;
+        }
         trail.push({ question: r.id, title: r.title.en, outcome: r.shown ? "not_reached" : "hidden", reason: r.shown ? "Waiting for the answer above." : "Hidden on the Question flow screen." });
       }
       return finish<QuestionStep>({
         status: "question",
-        question: { id: q.id, title, help: q.help?.en?.trim() || null, options: publicOptions(q, offered) },
+        question: { id: q.id, title, help: q.help?.en?.trim() || null, options: publicOptions(q, offered), ...(steersOnly(q) && { steers: true as const }) },
       });
     }
     if (answer.question !== q.id) {
@@ -1052,24 +1221,24 @@ export function nextStep(input: StepInput): StepResult {
     }
     const chosenOpt = offered.find((o) => o.id === answer.option);
     if (!chosenOpt) {
-      const known = answer.option === NOT_SURE || answer.option === NO_TYPE || [...idsFor(q.uses, ctx).values()].includes(answer.option);
+      const known = answer.option === NOT_SURE || answer.option === NO_TYPE || [...idsFor(q, ctx).values()].includes(answer.option);
       return known
         ? err("answer_no_longer_available", `"${answer.option}" is no longer an answer to "${title}".`, screenBefore(used))
         : err("invalid_answer", `"${answer.option}" isn't an answer to "${title}".`, screenBefore(used));
     }
     if (!chosenOpt.kits) return err("answer_no_longer_available", `No kits are left for "${chosenOpt.label}".`, screenBefore(used));
     used++;
-    st = apply(st, q.uses, chosenOpt, ctx);
+    st = apply(st, q, chosenOpt, ctx);
     items = chosenOpt.items.filter((it) => matches(it, st, ctx));
     breadcrumb.push({ question: q.id, questionTitle: title, option: chosenOpt.id, label: chosenOpt.label, automatic: false });
     trail.push({ question: q.id, title, outcome: "asked", answer: chosenOpt.label, options: publicOptions(q, offered), kitsBefore });
     qi = a.qi + 1;
   }
 
-  if (used < input.chosen.length) {
+  if (used < chosen.length) {
     return err("answer_no_longer_available", "Some answers no longer apply.", screenBefore(used));
   }
-  return finish<ResultsStep>({ status: "results", reason: "Every question has been answered." });
+  return finish<ResultsStep>({ status: "results", reason: "Every question has been answered.", ...keptBy(st) });
 }
 
 /* ---------------- The rules between two asked questions (shared by shoppers and the dead-end walk) ---------------- */
@@ -1082,6 +1251,53 @@ type Advanced =
 
 /** The vehicle questions added to the Device path are asked only after a type such as Laptop. */
 const applies = (q: FlowQuestion, st: State, ctx: Ctx) => !ctx.added.has(q) || st.vehicleDeviceType !== undefined;
+
+function conditionReason(q: FlowQuestion, ctx: Ctx): string {
+  let text = ctx.conditionReasons.get(q.id);
+  if (!text) ctx.conditionReasons.set(q.id, (text = `Your condition: ${conditionText(ctx.flow, ctx.path, q)}.`));
+  return text;
+}
+
+function skippedByCondition(q: FlowQuestion, st: State, ctx: Ctx): boolean {
+  const c = ctx.conditions.get(q.id);
+  return !!c && skipsNow(c, st.answered ?? {});
+}
+
+const NO_USE = "No question that can still come depends on the answer, so asking would change nothing.";
+
+/**
+ * Can the answer to this question, which narrows nothing, still change what comes? Only when a
+ * later question's condition looks at it, isn't decided yet, and that question could be asked.
+ * `openFrom`: questions before this one are done (answered, or passed for good).
+ * Judged on the kits left now: later there can only be fewer, so a "no" stays a "no".
+ */
+function steers(questions: FlowQuestion[], qi: number, openFrom: number, items: Item[], st: State, ctx: Ctx): boolean {
+  const q = questions[qi];
+  const answers = q.own!.answers.map((a) => a.id);
+  const open = (id: string) => questions.findIndex((x) => x.id === id) >= openFrom;
+  const offer = (r: FlowQuestion) => {
+    const built = buildOptions(r, items, st, ctx);
+    return { anyValue: built.anyValue, offered: [...built.options, ...(built.notSure ? [built.notSure] : [])] };
+  };
+  const known = new Map<string, Set<string>>();
+  const can = (id: string, answer: string) => {
+    if (!known.has(id)) known.set(id, new Set(offer(questions.find((x) => x.id === id)!).offered.map((o) => o.key)));
+    return known.get(id)!.has(answer);
+  };
+  return questions.slice(qi + 1).some((r, i) => {
+    const c = ctx.conditions.get(r.id);
+    if (!r.shown || !c || !applies(r, st, ctx) || !answerMatters(c, st.answered ?? {}, q.id, answers, open, can)) return false;
+    if (steersOnly(r)) return steers(questions, qi + 1 + i, openFrom, items, st, ctx);
+    if (r.uses === "drilling" && drillingMatters(items)) return true;
+    const { anyValue, offered } = offer(r);
+    if (!anyValue || !offered.length) return false;
+    if (offered.some((o) => o.kits !== items.length)) return true;
+    // Every answer leaves the same kits. Skipped then, as in advance(), unless later lists depend on it.
+    if (offered.length > 1) return CHAIN_FACTS.has(r.uses);
+    // Its only answer is selected by itself. That can still count: in a condition, or a place when staff hid others (only its own spots are offered).
+    return (!r.autoSelect || (r.uses === "location.area" && r.answers.hidden.length > 0) || [...ctx.conditions.values()].some((x) => x.lines.flat().some((p) => p.question === r.id)));
+  });
+}
 
 /**
  * From question qi on: pass hidden questions, stop early (rule 5), skip
@@ -1102,12 +1318,18 @@ function advance(questions: FlowQuestion[], from: number, items: Item[], st: Sta
       continue;
     }
 
+    // Staff conditions, before rule 5: skipped with few kits left too.
+    if (skippedByCondition(q, st, ctx)) {
+      passed.push({ question: q.id, title, outcome: "skipped", reason: conditionReason(q, ctx), byCondition: true, kitsBefore: items.length });
+      continue;
+    }
+
     // Rule 5: stop early.
     // Not before drilling, while it matters; and not halfway through the
     // vehicle or the device, where the kits left could be for another make or model.
     // Nor on a question that comes before the vehicle ones added after Laptop.
     const vehicleToCome = questions.slice(qi).some((x) => ctx.added.has(x) && applies(x, st, ctx));
-    const asksDrilling = (x: FlowQuestion) => x.shown && x.uses === "drilling";
+    const asksDrilling = (x: FlowQuestion) => x.shown && x.uses === "drilling" && !skippedByCondition(x, st, ctx);
     if (items.length === 0 || (stopAt > 0 && items.length <= stopAt && !vehicleToCome && ![...VEHICLE_FACTS, "device.make", "device.model"].includes(q.uses))) {
       const left = `Only ${items.length} kit${items.length === 1 ? " is" : "s are"} left (stop at ${stopAt} or fewer)`;
       const drilling = drillingMatters(items) && questions.slice(qi).some(asksDrilling);
@@ -1130,6 +1352,12 @@ function advance(questions: FlowQuestion[], from: number, items: Item[], st: Sta
       continue;
     }
 
+    // One that only steers: rule 4 in its own way. It never changes the kits, only what is asked next.
+    if (steersOnly(q) && !steers(questions, qi, qi, items, st, ctx)) {
+      passed.push({ question: q.id, title, outcome: "skipped", reason: NO_USE, noUse: true, kitsBefore });
+      continue;
+    }
+
     const built = buildOptions(q, items, st, ctx);
     const offered = [...built.options, ...(built.notSure ? [built.notSure] : [])];
 
@@ -1138,10 +1366,11 @@ function advance(questions: FlowQuestion[], from: number, items: Item[], st: Sta
     if (!built.anyValue) {
       skipReason =
         items.length === 1
-          ? `The kit left doesn't have "${FACTS[q.uses].name}" in RAM's data.`
-          : `None of the ${items.length} kits left has "${FACTS[q.uses].name}" in RAM's data.`;
+          ? `The kit left doesn't have "${ruleOf(q).name}" in RAM's data.`
+          : `None of the ${items.length} kits left has "${ruleOf(q).name}" in RAM's data.`;
+      if (q.uses === OWN) skipReason = `None of its answers keeps any of the ${items.length} kit${items.length === 1 ? "" : "s"} left.`;
     } else if (offered.length === 0) skipReason = ALL_HIDDEN;
-    else if (!CHAIN_FACTS.has(q.uses) && offered.length > 1 && offered.every((o) => o.kits === items.length)) {
+    else if (!CHAIN_FACTS.has(q.uses) && !steersOnly(q) && offered.length > 1 && offered.every((o) => o.kits === items.length)) {
       skipReason = `Every answer leaves the same ${items.length} kits, so asking wouldn't change anything.`;
     }
     if (skipReason) {
@@ -1157,7 +1386,7 @@ function advance(questions: FlowQuestion[], from: number, items: Item[], st: Sta
           ? `Only one answer is possible: "${o.label}" (all ${items.length} kits).`
           : `Only one answer has kits: "${o.label}" (${o.kits} of ${items.length} kits).`;
       const picture = staffPicture(q, o);
-      st = apply(st, q.uses, o, ctx);
+      st = apply(st, q, o, ctx);
       items = o.items.filter((it) => matches(it, st, ctx));
       passed.push({
         question: q.id,
@@ -1192,7 +1421,11 @@ export interface WalkEvents {
   /** A question shoppers are asked. `trail` is the answers that lead there ("Make: Apple"). */
   screen?(e: { question: string; title: string; options: number; kits: number; trail: string[] }): void;
   /** Where the questions end: the kits (or parts) shoppers would see */
-  results?(e: { skus: string[]; trail: string[] }): void;
+  results?(e: { skus: string[]; trail: string[]; notAsked: string[] }): void;
+  /** A question a staff condition skips */
+  condition?(e: { question: string; kits: number; trail: string[] }): void;
+  /** A question answered automatically */
+  automatic?(e: { question: string }): void;
   /** A question passed by the live flow's safety net: kits are left, but every answer with kits is hidden */
   allHidden?(e: { question: string; title: string; kits: number; trail: string[] }): void;
 }
@@ -1205,7 +1438,7 @@ export interface WalkSummary {
 }
 
 /**
- * Try every answer of every screen on one path, with the same rules shoppers
+ * Try every answer of every screen on one path (answers that can only lead to the same screens once), with the same rules shoppers
  * get (each screen continues from the one before instead of starting over).
  * Null when the path doesn't exist.
  */
@@ -1215,7 +1448,10 @@ export function walkFlow(flow: QuestionFlow, pathId: string, facts: FactsList, e
   const ctx = makeCtx(flow, path, facts);
   const componentPath = path.questions.some((q) => q.uses.startsWith("component."));
   const stopAt = flow.settings.stopAtKits;
+  const conditions = [...ctx.conditions.values()];
   const trail: string[] = [];
+  /** Hidden, or skipped by a condition, on the way here (only for what results() reports) */
+  const notAsked: string[] = [];
   const sum: WalkSummary = { screens: 0, results: 0, truncated: false };
 
   const go = (qi: number, items: Item[], st: State) => {
@@ -1225,18 +1461,35 @@ export function walkFlow(flow: QuestionFlow, pathId: string, facts: FactsList, e
     }
     const a = advance(ctx.questions, qi, items, st, ctx, stopAt);
     let pushed = 0;
+    const before = notAsked.length;
     for (const ev of a.passed) {
+      if (ev.outcome === "hidden" || ev.byCondition) notAsked.push(ev.question);
+      if (ev.byCondition) events.condition?.({ question: ev.question, kits: ev.kitsBefore ?? 0, trail: [...trail] });
+      if (ev.outcome === "automatic") events.automatic?.({ question: ev.question });
       if (ev.outcome === "skipped" && ev.reason === ALL_HIDDEN) events.allHidden?.({ question: ev.question, title: ev.title, kits: ev.kitsBefore ?? 0, trail: [...trail] });
       if (ev.outcome === "automatic") {
         trail.push(`${ev.title}: ${ev.answer}`);
         pushed++;
       }
     }
+    // Stopped with few kits left: drilling would still have been asked, if it weren't hidden or skipped by its condition.
+    if (a.kind === "stop" && drillingMatters(a.items)) {
+      const d = ctx.questions.slice(a.qi).find((q) => q.uses === "drilling");
+      if (d) notAsked.push(d.id);
+      if (d?.shown) events.condition?.({ question: d.id, kits: a.items.length, trail: [...trail] });
+    }
     if (a.kind === "ask") {
       sum.screens++;
       events.screen?.({ question: a.q.id, title: a.q.title.en, options: a.offered.filter((o) => o.kits > 0).length, kits: a.items.length, trail: [...trail] });
+      const tried = new Set<string>();
       for (const o of a.offered.filter((x) => x.kits > 0)) {
-        const st2 = apply(a.st, a.q.uses, o, ctx);
+        // Answers that keep every kit and mean the same to every condition lead to the same screens: one of them is enough.
+        if (steersOnly(a.q)) {
+          const sign = answerSign(conditions, a.q.id, o.key);
+          if (tried.has(sign)) continue;
+          tried.add(sign);
+        }
+        const st2 = apply(a.st, a.q, o, ctx);
         trail.push(`${a.q.title.en}: ${o.label}`);
         go(a.qi + 1, o.items.filter((it) => matches(it, st2, ctx)), st2);
         trail.pop();
@@ -1244,9 +1497,10 @@ export function walkFlow(flow: QuestionFlow, pathId: string, facts: FactsList, e
       }
     } else {
       sum.results++;
-      events.results?.({ skus: a.items.map((i) => i.sku), trail: [...trail] });
+      events.results?.({ skus: a.items.map((i) => i.sku), trail: [...trail], notAsked: [...notAsked] });
     }
     trail.length -= pushed;
+    notAsked.length = before;
   };
   go(0, componentPath ? [...facts.components] : [...facts.kits], { dev: {}, vehicle: {}, component: {} });
   return sum;

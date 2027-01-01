@@ -68,7 +68,8 @@ export function PublishPanel({
   dirty: boolean;
   /** After a publish or discard: a message for the page, and reload */
   onDone: (message: string) => void;
-  onGoTo: (path: string, question: string) => void;
+  /** condition: open When to ask instead of Edit */
+  onGoTo: (path: string, question: string, condition: boolean) => void;
 }) {
   const [step, setStep] = useState<Step>({ kind: "confirm" });
   const [discard, setDiscard] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
@@ -108,7 +109,7 @@ export function PublishPanel({
   };
   const goTo = (f: DeadEndFinding) => {
     hideModal(PUBLISH_ID);
-    onGoTo(f.path!, f.question!);
+    onGoTo(f.path!, f.question!, !!f.condition);
   };
   const onPublishHide = () => {
     open.current = false;
@@ -162,7 +163,7 @@ export function PublishPanel({
           {step.kind === "checking" && (
             <s-stack direction="inline" gap="small" alignItems="center" data-checking>
               <s-spinner accessibilityLabel="Checking" size="base" />
-              <s-paragraph>Checking every answer… This takes about 20 seconds. Please keep this page open.</s-paragraph>
+              <s-paragraph>Checking every answer… This can take a minute or two. Please keep this page open.</s-paragraph>
             </s-stack>
           )}
           {step.kind === "publishing" && (
