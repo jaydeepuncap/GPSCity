@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS, type PinHide, type SaleInfo } from "../types";
 import { adminAnswers } from "./answers";
 import { buildFactsList } from "./facts";
 import { defaultFlow, type QuestionFlow } from "./flow";
-import { allAnswers, MAX_ANSWERS, nextStep, slug, type ChosenAnswer, type QuestionStep, type ResultsStep, type StepResult } from "./next-step";
+import { allAnswers, MAX_ANSWERS, nextStep, slug, vehicleChoices, walkFlow, type ChosenAnswer, type QuestionStep, type ResultsStep, type StepResult } from "./next-step";
 
 // MADE-UP data only. Real-data acceptance tests come in step 3a.
 
@@ -479,6 +479,69 @@ describe("Laptop on the Device path leads to the vehicle (approved 29 Dec 2026)"
     const s = q(go([["device_type", "phone"], ["make", "acme"]]));
     expect(s.trail.map((t) => t.question)).toEqual(["device_type", "make", "model", "case", "where", "spot", "drilling"]);
     expect(go([["device_type", "phone"], ["vehicle_year", "2022"]])).toMatchObject({ status: "error", code: "answer_no_longer_available" });
+  });
+  describe("when staff choose not to ask for the vehicle", () => {
+    const off = (change?: (x: QuestionFlow) => void) => flowWith((x) => {
+      const type = x.paths.find((p) => p.id === "device")!.questions[0];
+      type.answers.vehicleNotAsked = ["Laptop"];
+      change?.(x);
+    });
+    const ask = (answers: Array<[string, string]>, fl = f, flow = off(), path = "device") => nextStep({ flow, path, facts: fl, chosen: answers.map(([question, option]) => ({ question, option })), enabledPaths: ALL_PATHS });
+
+    test("only kits tied to no vehicle are left, as after Skip selection, and Laptop's count says so", () => {
+      const s = r(ask([["device_type", "laptop"]]));
+      expect(s.kitSkus).toEqual(r(go([["device_type", "laptop"], ["vehicle_year", "not-sure"]])).kitSkus);
+      expect(opts(q(ask([])))).toContain("Laptop (1)");
+      const passed = s.trail.filter((t) => t.question.startsWith("vehicle_"));
+      expect(passed.map((t) => [t.outcome, t.byCondition])).toEqual([["skipped", true], ["skipped", true], ["skipped", true]]);
+      expect(passed[0].reason).toContain("the vehicle isn't asked");
+    });
+    test("an older link with a vehicle opens without it, and never brings a kit for that vehicle", () => {
+      const s = r(ask([["device_type", "laptop"], ["vehicle_year", "2022"], ["vehicle_make", "ford"], ["vehicle_model", "f-150"]]));
+      expect(s.kitSkus).toEqual(["U1"]);
+      expect(s.unused?.map((u) => u.question)).toEqual(["vehicle_year", "vehicle_make", "vehicle_model"]);
+    });
+    test("asked all the same while every kit is for certain vehicles", () => {
+      const s = q(ask([["device_type", "laptop"]], facts));
+      expect(s.question.id).toBe("vehicle_year");
+      expect(opts(q(ask([], facts)))).toContain("Laptop (4)");
+    });
+    test("the vehicle no longer keeps the questions from stopping early", () => {
+      const more = [...products, ...[1, 2].map((n) => kit(`U${n}`, { deviceTypes: ["Laptop"], locations: [loc("Car & Truck", n === 1 ? "Seat" : "Floor")] }))];
+      const two = buildFactsList(buildCatalog(more), new Map(more.map((p) => [p.sku, sale(p.sku)])), DEFAULT_SETTINGS, pins, "US");
+      expect(r(ask([["device_type", "laptop"]], two, off((x) => (x.settings.stopAtKits = 3)))).kitSkus).toEqual(["U1", "U2"]);
+      expect(q(ask([["device_type", "laptop"]], two)).question.id).toBe("spot");
+    });
+    test("other devices, and the Vehicle path, are as before", () => {
+      for (const a of [[["device_type", "phone"]], [["device_type", "phone"], ["make", "acme"]]] as Array<Array<[string, string]>>) {
+        // Only Laptop's own count differs, in the trail's list of device types.
+        const { trail: now, ...rest } = q(ask(a)), { trail: before, ...was } = q(go(a));
+        expect(rest).toEqual(was);
+        expect(now.slice(1)).toEqual(before.slice(1));
+      }
+      const truck: Array<[string, string]> = [["year", "2022"], ["make", "ford"], ["model", "f-150"]];
+      expect(ask(truck, f, off(), "vehicle")).toEqual(ask(truck, f, flowWith(() => {}), "vehicle"));
+    });
+    test("ignored when RAM starts listing laptop models: make and model are asked", () => {
+      const listed = [...products, kit("U1", { deviceTypes: ["Laptop"] }), kit("L1", { devices: [dev("Acme", "Book 1", ["Laptop"])] }), kit("L2", { devices: [dev("Bolt", "Book 2", ["Laptop"])] })];
+      const lf = buildFactsList(buildCatalog(listed), new Map(listed.map((p) => [p.sku, sale(p.sku)])), DEFAULT_SETTINGS, pins, "US");
+      expect(q(ask([["device_type", "laptop"]], lf)).question.id).toBe("make");
+    });
+    test("every route ends where the walk of the dead-end check says", () => {
+      const ends = new Set<string>(), walked = new Set<string>();
+      const follow = (a: Array<[string, string]>) => {
+        const s = ask(a);
+        if (s.status === "results") ends.add(s.kitSkus.join());
+        else for (const o of q(s).question.options) if (o.kits) follow([...a, [q(s).question.id, o.id]]);
+      };
+      follow([]);
+      walkFlow(off(), "device", f, { results: (e) => walked.add([...e.skus].sort().join()) });
+      expect([...ends].sort()).toEqual([...walked].sort());
+    });
+    test("staff are told how many kits are for no certain vehicle, whether it's on or off", () => {
+      for (const flow of [off(), flowWith(() => {})]) expect([...vehicleChoices(flow, "device", f)]).toEqual([["laptop", { kits: 5, free: 1 }]]);
+      expect(vehicleChoices(off(), "vehicle", f).size).toBe(0);
+    });
   });
   test("if RAM starts listing laptop models, Laptop asks make and model like any device", () => {
     const listed = buildCatalog([...products, kit("L1", { devices: [dev("Acme", "Book 1", ["Laptop"])] }), kit("L2", { devices: [dev("Bolt", "Book 2", ["Laptop"])] })]);

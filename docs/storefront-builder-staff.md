@@ -39,10 +39,15 @@ Good to know:
   theme editor a note tells you which.
 - Question flow doesn't offer "Not sure / show all" for make, model and year: shoppers
   answer those in dropdowns, which don't have it.
-- Question flow → Device type → Edit → **Ask make and model only when it changes the kits**:
-  switch it on for a device type to skip make and model while every model gets the same
-  kits in the same order. Each switch says what the model changes right now. A new RAM kit,
+- Question flow → Device → Make or Model → **When to ask** → **Ask only when it changes the kits**:
+  choose it for a device type to skip make and model while every model gets the same
+  kits in the same order. The pop-up says what the model changes right now. A new RAM kit,
   or a pin or hide for one model, brings the question back by itself.
+- The same list has a row **Vehicle year, make and model**, which laptops are asked instead. Its
+  **When to ask** can switch that off: laptop shoppers then see only kits that aren't for certain
+  vehicles, and the pop-up says how many they stop seeing. While every laptop kit is for
+  certain vehicles, they are asked all the same. On the Vehicle path these questions are
+  always asked.
 - Question flow → **When to ask**, on any question that isn't locked: always ask, skip it for
   certain earlier answers, ask it only for certain answers, or hide it. Skipping a question
   never removes a kit. When an answer a condition uses is no longer offered, or the earlier

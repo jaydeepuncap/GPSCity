@@ -7,7 +7,6 @@ import { TextField } from "../../components/TextField";
 import { useApi } from "../../lib/useApi";
 import { PageBar } from "../products/ListControls";
 import { hideImpact } from "./hide-impact";
-import { MakeModel } from "./MakeModel";
 import type { AnswersResponse } from "./types";
 import { smallPicture, usePicture } from "./usePicture";
 
@@ -375,7 +374,7 @@ export function Answers({
           </>
         )}
 
-        {data.status === "ready" && data.data.makeModel && <MakeModel rows={data.data.makeModel} labelOf={(v) => s.labels[labelKey(v) ?? ""]?.en.trim() || v} chosen={s.modelWhenNeeded ?? []} onChange={(list) => set({ modelWhenNeeded: list.length ? list : undefined })} />}
+        {data.status === "ready" && data.data.makeModel && <s-text color="subdued">To choose when make and model are asked for a device type, click "When to ask" on Make or Model in the list.</s-text>}
 
         {long && s.hidden.length > 0 && (
           <s-stack gap="small" data-hidden-list>

@@ -17,10 +17,12 @@ import { History } from "./question-flow/History";
 import { person } from "./question-flow/people";
 import { OWN_ID, OwnQuestion, OwnStatus, REMOVE_ID, RemoveQuestion, type KitDetails } from "./question-flow/OwnQuestion";
 import { MAX_OWN, canHaveOwn, formOf, newForm, ownQuestions, withPlace, type OwnForm } from "./question-flow/own-question";
+import { VEHICLE_NAME, timingChosen, timingOf, vehicleRow, type Timing } from "./question-flow/make-model";
+import { TIMING_ID, TimingPopup } from "./question-flow/TimingPopup";
 import { PublishPanel } from "./question-flow/PublishPanel";
 import type { KitDetailsResponse, QuestionFlowResponse } from "./question-flow/types";
 import { GoneAnswers, WHEN_ID, WhenToAsk } from "./question-flow/WhenToAsk";
-import { askStatus, formFor, type AskForm } from "./question-flow/when-to-ask";
+import { askStatus, formFor, vehicleStatus, type AskForm } from "./question-flow/when-to-ask";
 
 // Admin screen 9 "Question flow" (R14), steps 2b and 2c: the questions shoppers
 // are asked, in order, with what is locked and why; move, hide, reword and the
@@ -81,6 +83,50 @@ function QuestionName({ n, name, lock, notes, own }: { n: number; name: string; 
   );
 }
 
+/** Table cells don't wrap by themselves: a long condition would push the buttons off the screen. */
+const StatusLines = ({ lines }: { lines: string[] }) =>
+  lines.map((l) => (
+    <div key={l} style={{ whiteSpace: "normal", inlineSize: "min(320px, 60vw)" }}>
+      <s-text color="subdued">{l}</s-text>
+    </div>
+  ));
+
+/** The vehicle's questions, which laptops get on the Device path instead of make and model. Not one of the path's own, so it has no number and can't be moved. */
+function VehicleRow({ flow, path, title, onWhen }: { flow: QuestionFlow; path: FlowPath; title: string; onWhen: () => void }) {
+  const status = vehicleStatus(flow, path)!;
+  return (
+    <s-table-row data-question="vehicle-instead">
+      <s-table-cell>
+        <s-stack direction="inline" gap="small-200" alignItems="center">
+          <span style={{ display: "inline-block", width: 20, flex: "none" }} />
+          <s-text color="subdued">–</s-text>
+          <s-text type="strong">{VEHICLE_NAME}</s-text>
+          <s-badge data-locked>Locked</s-badge>
+        </s-stack>
+      </s-table-cell>
+      <s-table-cell>
+        <s-stack gap="small-300">
+          <s-text>“{title}”</s-text>
+          <s-text color="subdued">Change the wording on the Vehicle tab</s-text>
+        </s-stack>
+      </s-table-cell>
+      <s-table-cell>
+        <s-stack gap="small-300" data-asked="vehicle-instead">
+          <s-stack direction="inline">
+            <s-badge tone="info">{status.badge}</s-badge>
+          </s-stack>
+          <StatusLines lines={status.lines} />
+        </s-stack>
+      </s-table-cell>
+      <s-table-cell>
+        <s-button onClick={onWhen} accessibilityLabel={`When to ask: ${VEHICLE_NAME}`} data-action="when">
+          When to ask
+        </s-button>
+      </s-table-cell>
+    </s-table-row>
+  );
+}
+
 function PathView({
   path,
   flow,
@@ -88,6 +134,7 @@ function PathView({
   onFlow,
   openEdit,
   openWhen,
+  openTiming,
   openAdd,
   openRemove,
   details,
@@ -101,6 +148,8 @@ function PathView({
   openEdit: (id: string) => void;
   /** Opens a question's When to ask pop-up */
   openWhen: (pathId: string, id: string) => void;
+  /** Opens When to ask for make and model, or for the vehicle after a laptop */
+  openTiming: (pathId: string, kind: Timing) => void;
   /** Opens Add question */
   openAdd: (pathId: string) => void;
   /** Asks before removing a question of staff's own */
@@ -111,6 +160,7 @@ function PathView({
 }) {
   const locks = lockedQuestions(path);
   const mine = ownQuestions(path).length;
+  const vehicle = vehicleRow(flow, path);
   const swap = (i: number, j: number) => (qs: FlowQuestion[]) => {
     [qs[i], qs[j]] = [qs[j], qs[i]];
     return qs;
@@ -178,7 +228,7 @@ function PathView({
             <s-table-header>Change</s-table-header>
           </s-table-header-row>
           <s-table-body>
-            {path.questions.map((q, i) => {
+            {path.questions.flatMap((q, i) => {
               const lock = locks.get(q.id);
               const notes = [
                 q.uses === "vehicle.model" ? "Always asked." : q.autoSelect ? "Selected automatically when only one answer is possible." : null,
@@ -191,7 +241,8 @@ function PathView({
               const why = (a: Attempt | null, what: string) => (lock ? `Locked: ${lock}` : !a ? `It's already ${what}.` : a.ok ? undefined : a.why);
               const name = ruleOf(q).name;
               const status = askStatus(flow, path, q);
-              return (
+              const timing = timingOf(path, q);
+              const row = (
                 <s-table-row key={q.id} data-question={q.id} {...sort.rowProps(i)}>
                   <s-table-cell>
                     <s-stack direction="inline" gap="small-200" alignItems="center">
@@ -214,12 +265,7 @@ function PathView({
                       <s-stack direction="inline">
                         <s-badge tone={status.badge === "Always asked" ? "success" : status.badge === "Hidden" ? undefined : status.badge === "Not asked yet" ? "warning" : "info"}>{status.badge}</s-badge>
                       </s-stack>
-                      {status.lines.map((l) => (
-                        // Table cells don't wrap by themselves: a long condition would push the buttons off the screen.
-                        <div key={l} style={{ whiteSpace: "normal", inlineSize: "min(320px, 60vw)" }}>
-                          <s-text color="subdued">{l}</s-text>
-                        </div>
-                      ))}
+                      <StatusLines lines={status.lines} />
                       {q.when && <GoneAnswers flow={flow} path={path} q={q} revision={revision} />}
                     </s-stack>
                   </s-table-cell>
@@ -252,8 +298,8 @@ function PathView({
                         data-action="hide"
                         title={hide.ok ? undefined : lock ? `Locked: ${lock}` : hide.why}
                       />
-                      {!lock && (
-                        <s-button onClick={() => openWhen(path.id, q.id)} accessibilityLabel={`When to ask: ${name}`} data-action="when">
+                      {(!lock || timing) && (
+                        <s-button onClick={() => (timing ? openTiming(path.id, timing) : openWhen(path.id, q.id))} accessibilityLabel={`When to ask: ${name}`} data-action="when">
                           When to ask
                         </s-button>
                       )}
@@ -265,6 +311,7 @@ function PathView({
                   </s-table-cell>
                 </s-table-row>
               );
+              return vehicle?.after === q.id ? [row, <VehicleRow key="vehicle-instead" flow={flow} path={path} title={vehicle.title} onWhen={() => openTiming(path.id, "vehicle")} />] : [row];
             })}
           </s-table-body>
         </s-table>
@@ -368,6 +415,18 @@ export function QuestionFlow() {
   }, []);
   const onWhenHide = useCallback(() => setAsking(null), []);
 
+  // The same for make and model, and for the vehicle: one choice per device type.
+  const [timing, setTiming] = useState<{ path: string; kind: Timing; chosen: string[] } | null>(null);
+  const openTiming = (pathId: string, kind: Timing) => {
+    setTiming({ path: pathId, kind, chosen: timingChosen((edit ?? saved)?.paths.find((x) => x.id === pathId), kind) });
+    showModal(TIMING_ID);
+  };
+  const closeTiming = useCallback(() => {
+    hideModal(TIMING_ID);
+    setTiming(null);
+  }, []);
+  const onTimingHide = useCallback(() => setTiming(null), []);
+
   // Staff's own questions: Add and Edit share one pop-up, whose choices stay in it until its button.
   const [making, setMaking] = useState<{ path: string; form: OwnForm } | null>(null);
   // New ones closed without Cancel (Esc, a click beside it), by path: what was written is still there next time.
@@ -415,6 +474,7 @@ export function QuestionFlow() {
     if (saved) setEdit(structuredClone(saved));
     closeEdit();
     closeWhen();
+    closeTiming();
     closeOwn();
     closeRemove();
     kept.current = {};
@@ -578,7 +638,7 @@ export function QuestionFlow() {
               ) : tab === "settings" ? (
                 <FlowSettings flow={flow} onFlow={onFlow} />
               ) : path ? (
-                <PathView path={path} flow={flow} on={enabled ? enabled.includes(path.id) : null} onFlow={onFlow} openEdit={openEdit} openWhen={openWhen} openAdd={openAdd} openRemove={openRemove} details={details} revision={data.status === "ready" ? data.data.draftRevision : 0} />
+                <PathView path={path} flow={flow} on={enabled ? enabled.includes(path.id) : null} onFlow={onFlow} openEdit={openEdit} openWhen={openWhen} openTiming={openTiming} openAdd={openAdd} openRemove={openRemove} details={details} revision={data.status === "ready" ? data.data.draftRevision : 0} />
               ) : null}
                 </s-box>
               </s-section>
@@ -601,6 +661,20 @@ export function QuestionFlow() {
                   />
                 );
               })()}
+              <TimingPopup
+                flow={flow}
+                path={flow.paths.find((x) => x.id === timing?.path)}
+                kind={timing?.kind ?? null}
+                chosen={timing?.chosen ?? []}
+                revision={data.data.draftRevision}
+                onChosen={(chosen) => setTiming((t) => t && { ...t, chosen })}
+                onDone={(f) => {
+                  onFlow(f);
+                  closeTiming();
+                }}
+                onClose={closeTiming}
+                onHide={onTimingHide}
+              />
               <OwnQuestion
                 flow={flow}
                 path={flow.paths.find((x) => x.id === making?.path)}

@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import type { AdminAnswer } from "../../../engine/questions/answers";
 import { changeSummary } from "../../../engine/questions/flow-diff";
 import { NOT_SURE, NO_TYPE, checkFlow, defaultFlow, type AskCondition, type QuestionFlow } from "../../../engine/questions/flow";
-import { answerChoices, applyForm, askStatus, blankPart, formFor, formText, isComplete, sourcesFor, withTicks, type AskForm } from "./when-to-ask";
+import { withTiming } from "./make-model";
+import { answerChoices, applyForm, askStatus, vehicleStatus, blankPart, formFor, formText, isComplete, sourcesFor, withTicks, type AskForm } from "./when-to-ask";
 
 // MADE-UP answers only.
 const a = (ramValue: string, over: Partial<AdminAnswer> = {}): AdminAnswer => ({ id: ramValue.toLowerCase(), ramValue, label: ramValue, renamed: false, hasPicture: false, pinned: null, hidden: false, kits: 5, noKits: false, onlyHere: 0, context: [], noValue: false, ...over });
@@ -105,7 +106,17 @@ describe("the question's row", () => {
     expect(askStatus(f, pathOf(f), qOf(f, "make"))).toEqual({ badge: "Always asked", lines: [] });
     // The vehicle's own make and model are another matter
     const vehicle = f.paths.find((p) => p.id === "vehicle")!;
-    expect(askStatus(f, vehicle, vehicle.questions.find((q) => q.uses === "vehicle.make")!).badge).toBe("Always asked");
+    expect(askStatus(f, vehicle, vehicle.questions.find((q) => q.uses === "vehicle.make")!)).toEqual({ badge: "Always asked", lines: ["Can't be skipped: the kits depend on the vehicle, and no earlier question could decide it."] });
+  });
+  test("the vehicle after Laptop has a row, which says when it isn't asked", () => {
+    const f = defaultFlow();
+    expect(vehicleStatus(f, pathOf(f))).toMatchObject({ badge: "Only for Laptop", lines: [expect.stringContaining("Skip selection")] });
+    const g = withTiming(f, "device", "vehicle", ["Laptop"]);
+    expect(vehicleStatus(g, pathOf(g))).toEqual({ badge: "Not asked if possible", lines: ["Laptop: not asked while some kits aren't for certain vehicles. Shoppers see only those kits. If there are none, they're asked."] });
+    expect(askStatus(g, pathOf(g), qOf(g, "make")).lines).toEqual(["Laptop: not asked while RAM lists no models for it."]);
+    expect(vehicleStatus(f, f.paths.find((p) => p.id === "vehicle")!)).toBeNull();
+    qOf(f, "device_type").answers.hidden = ["Laptop"];
+    expect(vehicleStatus(f, pathOf(f))).toBeNull();
   });
 });
 

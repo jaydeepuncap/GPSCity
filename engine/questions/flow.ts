@@ -98,6 +98,11 @@ export interface AnswerSettings {
    * change the kits. For every other type they are always asked.
    */
   modelWhenNeeded?: string[];
+  /**
+   * Device type only: types whose shoppers choose a vehicle instead of a make and model
+   * (VIA_VEHICLE_TYPES) and who are NOT asked for it: they get only kits RAM ties to no vehicle.
+   */
+  vehicleNotAsked?: string[];
   /** RAM value → the picture on that answer's card (short lists only) */
   pictures?: Record<string, AnswerPicture>;
   /** Device type only: the picture for the "no type" answer */
@@ -125,6 +130,8 @@ export interface AskCondition {
 /** "Not sure / show all", and the answer for devices RAM gives no type: in page addresses and in conditions. */
 export const NOT_SURE = "not-sure";
 export const NO_TYPE = "no-type";
+/** RAM's device types that lead to the vehicle on the Device path, in small letters. */
+export const VIA_VEHICLE_TYPES = ["laptop"];
 
 export interface FlowQuestion {
   /** Stable id, unique in its path (used in page addresses), e.g. "where" */
@@ -583,7 +590,7 @@ export function checkFlow(input: unknown): CheckResult {
   /** `fact`: null for a question of staff's own, whose wording and order are in the question itself. */
   function checkAnswers(a: unknown, fact: FactId | null, rule: FactRule, where: string) {
     if (!isObj(a)) return say(where, "its answer settings are missing.");
-    unknownKeys(a, ["sort", "pinned", "hidden", "labels", "sameAs", "noValueOption", "modelWhenNeeded", "pictures", "noValuePicture"], where);
+    unknownKeys(a, ["sort", "pinned", "hidden", "labels", "sameAs", "noValueOption", "modelWhenNeeded", "vehicleNotAsked", "pictures", "noValuePicture"], where);
 
     const sorts = rule.list === "short" ? SORTS_SHORT : fact === "vehicle.year" ? [...SORTS_LONG, "newest_year" as SortMode] : SORTS_LONG;
     if (!sorts.includes(a.sort as SortMode)) say(where, `the answer order can't be "${String(a.sort)}" here.`);
@@ -633,6 +640,12 @@ export function checkFlow(input: unknown): CheckResult {
     if (a.modelWhenNeeded !== undefined) {
       if (fact !== "device.type") say(where, 'Only "Device type" can say when make and model are asked.');
       else stringList(a.modelWhenNeeded, where, "Device types whose make and model are asked only when needed");
+    }
+    if (a.vehicleNotAsked !== undefined) {
+      if (fact !== "device.type") say(where, 'Only "Device type" can say when the vehicle is asked.');
+      else for (const v of stringList(a.vehicleNotAsked, where, "Device types whose vehicle isn't asked") ?? []) {
+        if (!VIA_VEHICLE_TYPES.includes(v.trim().toLowerCase())) say(where, `"${v}" can't skip the vehicle: its shoppers aren't asked for one.`);
+      }
     }
     if (a.noValuePicture !== undefined) {
       if (a.noValueOption === undefined) say(where, "There's a picture for devices with no type, but no answer for them.");

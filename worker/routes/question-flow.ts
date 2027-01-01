@@ -157,6 +157,7 @@ questionFlowRoutes.get("/answers", async (c) => {
     items: result.items,
     sameAs: result.sameAs,
     ...(result.makeModel ? { makeModel: result.makeModel } : {}),
+    ...(result.vehicleInstead ? { vehicleInstead: result.vehicleInstead } : {}),
     answers: page.answers,
     total: page.total,
     offset: long ? offset : 0,

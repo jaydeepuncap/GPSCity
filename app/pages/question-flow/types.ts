@@ -23,6 +23,7 @@ export interface AnswersResponse {
   items: number;
   sameAs: Record<string, string>;
   makeModel?: AdminAnswers["makeModel"];
+  vehicleInstead?: AdminAnswers["vehicleInstead"];
   answers: AdminAnswer[];
   /** Answers in the whole list (or matching the search) */
   total: number;

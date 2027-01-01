@@ -5,7 +5,7 @@
 
 import type { FactsList } from "./facts";
 import { ruleOf, type FlowQuestion, type QuestionFlow, type SortMode } from "./flow";
-import { allAnswers, modelChoices, slug, type ModelChoice } from "./next-step";
+import { allAnswers, modelChoices, vehicleChoices, slug, type ModelChoice } from "./next-step";
 
 export interface AdminAnswer {
   /** The id shoppers' answers use ("" for an answer with no kits right now) */
@@ -45,6 +45,8 @@ export interface AdminAnswers {
   sameAs: Record<string, string>;
   /** Device type, on a path that asks make and model: what they change right now, for each type (its RAM value) */
   makeModel?: Array<{ ramValue: string } & ModelChoice>;
+  /** Device type: the types asked for the vehicle instead, with their kits and how many RAM ties to no vehicle */
+  vehicleInstead?: Array<{ ramValue: string; kits: number; free: number }>;
 }
 
 const canon = (s: string) => s.trim().toLowerCase();
@@ -118,12 +120,19 @@ export function adminAnswers(flow: QuestionFlow, pathId: string, questionId: str
     return choice ? [{ ramValue: a.ramValue, ...choice }] : [];
   });
 
+  const viaVehicle = q.uses === "device.type" ? vehicleChoices(flow, pathId, facts) : null;
+  const vehicleInstead = answers.flatMap((a) => {
+    const kits = a.noValue || a.hidden ? undefined : viaVehicle?.get(canon(a.ramValue));
+    return kits ? [{ ramValue: a.ramValue, ...kits }] : [];
+  });
+
   return {
     question: { id: q.id, title: q.title.en, fact: q.uses, factName: fact.name, list: fact.list, sort: s.sort, notSure: q.notSure, fixed: !!fact.fixedValues },
     items: all.items,
     answers,
     sameAs: { ...(s.sameAs ?? {}) },
     ...(makeModel.length ? { makeModel } : {}),
+    ...(vehicleInstead.length ? { vehicleInstead } : {}),
   };
 }
 

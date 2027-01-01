@@ -91,6 +91,12 @@ function answerChanges(before: FlowQuestion, after: FlowQuestion, on: string): s
   const nowAlways = askA.filter((v) => !askB.some((x) => canon(x) === canon(v)));
   if (nowNeeded.length) out.push(`Make and model are asked only when they change the kits for ${list(nowNeeded)}${on}`);
   if (nowAlways.length) out.push(`Make and model are always asked again for ${list(nowAlways)}${on}`);
+  const offA = a.vehicleNotAsked ?? [];
+  const offB = b.vehicleNotAsked ?? [];
+  const nowOff = offB.filter((v) => !offA.some((x) => canon(x) === canon(v)));
+  const nowOn = offA.filter((v) => !offB.some((x) => canon(x) === canon(v)));
+  if (nowOff.length) out.push(`The vehicle isn't asked any more for ${list(nowOff)}: shoppers get only kits that aren't for certain vehicles${on}`);
+  if (nowOn.length) out.push(`The vehicle is asked again for ${list(nowOn)}${on}`);
   const nvA = a.noValueOption?.en.trim();
   const nvB = b.noValueOption?.en.trim();
   if (nvA !== nvB) out.push(nvB ? (nvA ? `Reworded the answer for devices with no type to ${q(nvB)}` : `Added the answer ${q(nvB)} for devices with no type`) : "Removed the answer for devices with no type");

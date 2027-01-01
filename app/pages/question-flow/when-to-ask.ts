@@ -4,6 +4,7 @@
 import type { AdminAnswer } from "../../../engine/questions/answers";
 import { answerText, conditionText, spotAnswer, orList, usersOf, namedIn } from "../../../engine/questions/conditions";
 import { vehicleInstead } from "../../../engine/questions/next-step";
+import { isOn, timingChosen, vehicleRow } from "./make-model";
 import { LIMITS, NO_TYPE, NOT_SURE, checkFlow, lockedQuestions, ruleOf, steersOnly, type ConditionPart, type FlowPath, type FlowQuestion, type QuestionFlow } from "../../../engine/questions/flow";
 
 export type Mode = "always" | "skip" | "only" | "hidden";
@@ -87,8 +88,9 @@ export function askStatus(flow: QuestionFlow, path: FlowPath, q: FlowQuestion): 
     const when = type?.answers.modelWhenNeeded ?? [];
     if (type && when.length) lines.push(`${list(when.map((v) => answerText(flow, path, type, v)))}: asked only when it changes the kits.`);
     const instead = vehicleInstead(flow, path);
-    if (type && instead.length) lines.push(`${list(instead.map((v) => upper(answerText(flow, path, type, v))))}: not asked while RAM lists no models for it. Shoppers choose their vehicle instead.`);
+    if (type && instead.length) lines.push(`${list(instead.map((v) => upper(answerText(flow, path, type, v))))}: not asked while RAM lists no models for it.${instead.every((v) => isOn(timingChosen(path, "vehicle"), v)) ? "" : " Shoppers choose their vehicle instead."}`);
   }
+  if (q.uses.startsWith("vehicle.")) lines.push("Can't be skipped: the kits depend on the vehicle, and no earlier question could decide it.");
   const someTypes = makeOrModel && lines.length > 0;
   const users = namedIn(path, q.id).map((x) => `"${ruleOf(x).name}"`);
   const noUse = q.shown && whyNotAsked(path, q);
@@ -98,6 +100,22 @@ export function askStatus(flow: QuestionFlow, path: FlowPath, q: FlowQuestion): 
   if (users.length && !lockedQuestions(path).has(q.id)) lines.push(`Used by the condition on ${list(users)}, so it can't be hidden${q.own ? ", removed" : ""} or moved after ${users.length === 1 ? "it" : "them"}.`);
   return { badge: !q.shown ? "Hidden" : noUse ? "Not asked yet" : !q.when ? (steersOnly(q) || someTypes ? "Asked sometimes" : "Always asked") : q.when.mode === "skip" ? "Skipped sometimes" : "Asked sometimes", lines };
 }
+/** The row of the vehicle's questions on the Device path (make-model.ts vehicleRow). Null when no device type gets them. */
+export function vehicleStatus(flow: QuestionFlow, path: FlowPath): { badge: string; lines: string[] } | null {
+  const row = vehicleRow(flow, path);
+  if (!row) return null;
+  const type = path.questions.find((x) => x.uses === "device.type")!;
+  const words = (ts: string[]) => list(ts.map((v) => upper(answerText(flow, path, type, v))));
+  const asked = row.types.filter((t) => !row.notAsked.includes(t));
+  return {
+    badge: asked.length ? `Only for ${words(asked)}` : "Not asked if possible",
+    lines: [
+      ...(asked.length ? ['Instead of make and model. Shoppers can also choose "Skip selection" while some kits aren\'t for certain vehicles.'] : []),
+      ...(row.notAsked.length ? [`${words(row.notAsked)}: not asked while some kits aren't for certain vehicles. Shoppers see only those kits. If there are none, they're asked.`] : []),
+    ],
+  };
+}
+
 /** A question that only steers: why no shopper is asked it yet, and what to do. Null when one can be. `path` has the question in it. */
 export function whyNotAsked(path: FlowPath, q: FlowQuestion): string | null {
   if (!steersOnly(q) || usersOf(path, q.id).length) return null;

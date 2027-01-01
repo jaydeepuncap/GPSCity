@@ -96,3 +96,10 @@ test("make and model only when needed, on and off", () => {
   expect(flowChanges(a, b)).toEqual(['Make and model are asked only when they change the kits for "Radio (Handheld)" (Device path)']);
   expect(flowChanges(b, a)).toEqual(['Make and model are always asked again for "Radio (Handheld)" (Device path)']);
 });
+test("the vehicle after Laptop, not asked and asked again", () => {
+  const a = defaultFlow();
+  const b = defaultFlow();
+  qOf(b, "device", "device_type").answers.vehicleNotAsked = ["Laptop"];
+  expect(flowChanges(a, b)).toEqual(['The vehicle isn\'t asked any more for "Laptop": shoppers get only kits that aren\'t for certain vehicles (Device path)']);
+  expect(flowChanges(b, a)).toEqual(['The vehicle is asked again for "Laptop" (Device path)']);
+});

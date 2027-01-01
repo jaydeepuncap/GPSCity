@@ -17,6 +17,9 @@
 //  - Laptop on the Device path: RAM lists no laptop makes or models, only the
 //    vehicles its laptop kits fit, so Laptop is followed by the vehicle's year,
 //    make and model (worded as on the Vehicle path), or "Skip selection".
+//    Staff can choose not to ask for it (approved by Nil, 1 Jan 2027): such a
+//    shopper gets only kits RAM ties to no vehicle, as after "Skip selection".
+//    While there is no such kit, the vehicle is asked all the same.
 //
 // Make and model of the device (approved by Nil, 31 Dec 2026): always asked,
 // unless staff chose "only when it changes the kits" for that device type AND
@@ -48,7 +51,7 @@
 // every order ends in an A–Z tie-break.
 
 import { conditionText, readyCondition, skipsNow, type Answered, type ReadyCondition, answerMatters, answerSign } from "./conditions";
-import { FACTS, NO_TYPE, NOT_SURE, OWN, OWN_ID_RE, ruleOf, steersOnly, type FactId, type KitDetail, type FlowPath, type FlowQuestion, type QuestionFlow } from "./flow";
+import { FACTS, NO_TYPE, NOT_SURE, OWN, OWN_ID_RE, ruleOf, steersOnly, VIA_VEHICLE_TYPES, type FactId, type KitDetail, type FlowPath, type FlowQuestion, type QuestionFlow } from "./flow";
 import type { ComponentFacts, FactsList, KitFacts, KitDevice } from "./facts";
 import type { KeptDetail } from "../swap";
 import type { Answers, VehicleFit } from "../types";
@@ -155,8 +158,6 @@ export interface ErrorStep {
 export type StepResult = QuestionStep | ResultsStep | ErrorStep;
 
 export { NO_TYPE, NOT_SURE };
-/** RAM's device types that lead to the vehicle on the Device path (canonical). */
-const VIA_VEHICLE_TYPES = ["laptop"];
 const NOT_SURE_DRILLING = "Not sure: show both, and explain the difference";
 const SKIP_VEHICLE = "Skip selection";
 export const MAX_ANSWERS = 30;
@@ -246,6 +247,8 @@ interface Ctx {
   deviceMode: boolean;
   /** Device path: device types that lead to the vehicle instead of a make and model */
   viaVehicle: Set<string>;
+  /** Of those, the ones not asked for the vehicle: only kits tied to no vehicle count for them */
+  vehicleNotAsked: Set<string>;
   /** Vehicle path: only spots of the shopper's own kind of vehicle */
   ownSpots: boolean;
   /** The path's questions, with the vehicle's added on the Device path (asked only after such a type) */
@@ -415,6 +418,20 @@ export function modelChoices(flow: QuestionFlow, pathId: string, facts: FactsLis
   return out;
 }
 
+/** The kits for a device type that leads to the vehicle, and those RAM ties to no vehicle. */
+function viaVehicleKits(type: string, ctx: Ctx): { all: KitFacts[]; free: KitFacts[] } {
+  const all = ctx.facts.kits.filter((k) => typeKeys(k.deviceTypes, ctx, sameAsFor(ctx, "device.type")).includes(type));
+  return { all, free: all.filter((k) => !k.vehicles.length) };
+}
+
+/** For staff: each device type that leads to the vehicle, with its kits and how many of them fit any vehicle. */
+export function vehicleChoices(flow: QuestionFlow, pathId: string, facts: FactsList): Map<string, { kits: number; free: number }> {
+  const path = flow.paths.find((p) => p.id === pathId);
+  if (!path) return new Map();
+  const ctx = makeCtx(flow, path, facts);
+  return new Map([...ctx.viaVehicle].map((t) => [t, viaVehicleKits(t, ctx)] as const).flatMap(([t, k]) => (k.all.length ? [[t, { kits: k.all.length, free: k.free.length }] as const] : [])));
+}
+
 /** Does an item match every answer so far? */
 function matches(item: Item, st: State, ctx: Ctx): boolean {
   if (!isKit(item)) {
@@ -433,6 +450,7 @@ function matches(item: Item, st: State, ctx: Ctx): boolean {
   }
   if (st.vehicleDeviceType !== undefined) {
     if (!typeKeys(k.deviceTypes, ctx, sameAsFor(ctx, "device.type")).includes(st.vehicleDeviceType)) return false;
+    if (k.vehicles.length && ctx.vehicleNotAsked.has(st.vehicleDeviceType)) return false;
   }
   if (st.anyVehicle && k.vehicles.length) return false;
   if (st.vehicle.year !== undefined || st.vehicle.make !== undefined || st.vehicle.model !== undefined) {
@@ -498,7 +516,7 @@ function valuesOf(q: FlowQuestion, item: Item, st: State, ctx: Ctx, vehicleKnown
         }
         for (const t of k.deviceTypes) {
           const v = mapped(t, same);
-          if (ctx.viaVehicle.has(canon(v))) out.push({ key: canon(v), staffKey: v, display: v });
+          if (ctx.viaVehicle.has(canon(v)) && !(k.vehicles.length && ctx.vehicleNotAsked.has(canon(v)))) out.push({ key: canon(v), staffKey: v, display: v });
         }
       } else {
         if (k.deviceTypes.length) for (const t of k.deviceTypes) out.push({ key: canon(mapped(t, same)), staffKey: mapped(t, same), display: mapped(t, same) });
@@ -940,6 +958,7 @@ function makeCtx(flow: QuestionFlow, path: FlowPath, facts: FactsList): Ctx {
     deviceMode,
     ownSpots: !deviceMode && path.questions.some((q) => q.uses === "vehicle.year"),
     viaVehicle: new Set(added.length ? VIA_VEHICLE_TYPES.filter((t) => !listedTypes(facts).has(t)) : []),
+    vehicleNotAsked: new Set(),
     questions: withAdded(path, added),
     added: new Set(added),
     groupOf,
@@ -956,6 +975,10 @@ function makeCtx(flow: QuestionFlow, path: FlowPath, facts: FactsList): Ctx {
     conditionReasons: new Map(),
   };
   const typeQ = path.questions.find((q) => q.uses === "device.type");
+  for (const v of typeQ?.answers.vehicleNotAsked ?? []) {
+    const t = canon(mapped(v, sameAsFor(ctx, "device.type")));
+    if (ctx.viaVehicle.has(t) && viaVehicleKits(t, ctx).free.length) ctx.vehicleNotAsked.add(t);
+  }
   for (const t of typeQ?.answers.modelWhenNeeded ?? []) ctx.modelWhenNeeded.add(canon(mapped(t, sameAsFor(ctx, "device.type"))));
   for (const h of facts.deviceHides) {
     if (!h.device) continue;
@@ -1264,12 +1287,14 @@ type Advanced =
 const applies = (q: FlowQuestion, st: State, ctx: Ctx) => !ctx.added.has(q) || st.vehicleDeviceType !== undefined;
 
 function conditionReason(q: FlowQuestion, ctx: Ctx): string {
+  if (ctx.added.has(q)) return "Your choice: the vehicle isn't asked for this device type. Only kits for no certain vehicle are left.";
   let text = ctx.conditionReasons.get(q.id);
   if (!text) ctx.conditionReasons.set(q.id, (text = `Your condition: ${conditionText(ctx.flow, ctx.path, q)}.`));
   return text;
 }
 
 function skippedByCondition(q: FlowQuestion, st: State, ctx: Ctx): boolean {
+  if (ctx.added.has(q)) return st.vehicleDeviceType !== undefined && ctx.vehicleNotAsked.has(st.vehicleDeviceType);
   const c = ctx.conditions.get(q.id);
   return !!c && skipsNow(c, st.answered ?? {});
 }
@@ -1339,7 +1364,7 @@ function advance(questions: FlowQuestion[], from: number, items: Item[], st: Sta
     // Not before drilling, while it matters; and not halfway through the
     // vehicle or the device, where the kits left could be for another make or model.
     // Nor on a question that comes before the vehicle ones added after Laptop.
-    const vehicleToCome = questions.slice(qi).some((x) => ctx.added.has(x) && applies(x, st, ctx));
+    const vehicleToCome = questions.slice(qi).some((x) => ctx.added.has(x) && applies(x, st, ctx) && !skippedByCondition(x, st, ctx));
     const asksDrilling = (x: FlowQuestion) => x.shown && x.uses === "drilling" && !skippedByCondition(x, st, ctx);
     if (items.length === 0 || (stopAt > 0 && items.length <= stopAt && !vehicleToCome && ![...VEHICLE_FACTS, "device.make", "device.model"].includes(q.uses))) {
       const left = `Only ${items.length} kit${items.length === 1 ? " is" : "s are"} left (stop at ${stopAt} or fewer)`;

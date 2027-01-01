@@ -272,6 +272,11 @@ describe("make and model only when needed", () => {
     expect(problems(f).join()).toContain('lists "Phone" twice');
     const g = flow();
     path(g, "device").questions.find((x) => x.id === "where")!.answers.modelWhenNeeded = ["Boat"];
+    const v = defaultFlow();
+    path(v, "device").questions[0].answers.vehicleNotAsked = ["Laptop"];
+    expect(checkFlow(v).ok).toBe(true);
+    path(v, "device").questions[0].answers.vehicleNotAsked = ["Phone"];
+    expect(checkFlow(v)).toMatchObject({ ok: false, problems: [expect.stringContaining("Phone\" can't skip the vehicle")] });
     expect(problems(g).join()).toContain('Only "Device type" can say when make and model are asked.');
   });
 });
